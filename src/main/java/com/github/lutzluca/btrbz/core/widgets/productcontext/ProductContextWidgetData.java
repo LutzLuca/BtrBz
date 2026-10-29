@@ -12,10 +12,9 @@ import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.Optional;
 import java.util.OptionalInt;
 import io.vavr.control.Try;
-import net.minecraft.network.chat.Component;
-import net.minecraft.ChatFormatting;
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
+
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 public final class ProductContextWidgetData implements WidgetDataSource<ProductContextWidgetData.Snapshot> {
     private static final String INVENTORY_PREFIX = "Inventory: ";
@@ -62,9 +61,10 @@ public final class ProductContextWidgetData implements WidgetDataSource<ProductC
 
     public static Snapshot preview() {
         return new Snapshot(
-            Optional.of(new WidgetProductContext(ProductIdentity.fromName("Enchanted Diamond"),
-                Component.literal("Enchanted Diamond").withStyle(ChatFormatting.GREEN),
-                Optional.of(new ItemStack(Items.DIAMOND)))),
+            Optional
+                .of(new WidgetProductContext(ProductIdentity.fromName(PreviewProduct.EnchantedDiamond.getDisplayName()),
+                    PreviewProduct.EnchantedDiamond.nativeName(),
+                    Optional.of(PreviewProduct.EnchantedDiamond.stack()))),
             new BazaarData.MarketPrices(Optional.of(1_250.4), Optional.of(1_262.8)),
             Optional.of(new BazaarData.ProductActivity(
                 new BazaarData.SideActivity(1_234, 1_842_560, 82_656_000),

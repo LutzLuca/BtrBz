@@ -83,6 +83,7 @@ public final class ClaimableOrderIndicator implements SlotHook {
                     .binding(true, () -> this.enabled, value -> this.enabled = value)
                     .controller(ConfigUi::createBooleanController)
                     .build())
+                .collapsed(true)
                 .build();
         }
     }

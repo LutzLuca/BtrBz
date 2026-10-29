@@ -10,12 +10,12 @@ import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
 import net.minecraft.network.chat.ClickEvent.RunCommand;
 import net.minecraft.network.chat.Component;
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
 import net.minecraft.network.chat.HoverEvent.ShowText;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
-import net.minecraft.ChatFormatting;
 
 /** Message formatting shared by live notifications and passive settings examples. */
 public final class TrackedOrderMessages {
@@ -24,9 +24,9 @@ public final class TrackedOrderMessages {
 
     /** Passive examples for the appearance editor, using the live notification formatter. */
     public static List<Component> preview() {
-        var diamond = UiStyles.productName(Component.literal("Enchanted Diamond").withStyle(ChatFormatting.GREEN),
+        var diamond = UiStyles.productName(PreviewProduct.EnchantedDiamond.nativeName(),
             false);
-        var cookie = UiStyles.productName(Component.literal("Booster Cookie").withStyle(ChatFormatting.GOLD), false);
+        var cookie = UiStyles.productName(PreviewProduct.BoosterCookie.nativeName(), false);
         return List.of(single(OrderType.Buy, 640, diamond, 1_234.0, matchedStatus(false)),
             single(OrderType.Sell, 4, cookie, 9_825_000.0, undercutStatus(11.0, false)));
     }

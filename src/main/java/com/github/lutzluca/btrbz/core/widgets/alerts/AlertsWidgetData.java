@@ -12,10 +12,10 @@ import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import net.minecraft.ChatFormatting;
+
 import net.minecraft.network.chat.Component;
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 /** Source product text and alert observations, independent of the active theme. */
 public final class AlertsWidgetData implements WidgetDataSource<AlertsWidgetData.Snapshot> {
@@ -55,11 +55,11 @@ public final class AlertsWidgetData implements WidgetDataSource<AlertsWidgetData
     public static Snapshot preview() {
         return new Snapshot(List.of(
             new Entry(UUID.fromString("00000000-0000-0000-0000-000000000001"), "ENCHANTED_DIAMOND",
-                Component.literal("Enchanted Diamond").withStyle(ChatFormatting.GREEN), new ItemStack(Items.DIAMOND),
+                PreviewProduct.EnchantedDiamond.nativeName(), PreviewProduct.EnchantedDiamond.stack(),
                 new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 1_200),
                 Optional.of(new Observation.Price(1_180)), 1_000, new Observation.Price(1_180)),
             new Entry(UUID.fromString("00000000-0000-0000-0000-000000000002"), "BOOSTER_COOKIE",
-                Component.literal("Booster Cookie").withStyle(ChatFormatting.GOLD), new ItemStack(Items.COOKIE),
+                PreviewProduct.BoosterCookie.nativeName(), PreviewProduct.BoosterCookie.stack(),
                 new AlertCondition.Liquidity(AlertCondition.LiquiditySide.SellOffers, 16, 9_000_000),
                 Optional.of(new Observation.Liquidity(24)), 1_000, new Observation.Liquidity(24))));
     }

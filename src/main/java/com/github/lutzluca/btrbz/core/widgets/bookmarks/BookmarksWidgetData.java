@@ -7,11 +7,11 @@ import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import java.util.List;
 import java.util.Objects;
-import net.minecraft.ChatFormatting;
+
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
+
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
 public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidgetData.Snapshot> {
     private final BookmarkComponent component;
@@ -41,27 +41,17 @@ public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidg
 
     public static Snapshot preview() {
         return new Snapshot(List.of(
-            previewBookmark("BOOSTER_COOKIE", "Booster Cookie", Items.COOKIE, ChatFormatting.GOLD, true, false),
-            previewBookmark("ENCHANTED_DIAMOND", "Enchanted Diamond", Items.DIAMOND, ChatFormatting.GREEN, true, true),
-            previewBookmark("ENCHANTED_GOLD_BLOCK", "Enchanted Gold Block", Items.GOLD_BLOCK, ChatFormatting.BLUE,
-                false, true),
-            previewBookmark("ENCHANTED_ENDER_PEARL", "Enchanted Ender Pearl", Items.ENDER_PEARL, ChatFormatting.GREEN,
-                false, false),
-            previewBookmark("ENCHANTED_BLAZE_ROD", "Enchanted Blaze Rod", Items.BLAZE_ROD, ChatFormatting.BLUE, true,
-                false),
-            previewBookmark("ENCHANTED_EMERALD", "Enchanted Emerald", Items.EMERALD, ChatFormatting.GREEN, false,
-                true)));
+            previewBookmark(PreviewProduct.BoosterCookie, true, false),
+            previewBookmark(PreviewProduct.EnchantedDiamond, true, true),
+            previewBookmark(PreviewProduct.EnchantedGoldBlock, false, true),
+            previewBookmark(PreviewProduct.EnchantedEnderPearl, false, false),
+            previewBookmark(PreviewProduct.EnchantedBlazeRod, true, false),
+            previewBookmark(PreviewProduct.EnchantedEmerald, false, true)));
     }
 
-    private static Bookmark previewBookmark(
-        String id,
-        String name,
-        Item item,
-        ChatFormatting rarity,
-        boolean buy,
-        boolean sell
-    ) {
-        return new Bookmark(id, name, Component.literal(name).withStyle(rarity), new ItemStack(item), buy, sell);
+    private static Bookmark previewBookmark(PreviewProduct product, boolean buy, boolean sell) {
+        return new Bookmark(product.getProductId(), product.getDisplayName(), product.nativeName(), product.stack(),
+            buy, sell);
     }
 
     public record Bookmark(

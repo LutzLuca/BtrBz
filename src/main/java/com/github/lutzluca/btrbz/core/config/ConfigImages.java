@@ -9,33 +9,43 @@ import org.jetbrains.annotations.Nullable;
 
 /** Config-screen images with their native dimensions and widget associations. */
 public enum ConfigImages {
-    OrderBookHintNativeCompact("order-book-hint-native-compact.png", 536, 276),
-    OrderBookHintNativeRemaining("order-book-hint-native-remaining.png", 500, 316),
-    OrderBookHintEmbeddedOff("order-book-hint-embedded-off.png", 452, 256),
-    OrderBookHintEmbeddedHighlight("order-book-hint-embedded-highlight.png", 452, 256),
-    OrderBookHintEmbeddedDetailed("order-book-hint-embedded-detailed.png", 452, 256),
-    OrderBookHintFullBook("order-book-hint-full-book.png", 936, 534),
-    OrderBookHintTooltipCompact("order-book-hint-tooltip-compact.png", 312, 160),
-    OrderBookHintTooltipRemaining("order-book-hint-tooltip-remaining.png", 312, 180),
-    PriceAlert("alert-screen.png", 1426, 857),
-    ProductContext("product-context.png", 693, 390),
-    Bookmarks("bookmarks.png", 575, 323),
-    ClaimableOrders("claimable.png", 510, 309),
-    FlipHelper("flip-helper.png", 994, 654),
-    OrderLimit("order-limit.png", 597, 448),
-    OrderNotification("order-notifications.png", 661, 235),
-    OrderPresets("order-presets.png", 661, 372),
-    OrderProtection("order-protection-blocking.png", 1092, 614),
-    OrderStatus("order-status-highlight.png", 423, 238),
-    OrderTooltip("order-tooltip.png", 542, 305),
-    OrderValueOverView("order-value-overview.png", 674, 379),
-    ProductInfoPaper("product-info-paper.png", 622, 350),
-    ProductInfo("product-info.png", 588, 218),
-    ReopenLastOrder("reopen-last-order.png", 578, 325),
-    TrackedOrderTooltips("tracked-order-tooltips.png", 683, 384),
-    TrackedOrdersBazaar("tracked-orders-bazaar.png", 628, 353),
-    TrackedOrdersHud("tracked-orders-hud.png", 553, 311),
-    WidgetManagerButton("widget-manager-button.png", 277, 156);
+    OrderBookHintNativeCompact("order-book-hint-native-compact.png", 756, 412),
+    OrderBookHintNativeRemaining("order-book-hint-native-remaining.png", 756, 412),
+    OrderBookHintEmbeddedOff("order-book-hint-embedded-off.png", 668, 236),
+    OrderBookHintEmbeddedHighlight("order-book-hint-embedded-highlight.png", 668, 236),
+    OrderBookHintEmbeddedDetailed("order-book-hint-embedded-detailed.png", 668, 236),
+    OrderBookHintFullBook("order-book-hint-full-book.png", 856, 534),
+    OrderBookHintTooltipCompact("order-book-hint-tooltip-compact.png", 618, 286),
+    OrderBookHintTooltipRemaining("order-book-hint-tooltip-remaining.png", 618, 286),
+    PriceAlert("alert-screen.png", 952, 732),
+    ProductContext("product-context.png", 576, 136),
+    Bookmarks("bookmarks.png", 456, 280),
+    ClaimableOrders("claimable.png", 456, 474),
+    FlipHelper("flip-helper.png", 642, 402),
+    OrderLimit("order-limit.png", 456, 92),
+    OrderNotification("order-notifications.png", 512, 234),
+    OrderPresets("order-presets.png", 456, 298),
+    OrderProtection("order-protection-blocking.png", 844, 448),
+    OrderStatus("order-status-highlight.png", 456, 438),
+    OrderTooltip("order-tooltip.png", 522, 406),
+    OrderValueOverView("order-value-overview.png", 466, 170),
+    ProductInfoPaper("product-info-paper.png", 598, 402),
+    ProductInfo("product-info.png", 496, 224),
+    ReopenLastOrder("reopen-last-order.png", 660, 402),
+    TrackedOrderTooltips("tracked-order-tooltips.png", 858, 288),
+    TrackedOrdersBazaar("tracked-orders-bazaar.png", 456, 314),
+    TrackedOrdersHud("tracked-orders-hud.png", 456, 290),
+    WidgetManagerButton("widget-manager-button.png", 456, 108),
+    AlertsWidget("alerts-widget.png", 456, 128),
+    OrderBookPrice("order-book-price.png", 710, 306),
+    NotificationNoQueue("notification-no-queue.png", 512, 212),
+    NotificationItems("notification-items.png", 512, 212),
+    NotificationPrice("notification-price.png", 512, 256),
+    NotificationGrouped("notification-grouped.png", 512, 234),
+    NotificationMatchedItem("notification-matched-item.png", 512, 234),
+    NotificationUndercutItem("notification-undercut-item.png", 512, 234),
+    NotificationMatchedNone("notification-matched-none.png", 512, 234),
+    NotificationUndercutNone("notification-undercut-none.png", 512, 212);
 
     private final Identifier identifier;
     private final int width;
@@ -61,11 +71,12 @@ public enum ConfigImages {
             case "btrbz:bazaar_orders" -> ConfigImages.TrackedOrdersHud;
             case "btrbz:tracked_orders_list" -> ConfigImages.TrackedOrdersBazaar;
             case "btrbz:order_value" -> ConfigImages.OrderValueOverView;
-            case "btrbz:order_book_price" -> ConfigImages.OrderBookHintEmbeddedDetailed;
+            case "btrbz:order_book_price" -> ConfigImages.OrderBookPrice;
             case "btrbz:bookmarks" -> ConfigImages.Bookmarks;
             case "btrbz:order_presets" -> ConfigImages.OrderPresets;
             case "btrbz:order_limit" -> ConfigImages.OrderLimit;
             case "btrbz:product_context" -> ConfigImages.ProductContext;
+            case "btrbz:alerts" -> ConfigImages.AlertsWidget;
             default -> null;
         };
     }

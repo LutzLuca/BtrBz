@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.widgets.session;
 
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
@@ -19,7 +20,9 @@ public final class WidgetPreviewSessions {
     }
 
     public static WidgetSession sign(OrderBookWidgetData.Snapshot data) {
-        return session(false, true, Optional.empty(), Optional.empty(), product(data), Optional.of(OrderType.Buy));
+        return session(false, true, Optional.empty(), Optional.empty(), product(data),
+            Optional.of(data.appropriateSide().orElseThrow() == OrderSide.Buy
+                ? OrderType.Buy : OrderType.Sell));
     }
 
     private static Optional<WidgetProductContext> product(OrderBookWidgetData.Snapshot data) {

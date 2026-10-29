@@ -89,7 +89,8 @@ public final class ProductInfoConfig {
                 ConfigUi.text(
                     "Add the best current buy-order and sell-offer prices to Bazaar product tooltips."),
                 ConfigUi
-                    .note("Hold Shift to show the total for a stack or the quantity represented by a menu item."))))
+                    .note("Hold Shift to show the total for a stack or the quantity represented by a menu item.")),
+                ConfigImages.ProductInfo))
             .binding(
                 true,
                 () -> this.priceTooltipEnabled,
