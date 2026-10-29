@@ -11,32 +11,33 @@ public final class ProductContextWidgetSettings {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.enumeration(panel, "Display", binding, c -> c.mode, (c, v) -> c.mode = v,
-            "Compact shows both quotes and their difference. Detailed adds side-by-side market context. "
-                + "Difference is the lowest sell offer minus the highest buy order, in coins per item, before fees.");
+            "Compact shows buy and sell prices and their difference. Detailed adds market totals and activity. "
+                + "The difference is the lowest sell offer minus the highest buy order, before fees.");
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
             (c, v) -> c.contentWidth = v, 180, 420,
-            "Preferred content width. Two columns keep the widget short. Quotes, labels and numbers set "
-                + "the minimum width, so narrow settings can grow. Product names stay on one line.");
+            "Set the preferred width. The widget may grow wider to fit prices, labels and numbers. "
+                + "Product names stay on one line.");
 
         WidgetSettingsPanel.enumeration(panel, "Large numbers", binding, c -> c.numberFormat,
             (c, v) -> c.numberFormat = v,
-            "Short abbreviates totals and activity with k, M and B. Full shows grouped numbers. "
-                + "Best quotes and per-item difference always show one decimal. Calculations use full precision.");
+            "Short uses k, M and B for totals and activity. Full writes the numbers out with separators. "
+                + "Prices and the per-item difference always show one decimal. This changes display only.");
 
         WidgetSettingsPanel.bool(panel, "Inventory difference", binding, c -> c.showInventoryTotal,
             (c, v) -> c.showInventoryTotal = v,
-            "Sellable inventory count times the per-item difference, before fees. Shown only when a positive "
-                + "count can be read. This is not a depth-aware batch quote.");
+            "Multiply your sellable inventory count by the per-item price difference, before fees. "
+                + "Shown when the count is known and above zero. Ignores prices at other levels.");
 
         WidgetSettingsPanel.bool(panel, "Detailed: whole-side totals", binding, c -> c.showBookTotals,
             (c, v) -> c.showBookTotals = v,
-            "Active orders and listed items across each whole market side, beyond the returned price rows.");
+            "Show all active orders and listed items on each side of the market, "
+                + "including prices outside the visible rows.");
 
         WidgetSettingsPanel.bool(panel, "Detailed: weekly activity", binding, c -> c.showWeeklyActivity,
             (c, v) -> c.showWeeklyActivity = v,
-            "Items per hour from API weekly movement divided by 168. The API includes seven-day "
-                + "transacted volume plus live state. This is not measured recent-hour trading.");
+            "Estimate hourly activity by dividing Hypixel's weekly movement by 168. Weekly movement includes "
+                + "seven days of trades plus current orders. This does not measure trades in the last hour.");
 
         return panel;
     }

@@ -27,7 +27,7 @@ public class OrderProtectionConfig {
             .name(Component.literal("Enable Order Protection"))
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
-                    "Check new order prices and stop submissions that match an enabled safety rule."),
+                    "Block new orders that break one of the pricing rules below."),
                 ConfigUi.note("Hold Ctrl while confirming to override a block."))))
             .binding(true, () -> this.enabled, val -> this.enabled = val)
             .controller(ConfigUi::createBooleanController);
@@ -59,14 +59,14 @@ public class OrderProtectionConfig {
             .name(Component.literal("Limit Price Undercutting"))
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
-                    "Block buy-order price increases and sell-offer price reductions at the configured percentage "
-                        + "or more relative to the best price on the same side."),
+                    "Block buy orders that raise the best buy price too far, and sell offers that lower the best "
+                        + "sell price too far. Set the percentage limits below."),
                 ConfigUi.example(
                     "At a best price of 15M, a 100K change is about 0.67%. With a 15% limit, "
                         + "the blocked difference begins at 2.25M."),
                 ConfigUi.note(
-                    "A one-tick improvement of 0.1 coins is exempt from percentage protection. "
-                        + "Protection against orders at instant-trade prices still applies."))))
+                    "A price improvement of 0.1 coins passes this percentage check. "
+                        + "The instant-trade price rule still applies."))))
             .binding(
                 true,
                 () -> this.blockUndercutPercentage,
@@ -148,7 +148,7 @@ public class OrderProtectionConfig {
             .createBuilder()
             .name(Component.literal("Order Protection"))
             .description(ConfigUi.createDescription(
-                "Prevent accidental orders at unusually aggressive prices before they are submitted to the Bazaar.",
+                "Catch pricing mistakes before you submit an order to the Bazaar.",
                 ConfigImages.OrderProtection))
             .options(rootGroup.build())
             .collapsed(true)

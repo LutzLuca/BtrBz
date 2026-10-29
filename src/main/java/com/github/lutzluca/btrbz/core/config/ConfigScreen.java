@@ -119,7 +119,7 @@ public class ConfigScreen {
             .createBuilder()
             .name(Component.literal("Order Workflow"))
             .tooltip(Component.literal(
-                "Configure tools that assist with creating, cancelling, reopening, flipping, and protecting orders."))
+                "Shortcuts for placing, cancelling and flipping orders, plus checks to catch pricing mistakes."))
             .groups(config.orderActions.createGroups())
             .group(config.flipHelper.createGroup())
             .group(config.orderProtection.createGroup())
@@ -137,7 +137,7 @@ public class ConfigScreen {
         var enabled = Option
             .<Boolean>createBuilder()
             .name(Component.literal("Enable BtrBz"))
-            .description(ConfigUi.createDescription("Enable all BtrBz features."))
+            .description(ConfigUi.createDescription("Allow BtrBz to run. Each feature keeps its own on/off setting."))
             .binding(
                 true,
                 () -> config.enabled,
@@ -150,8 +150,7 @@ public class ConfigScreen {
             .<Boolean>createBuilder()
             .name(Component.literal("Always Active"))
             .description(ConfigUi.createDescription(
-                "Keep BtrBz running everywhere, including outside SkyBlock, without waiting for "
-                    + "a Hypixel Mod API location packet."))
+                "Run BtrBz outside SkyBlock too, without waiting for Hypixel to confirm your location."))
             .binding(
                 false,
                 () -> config.alwaysActive,
@@ -165,7 +164,7 @@ public class ConfigScreen {
             .createBuilder()
             .name(Component.literal("Activation"))
             .description(ConfigUi.createDescription(
-                "Control whether BtrBz runs and whether a confirmed SkyBlock session is required."))
+                "Choose whether BtrBz runs only in SkyBlock or everywhere."))
             .options(new OptionGrouping(enabled).addOptions(alwaysActive).build())
             .build();
     }
@@ -213,7 +212,7 @@ public class ConfigScreen {
             : definition.getDescription();
         Component description = ConfigUi.paragraphs(
             Component.literal(responsibility),
-            Component.literal("Configure its placement and settings in the Widget Manager."));
+            Component.literal("Move, resize and edit this widget in the Widget Manager."));
         var image = ConfigImages.forWidget(id);
 
         var optionDescription = image == null

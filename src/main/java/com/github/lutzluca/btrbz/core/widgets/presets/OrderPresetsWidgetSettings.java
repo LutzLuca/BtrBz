@@ -19,11 +19,11 @@ public final class OrderPresetsWidgetSettings {
             "Maximum presets shown before the list scrolls.");
 
         WidgetSettingsPanel.bool(panel, "Clipboard preset", binding, c -> c.clipboard, (c, v) -> c.clipboard = v,
-            "Offers the positive whole number currently copied to the clipboard.");
+            "Add a preset for the number in your clipboard, if it is a positive whole number.");
 
         WidgetSettingsPanel.bool(panel, "Show disabled presets", binding, c -> c.showDisabled,
             (c, v) -> c.showDisabled = v,
-            "Keeps unavailable presets visible so their current availability can be inspected.");
+            "Show presets you cannot currently use. Hover one to see why it is unavailable.");
 
         return panel;
     }

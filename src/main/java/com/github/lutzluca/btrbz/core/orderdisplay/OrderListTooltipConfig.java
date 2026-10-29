@@ -23,7 +23,7 @@ public class OrderListTooltipConfig {
                 invalidateCache.run();
             })
             .description(OptionDescription.of(Component.literal(
-                "Show detailed information when hovering an entry in the tracked orders list.")))
+                "Show order status and market details when you hover a row in the Tracked Orders widget.")))
             .controller(ConfigUi::createBooleanController);
     }
 
@@ -73,7 +73,7 @@ public class OrderListTooltipConfig {
                 invalidateCache.run();
             })
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text("Show current market prices only after this order is undercut."),
+                ConfigUi.text("Hide current market prices unless the order is undercut."),
                 ConfigUi.requires("Show Current Prices"))))
             .controller(ConfigUi::createBooleanController);
     }

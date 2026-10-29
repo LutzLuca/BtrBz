@@ -404,7 +404,7 @@ public class BazaarOrderActions {
                     val -> this.copyRemainingModifier = val)
                 .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                     ConfigUi.text(
-                        "Choose which modifier key must be held while cancelling to copy the unfilled amount."),
+                        "Hold this key while cancelling a buy order to copy its unfilled amount."),
                     ConfigUi.requires("Copy Remaining Amount"))))
                 .controller(Modifier::controller);
         }

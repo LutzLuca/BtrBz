@@ -74,7 +74,7 @@ public class OrderManagerConfig {
                 .createBuilder()
                 .name(Component.literal("Order Notifications"))
                 .description(ConfigUi.createDescription(
-                    "Enable order-status notifications and configure behavior shared by every notification type.",
+                    "Get chat messages when a tracked order's market position changes.",
                     ConfigImages.OrderNotification))
                 .options(rootGroup.build())
                 .collapsed(true)
@@ -125,7 +125,7 @@ public class OrderManagerConfig {
             .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
                 () -> ConfigUi.paragraphs(
                     ConfigUi.text(
-                        "Choose where the link at the end of a matched-order notification goes."),
+                        "Choose whether the notification link opens the product's Bazaar page or your Orders page."),
                     ConfigUi.note("Choose No action to hide the link."),
                     ConfigUi.requires("Notify When Order Is Matched")),
                 switch (value) {
@@ -147,7 +147,7 @@ public class OrderManagerConfig {
             .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
                 () -> ConfigUi.paragraphs(
                     ConfigUi.text(
-                        "Choose where the link at the end of an undercut-order notification goes."),
+                        "Choose whether the notification link opens the product's Bazaar page or your Orders page."),
                     ConfigUi.note("Choose No action to hide the link."),
                     ConfigUi.requires("Notify When Order Is Undercut")),
                 switch (value) {
@@ -285,7 +285,8 @@ public class OrderManagerConfig {
                     ConfigUi.text(
                         "Combine your orders for the same product, side, and price into one notification."),
                     ConfigUi.note(
-                        "Some unusual grouped-order status transitions are not fully tested.")),
+                        "Grouped notifications may be unreliable when orders switch between competing "
+                            + "with your own orders and other players' orders.")),
                 value ? ConfigImages.NotificationGrouped : ConfigImages.OrderNotification)))
             .controller(ConfigUi::createBooleanController);
     }
