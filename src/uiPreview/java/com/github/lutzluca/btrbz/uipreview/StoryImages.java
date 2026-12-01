@@ -3,6 +3,7 @@ package com.github.lutzluca.btrbz.uipreview;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,7 +15,8 @@ import javax.imageio.ImageIO;
 /** Cropping and labeled contact-sheet output for UI preview screenshots. */
 final class StoryImages {
     private static final int CROP_PADDING = 8;
-    private static final int COLUMNS = 3;
+    private static final int MAX_THUMB_WIDTH = 760;
+    private static final int MAX_THUMB_HEIGHT = 540;
 
     record Entry(String label, Path imagePath) {}
 
@@ -68,12 +70,21 @@ final class StoryImages {
         var thumbnails = new ArrayList<BufferedImage>(entries.size());
         for (var entry : entries) {
             var original = ImageIO.read(entry.imagePath().toFile());
-            double scale = Math.min(1.0, Math.min(560.0 / original.getWidth(), 420.0 / original.getHeight()));
-            int thumbW = Math.max(1, (int) (original.getWidth() * scale));
-            int thumbH = Math.max(1, (int) (original.getHeight() * scale));
+            double scale = Math.min(1.0, Math.min(
+                (double) MAX_THUMB_WIDTH / original.getWidth(),
+                (double) MAX_THUMB_HEIGHT / original.getHeight()));
+            if (scale >= 1.0) {
+                thumbnails.add(original);
+                continue;
+            }
+            int thumbW = Math.max(1, (int) Math.round(original.getWidth() * scale));
+            int thumbH = Math.max(1, (int) Math.round(original.getHeight() * scale));
             var thumb = new BufferedImage(thumbW, thumbH, BufferedImage.TYPE_INT_RGB);
             var graphics = thumb.createGraphics();
             try {
+                graphics.setRenderingHint(
+                    RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
                 graphics.drawImage(original, 0, 0, thumbW, thumbH, null);
             } finally {
                 graphics.dispose();
@@ -81,6 +92,7 @@ final class StoryImages {
             thumbnails.add(thumb);
         }
 
+        int columns = thumbnails.stream().anyMatch(image -> image.getWidth() > 600) ? 2 : 3;
         var font = new Font(Font.MONOSPACED, Font.PLAIN, 14);
         var measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics();
         int[] cellWidths = new int[thumbnails.size()];
@@ -88,10 +100,10 @@ final class StoryImages {
         int totalHeight = 0;
         try {
             var metrics = measure.getFontMetrics(font);
-            for (int start = 0; start < thumbnails.size(); start += COLUMNS) {
+            for (int start = 0; start < thumbnails.size(); start += columns) {
                 int rowWidth = 0;
                 int rowHeight = 0;
-                for (int i = start; i < Math.min(start + COLUMNS, thumbnails.size()); i++) {
+                for (int i = start; i < Math.min(start + columns, thumbnails.size()); i++) {
                     cellWidths[i] = Math.max(
                         thumbnails.get(i).getWidth(),
                         metrics.stringWidth(entries.get(i).label())) + 24;
@@ -115,7 +127,7 @@ final class StoryImages {
             int y = 12;
             int rowHeight = 0;
             for (int i = 0; i < thumbnails.size(); i++) {
-                if (i > 0 && i % COLUMNS == 0) {
+                if (i > 0 && i % columns == 0) {
                     x = 12;
                     y += rowHeight;
                     rowHeight = 0;

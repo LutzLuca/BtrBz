@@ -219,6 +219,7 @@ final class StorySurfaces {
         private final boolean showContainerGuide;
         private final WidgetHost host;
         private final WidgetHostOptions options;
+        private List<WidgetRenderResult> results = List.of();
         private int frames;
 
         private SceneSurfaceScreen(
@@ -245,7 +246,7 @@ final class StorySurfaces {
                 drawContainerGuide(graphics, 0, 0, this.width, this.height);
             }
             var canvas = new WidgetCanvas(0, 0, this.width, this.height);
-            this.host.render(graphics, mouseX, mouseY, partialTick, canvas, this.options, this);
+            this.results = this.host.render(graphics, mouseX, mouseY, partialTick, canvas, this.options, this);
             this.frames++;
         }
 
@@ -287,12 +288,38 @@ final class StorySurfaces {
 
         @Override
         public boolean ready() {
-            return this.frames >= 2;
+            return this.frames >= 2 && !this.results.isEmpty();
         }
 
         @Override
         public WidgetBounds bounds() {
-            return new WidgetBounds(0, 0, Math.max(1, this.width), Math.max(1, this.height));
+            if (this.results.isEmpty()) {
+                return new WidgetBounds(0, 0, Math.max(1, this.width), Math.max(1, this.height));
+            }
+            int left = Integer.MAX_VALUE;
+            int top = Integer.MAX_VALUE;
+            int right = Integer.MIN_VALUE;
+            int bottom = Integer.MIN_VALUE;
+            for (var result : this.results) {
+                var b = result.bounds();
+                left = Math.min(left, b.x());
+                top = Math.min(top, b.y());
+                right = Math.max(right, b.x() + b.width());
+                bottom = Math.max(bottom, b.y() + b.height());
+            }
+            if (this.showContainerGuide) {
+                int boxW = Math.min(176, Math.max(0, this.width - 24));
+                int boxH = Math.min(222, Math.max(0, this.height - 24));
+                if (boxW >= 80 && boxH >= 80) {
+                    int guideLeft = (this.width - boxW) / 2;
+                    int guideTop = (this.height - boxH) / 2;
+                    left = Math.min(left, guideLeft);
+                    top = Math.min(top, guideTop);
+                    right = Math.max(right, guideLeft + boxW);
+                    bottom = Math.max(bottom, guideTop + boxH);
+                }
+            }
+            return new WidgetBounds(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
         }
     }
 
