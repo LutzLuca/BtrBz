@@ -60,6 +60,74 @@ fabricApi {
     }
 }
 
+val uiPreviewSourceSet = sourceSets.create("uiPreview") {
+    compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().runtimeClasspath + sourceSets.main.get().output
+}
+
+configurations.named("uiPreviewAnnotationProcessor") {
+    extendsFrom(configurations.annotationProcessor.get())
+}
+
+val uiPreviewFilter = providers.gradleProperty("uiPreview.filter").orElse("")
+val uiPreviewTheme = providers.gradleProperty("uiPreview.theme").orElse("")
+val uiPreviewScale = providers.gradleProperty("uiPreview.scale").orElse("2")
+val uiPreviewOutputRoot = rootProject.file(
+    providers.gradleProperty("uiPreview.output").orElse("build/ui-preview").get()
+)
+val uiPreviewOutput = uiPreviewOutputRoot.resolve(project.name)
+val uiPreviewGameDir = layout.buildDirectory.dir("ui-preview/preview").get().asFile
+val uiStorybookGameDir = layout.buildDirectory.dir("ui-preview/storybook").get().asFile
+
+loom {
+    mods {
+        maybeCreate("btrbz").sourceSet(sourceSets.main.get())
+        create("btrbz_ui_preview") {
+            sourceSet(uiPreviewSourceSet)
+        }
+    }
+
+    runs {
+        register("uiPreview") {
+            client()
+            configName = "UI Preview"
+            sourceSet.set("uiPreview")
+            runDirectory.set(uiPreviewGameDir)
+            generateRunConfig.set(false)
+            systemProperties.putAll(
+                mapOf(
+                    "devauth.enabled" to "false",
+                    "fabric.client.gametest" to "true",
+                    "fabric.client.gametest.modid" to "btrbz_ui_preview",
+                    "fabric.client.gametest.testModResourcesPath" to
+                        rootProject.file("src/uiPreview/resources").absolutePath,
+                    "uiPreview.filter" to uiPreviewFilter.get(),
+                    "uiPreview.theme" to uiPreviewTheme.get(),
+                    "uiPreview.scale" to uiPreviewScale.get(),
+                    "uiPreview.output" to uiPreviewOutput.absolutePath,
+                    "uiPreview.version" to project.name
+                )
+            )
+            programArguments.addAll("--width", "1600", "--height", "1000")
+        }
+
+        register("uiStorybook") {
+            client()
+            configName = "UI Storybook"
+            sourceSet.set("uiPreview")
+            runDirectory.set(uiStorybookGameDir)
+            generateRunConfig.set(true)
+            systemProperties.putAll(
+                mapOf(
+                    "devauth.enabled" to "false",
+                    "btrbz.uiStorybook" to "true"
+                )
+            )
+            programArguments.addAll("--width", "1600", "--height", "1000")
+        }
+    }
+}
+
 dependencies {
     minecraft("com.mojang:minecraft:${stonecutter.current.project}")
     implementation("net.fabricmc:fabric-loader:${getProp("loader_version")}")
@@ -127,6 +195,49 @@ tasks {
             events("failed", "skipped")
             exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             showStandardStreams = false
+        }
+    }
+    check {
+        dependsOn("compileUiPreviewJava")
+    }
+
+    named("runUiPreview") {
+        group = "verification"
+        description = "Renders UI preview stories to PNGs and a contact sheet."
+        doFirst {
+            uiPreviewGameDir.mkdirs()
+            val optionsFile = uiPreviewGameDir.resolve("options.txt")
+            optionsFile.writeText(
+                """
+                soundCategory_master:0.0
+                soundCategory_music:0.0
+                onboardAccessibility:false
+                pauseOnLostFocus:false
+                maxFps:60
+                enableVsync:false
+                """.trimIndent() + "\n"
+            )
+        }
+    }
+
+    named("runUiStorybook") {
+        group = "application"
+        description = "Launches the interactive BtrBz UI Storybook dev client."
+        doFirst {
+            uiStorybookGameDir.mkdirs()
+            val optionsFile = uiStorybookGameDir.resolve("options.txt")
+            if (!optionsFile.exists()) {
+                optionsFile.writeText(
+                    """
+                    soundCategory_master:0.0
+                    soundCategory_music:0.0
+                    onboardAccessibility:false
+                    pauseOnLostFocus:false
+                    guiScale:2
+                    fullscreen:true
+                    """.trimIndent() + "\n"
+                )
+            }
         }
     }
 }
