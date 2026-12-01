@@ -375,24 +375,6 @@ final class StorySurfaces {
         }
 
         @Override
-        public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-            return (this.adapter != null && this.adapter.mouseClicked(click, doubled))
-                || super.mouseClicked(click, doubled);
-        }
-
-        @Override
-        public boolean mouseReleased(MouseButtonEvent click) {
-            return (this.adapter != null && this.adapter.mouseReleased(click))
-                || super.mouseReleased(click);
-        }
-
-        @Override
-        public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-            return (this.adapter != null && this.adapter.mouseScrolled(mouseX, mouseY, horizontalAmount,
-                verticalAmount)) || super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
-        }
-
-        @Override
         public void onClose() {
             GameUtils.setScreen(this.parent);
         }

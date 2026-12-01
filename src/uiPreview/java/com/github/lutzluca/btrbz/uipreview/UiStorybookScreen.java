@@ -33,9 +33,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
@@ -392,7 +394,14 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
             UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
             var surface = story.factory().apply(this);
             this.activeNativeSurface = surface;
-            GameUtils.setScreen(surface.screen());
+            var target = surface.screen();
+            GameUtils.setScreen(target);
+            ScreenEvents.remove(target).register(_ -> Minecraft.getInstance().execute(() -> {
+                var current = GameUtils.screen();
+                if (current == null || current instanceof TitleScreen) {
+                    this.endPreviewSession();
+                }
+            }));
             Minecraft.getInstance().execute(surface::afterTick);
         } finally {
             this.openingNativeStory = false;
