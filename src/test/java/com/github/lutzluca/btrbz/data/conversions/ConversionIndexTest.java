@@ -254,6 +254,28 @@ class ConversionIndexTest {
 
             assertFalse(parsed.isComplete());
             assertEquals(Set.of("MISSING"), parsed.missingProductIds());
+            assertFalse(json.contains("\"prunedProductIds\""));
+            assertTrue(parsed.prunedProductIds().isEmpty());
+        }
+
+        @Test
+        void roundTripsPrunedProductMarkers() throws Exception {
+            var index = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                7,
+                "now",
+                "abc",
+                Map.of(
+                    "ENCHANTMENT_LOOTING_NEW_7",
+                    new ConversionProductEntry("Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7"))),
+                Set.of(),
+                Set.of("ENCHANTMENT_LOOTING_7"));
+
+            var json = ConversionLoader.GSON.toJson(ConversionLoader.IndexSnapshot.fromIndex(index));
+            var parsed = ConversionLoader.GSON.fromJson(json, ConversionLoader.IndexSnapshot.class).toIndex();
+
+            assertTrue(parsed.isComplete());
+            assertEquals(Set.of("ENCHANTMENT_LOOTING_7"), parsed.prunedProductIds());
         }
 
         @Test

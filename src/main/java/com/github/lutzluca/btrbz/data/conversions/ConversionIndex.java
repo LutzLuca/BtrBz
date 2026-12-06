@@ -43,6 +43,9 @@ public final class ConversionIndex {
 
     @Getter
     private final Set<String> missingProductIds;
+
+    @Getter
+    private final Set<String> prunedProductIds;
     private final Map<String, List<IndexedProduct>> normalizedNameIndex;
 
     public ConversionIndex(
@@ -61,7 +64,7 @@ public final class ConversionIndex {
         String neuCommit,
         Map<String, ConversionProductEntry> products
     ) {
-        this(schemaVersion, builderVersion, generatedAt, neuCommit, products, Set.of());
+        this(schemaVersion, builderVersion, generatedAt, neuCommit, products, Set.of(), Set.of());
     }
 
     public ConversionIndex(
@@ -71,6 +74,18 @@ public final class ConversionIndex {
         String neuCommit,
         Map<String, ConversionProductEntry> products,
         Set<String> missingProductIds
+    ) {
+        this(schemaVersion, builderVersion, generatedAt, neuCommit, products, missingProductIds, Set.of());
+    }
+
+    public ConversionIndex(
+        int schemaVersion,
+        int builderVersion,
+        String generatedAt,
+        String neuCommit,
+        Map<String, ConversionProductEntry> products,
+        Set<String> missingProductIds,
+        Set<String> prunedProductIds
     ) {
         if (schemaVersion != SCHEMA_VERSION) {
             throw new IllegalArgumentException("Unsupported conversion index schema version: " + schemaVersion);
@@ -89,6 +104,8 @@ public final class ConversionIndex {
             products == null ? Map.of() : products));
         this.missingProductIds = Set.copyOf(
             missingProductIds == null ? Set.of() : missingProductIds);
+        this.prunedProductIds = Set.copyOf(
+            prunedProductIds == null ? Set.of() : prunedProductIds);
         this.normalizedNameIndex = buildNameIndex(this.products);
     }
 

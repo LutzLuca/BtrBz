@@ -90,11 +90,13 @@ final class RemoteNeuConversionIndexBuilder {
             catalog.skippedInactiveCount());
         var neuCommit = fetchNeuCommit();
         log.debug("Resolved NEU repository head commit {}", neuCommit);
-        var canReuseEntries = shouldReuseNeuEntries(current, neuCommit, productIds);
+        var canReuseEntries = shouldReuseNeuEntries(current, neuCommit, productIds, catalog.liveOrderProductIds());
         if (canReuseEntries) {
             var reusedProducts = reusableEntries(current, productIds);
             var prunedReused = pruneStaleDuplicateNames(reusedProducts, catalog.liveOrderProductIds());
-            if (reusedProducts.keySet().equals(current.products().keySet())) {
+            var nextPruned = combineRetainedPruned(current.prunedProductIds(), productIds, prunedReused);
+            if (reusedProducts.keySet().equals(current.products().keySet())
+                && nextPruned.equals(current.prunedProductIds())) {
                 long overlays = current.products().values().stream().filter(entry -> entry.itemStack() != null).count();
                 long legacy = current.products().values().stream()
                     .filter(entry -> entry.legacyItemStack() != null)
@@ -120,7 +122,8 @@ final class RemoteNeuConversionIndexBuilder {
                 Instant.now().toString(),
                 neuCommit,
                 reusedProducts,
-                Set.of());
+                Set.of(),
+                nextPruned);
             return new BuildResult(index, true);
         }
 
@@ -157,7 +160,8 @@ final class RemoteNeuConversionIndexBuilder {
             Instant.now().toString(),
             neuCommit,
             products,
-            missingProductIds);
+            missingProductIds,
+            prunedDuplicates);
         var counts = index.sourceCounts();
         long overlays = index.products().values().stream().filter(entry -> entry.itemStack() != null).count();
         long legacy = index.products().values().stream().filter(entry -> entry.legacyItemStack() != null).count();
@@ -184,6 +188,15 @@ final class RemoteNeuConversionIndexBuilder {
         String neuCommit,
         Set<String> productIds
     ) {
+        return shouldReuseNeuEntries(curr, neuCommit, productIds, Set.of());
+    }
+
+    static boolean shouldReuseNeuEntries(
+        ConversionIndex curr,
+        String neuCommit,
+        Set<String> productIds,
+        Set<String> liveOrderProductIds
+    ) {
         if (curr == null || curr.neuCommit().filter(neuCommit::equals).isEmpty()) {
             return false;
         }
@@ -196,7 +209,14 @@ final class RemoteNeuConversionIndexBuilder {
             return false;
         }
 
-        return productIds.stream().allMatch(productId -> curr.products().containsKey(productId));
+        // If previously pruned duplicates exist and any indexed product left the active catalog,
+        // rebuild so pruned entries are re-evaluated against the remaining products.
+        if (!curr.prunedProductIds().isEmpty() && !productIds.containsAll(curr.products().keySet())) {
+            return false;
+        }
+
+        return productIds.stream().allMatch(productId -> curr.products().containsKey(productId)
+            || curr.prunedProductIds().contains(productId) && !liveOrderProductIds.contains(productId));
     }
 
     static int carryForwardMissingEntries(
@@ -380,12 +400,32 @@ final class RemoteNeuConversionIndexBuilder {
         }
     }
 
+    private static Set<String> combineRetainedPruned(
+        Set<String> previousPruned,
+        Set<String> activeProductIds,
+        Set<String> newlyPruned
+    ) {
+        var combined = new TreeSet<String>();
+        for (var productId : previousPruned) {
+            if (activeProductIds.contains(productId)) {
+                combined.add(productId);
+            }
+        }
+        combined.addAll(newlyPruned);
+        return Set.copyOf(combined);
+    }
+
     private static Map<String, ConversionProductEntry> reusableEntries(
         ConversionIndex current,
         Set<String> productIds
     ) {
         var entries = new LinkedHashMap<String, ConversionProductEntry>();
-        new TreeSet<>(productIds).forEach(productId -> entries.put(productId, current.products().get(productId)));
+        new TreeSet<>(productIds).forEach(productId -> {
+            var entry = current.products().get(productId);
+            if (entry != null) {
+                entries.put(productId, entry);
+            }
+        });
         log.debug("NEU commit unchanged; reusing {} conversion entries", entries.size());
         return entries;
     }

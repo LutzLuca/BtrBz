@@ -49,7 +49,8 @@ final class ConversionLoader {
         String generatedAt,
         String neuCommit,
         Map<String, ConversionProductEntry> products,
-        Set<String> missingProductIds
+        Set<String> missingProductIds,
+        Set<String> prunedProductIds
     ) {
 
         static IndexSnapshot fromIndex(ConversionIndex index) {
@@ -59,7 +60,8 @@ final class ConversionLoader {
                 index.generatedAt(),
                 index.neuCommit().orElse(null),
                 index.products(),
-                index.missingProductIds());
+                index.missingProductIds(),
+                index.prunedProductIds().isEmpty() ? null : index.prunedProductIds());
         }
 
         ConversionIndex toIndex() throws IOException {
@@ -77,7 +79,8 @@ final class ConversionLoader {
                     this.generatedAt,
                     this.neuCommit,
                     this.products,
-                    this.missingProductIds);
+                    this.missingProductIds,
+                    this.prunedProductIds);
             } catch (IllegalArgumentException err) {
                 throw new IOException("Invalid conversion index", err);
             }

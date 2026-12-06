@@ -50,6 +50,37 @@ class RemoteNeuConversionIndexBuilderTest {
                 "abc", Set.of("NEU_PRODUCT"), false));
     }
 
+    @Test
+    void reusesPrunedEntriesUntilTheyBecomeLiveOrCatalogShrinks() {
+        var entries = Map.of(
+            "ENCHANTMENT_LOOTING_NEW_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+        var current = new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION,
+            RemoteNeuConversionIndexBuilder.BUILDER_VERSION,
+            "now",
+            "abc",
+            entries,
+            Set.of(),
+            Set.of("ENCHANTMENT_LOOTING_7"));
+
+        Assertions.assertTrue(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
+            Set.of("ENCHANTMENT_LOOTING_NEW_7")));
+        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7")));
+        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_7"),
+            Set.of()));
+    }
+
     @ParameterizedTest(name = "partial index allowed={0}")
     @ValueSource(booleans = {false, true})
     void enforcesThePartialIndexPolicy(boolean allowPartial) throws Exception {
