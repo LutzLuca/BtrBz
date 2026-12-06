@@ -122,6 +122,25 @@ class ProductResolverTest {
         Assertions.assertTrue(ProductResolver.factionRabbitProductId(new CompoundTag()).isEmpty());
     }
 
+    @Test
+    void resolvesGenericFactionRabbitByNameWithoutLeakingFamilyId() {
+        var products = new LinkedHashMap<String, ConversionProductEntry>();
+        products.put("FACTION_RABBIT_LAVENDER",
+            new ConversionProductEntry("\u00a75Lavender", new ProductNameSource.Neu("FACTION_RABBIT_LAVENDER")));
+        products.put("REDSTONE",
+            new ConversionProductEntry("Redstone", new ProductNameSource.Neu("REDSTONE")));
+        var service = new ConversionIndexService(new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION, "now", null, products));
+
+        var resolved = service.resolveProduct("FACTION_RABBIT", "Lavender");
+        var unknown = service.resolveProduct("FACTION_RABBIT", "Unknown Rabbit");
+        var nonRabbit = service.resolveProduct("FACTION_RABBIT", "Redstone");
+
+        Assertions.assertEquals(Optional.of("FACTION_RABBIT_LAVENDER"), resolved.bazaarProductId());
+        Assertions.assertTrue(unknown.bazaarProductId().isEmpty());
+        Assertions.assertTrue(nonRabbit.bazaarProductId().isEmpty());
+    }
+
     private static ConversionIndexService serviceWithProducts() {
         var products = new LinkedHashMap<String, ConversionProductEntry>();
         products.put("REDSTONE", new ConversionProductEntry("Redstone", new ProductNameSource.Neu("REDSTONE")));

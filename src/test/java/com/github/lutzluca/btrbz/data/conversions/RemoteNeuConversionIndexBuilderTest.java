@@ -160,7 +160,34 @@ class RemoteNeuConversionIndexBuilderTest {
     }
 
     @Test
-    void prunesStaleDuplicateNamesUsingLiveOrdersAndNeuAuthority() {
+    void doesNotTreatMalformedOrMissingMarketFieldsAsLiveOrders() {
+        var productsJson = JsonParser.parseString("""
+            {
+              "MALFORMED_SUMMARY": {
+                "buy_summary": [null],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellPrice": 1.0
+                }
+              },
+              "NEGATIVE_ORDERS": {
+                "buy_summary": [],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellVolume": -1, "sellOrders": 0, "buyVolume": 0, "buyOrders": 0
+                }
+              }
+            }
+            """).getAsJsonObject();
+
+        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalog(productsJson);
+
+        Assertions.assertEquals(Set.of("MALFORMED_SUMMARY", "NEGATIVE_ORDERS"), catalog.activeProductIds());
+        Assertions.assertTrue(catalog.liveOrderProductIds().isEmpty());
+    }
+
+    @Test
+    void prunesOnlyZeroOrderDuplicatesWhilePreservingAllLiveProducts() {
         var products = new LinkedHashMap<String, ConversionProductEntry>();
         products.put("ENCHANTMENT_LOOTING_7",
             new ConversionProductEntry("Looting VII", new ProductNameSource.Derived()));
@@ -170,16 +197,25 @@ class RemoteNeuConversionIndexBuilderTest {
             new ConversionProductEntry("\u00a7aEnchanted Hay Bale", new ProductNameSource.Neu("ENCHANTED_HAY_BLOCK")));
         products.put("ENCHANTED_HAY_BALE",
             new ConversionProductEntry("\u00a79Enchanted Hay Bale", new ProductNameSource.Neu("ENCHANTED_HAY_BALE")));
+        products.put("BOTH_LIVE_OLD",
+            new ConversionProductEntry("Shared Book I", new ProductNameSource.Derived()));
+        products.put("BOTH_LIVE_NEW",
+            new ConversionProductEntry("Shared Book I", new ProductNameSource.Neu("SHARED_BOOK;1")));
         products.put("QUIET_UNIQUE",
             new ConversionProductEntry("Quiet Unique", new ProductNameSource.Neu("QUIET_UNIQUE")));
 
         var pruned = RemoteNeuConversionIndexBuilder.pruneStaleDuplicateNames(
             products,
-            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTED_HAY_BALE"));
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTED_HAY_BALE", "BOTH_LIVE_OLD", "BOTH_LIVE_NEW"));
 
         Assertions.assertEquals(Set.of("ENCHANTED_HAY_BLOCK", "ENCHANTMENT_LOOTING_7"), pruned);
         Assertions.assertEquals(
-            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTED_HAY_BALE", "QUIET_UNIQUE"),
+            Set.of(
+                "ENCHANTMENT_LOOTING_NEW_7",
+                "ENCHANTED_HAY_BALE",
+                "BOTH_LIVE_OLD",
+                "BOTH_LIVE_NEW",
+                "QUIET_UNIQUE"),
             products.keySet());
     }
 

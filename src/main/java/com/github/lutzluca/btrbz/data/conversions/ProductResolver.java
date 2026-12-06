@@ -57,6 +57,7 @@ final class ProductResolver {
                     formattedNameEvidence,
                     "faction rabbit custom data");
             }
+            return this.resolveFactionRabbitByName(displayName, formattedNameEvidence);
         }
 
         if (rawProductId != null && !this.isEnchantedBook(stack)) {
@@ -99,6 +100,10 @@ final class ProductResolver {
                 : Optional.<ProductIdentity>empty();
             if (enchantmentProduct.isPresent()) {
                 return enchantmentProduct.get();
+            }
+
+            if ("FACTION_RABBIT".equalsIgnoreCase(rawProductId.trim())) {
+                return this.resolveFactionRabbitByName(cleanedName, null);
             }
 
             this.diagnostics.unknownCustomDataId(rawProductId, cleanedName);
@@ -147,6 +152,22 @@ final class ProductResolver {
             .ofNullable(stack.get(DataComponents.CUSTOM_DATA))
             .map(CustomData::copyTag)
             .flatMap(EnchantedBookIdParser::fromCustomData);
+    }
+
+    private ProductIdentity resolveFactionRabbitByName(
+        String displayName,
+        @Nullable String formattedNameEvidence
+    ) {
+        var product = this.service
+            .currentIndex()
+            .uniqueProductByName(displayName)
+            .filter(indexed -> indexed.productId().startsWith("FACTION_RABBIT_"));
+        if (product.isPresent()) {
+            return ProductIdentity.fromIndex(product.get());
+        }
+
+        this.diagnostics.unknownCustomDataId("FACTION_RABBIT", displayName);
+        return this.runtime(displayName, null, formattedNameEvidence);
     }
 
     private Optional<String> resolveFactionRabbitFromCustomData(ItemStack stack) {
