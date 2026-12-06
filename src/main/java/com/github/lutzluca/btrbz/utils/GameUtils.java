@@ -56,19 +56,11 @@ public final class GameUtils {
     private GameUtils() {}
 
     public static void setScreen(@Nullable Screen screen) {
-        //? if <26.2 {
-        Minecraft.getInstance().setScreen(screen);
-        //?} else {
-        /*Minecraft.getInstance().gui.setScreen(screen);
-        *///?}
+        Minecraft.getInstance().gui.setScreen(screen);
     }
 
     public static @Nullable Screen screen() {
-        //? if <26.2 {
-        return Minecraft.getInstance().screen;
-        //?} else {
-        /*return Minecraft.getInstance().gui.screen();
-        *///?}
+        return Minecraft.getInstance().gui.screen();
     }
 
     public static List<String> getLore(ItemStack item) {
@@ -327,13 +319,7 @@ public final class GameUtils {
     private static void appendLegacyStyle(StringBuilder out, Style style) {
         TextColor color = style.getColor();
         if (color != null) {
-            //? if <26.2 {
-            var formatting = ChatFormatting.getByName(color.serialize());
-            if (formatting != null && formatting.isColor()) {
-                out.append(formatting);
-            }
-            //?} else {
-            /*String serialized = color.serialize();
+            String serialized = color.serialize();
             if (!serialized.startsWith("#")) {
                 try {
                     out.append(ChatFormatting.valueOf(serialized.toUpperCase(java.util.Locale.ROOT)));
@@ -341,7 +327,6 @@ public final class GameUtils {
                     //ignore unknown color names
                 }
             }
-            *///?}
         }
 
         if (style.isObfuscated()) {

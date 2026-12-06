@@ -6,12 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Optional;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-//? if >=26.2 {
-/*import net.minecraft.network.chat.TextColor;
-*///?}
 
 class GameUtilsTextTest {
 
@@ -24,11 +22,7 @@ class GameUtilsTextTest {
             var text = GameUtils.legacyFormattedComponent("§d§lThunderlord VII");
 
             assertEquals("Thunderlord VII", text.getString());
-            //? if <26.2 {
-            assertEquals(ChatFormatting.LIGHT_PURPLE.getColor(), text.getStyle().getColor().getValue());
-            //?} else {
-            /*assertEquals(TextColor.LIGHT_PURPLE.getValue(), text.getStyle().getColor().getValue());
-            *///?}
+            assertEquals(TextColor.LIGHT_PURPLE.getValue(), text.getStyle().getColor().getValue());
             assertTrue(text.getStyle().isBold());
             assertEquals("§d§lThunderlord VII", GameUtils.legacyFormattedText(text));
         }

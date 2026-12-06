@@ -2,26 +2,18 @@ package com.github.lutzluca.btrbz.mixin;
 
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-//? if <26.2 {
-import net.minecraft.client.Minecraft;
-//?} else {
-/*import net.minecraft.client.gui.Gui;
-*///?}
 
-//? if <26.2 {
-@Mixin(Minecraft.class)
-//?} else {
-/*@Mixin(Gui.class)
-*///?}
+@Mixin(Gui.class)
 public abstract class MinecraftClientMixin {
     /**
-     * Dual injection into MinecraftClient#setScreen to support screen-aware rendering and safe callbacks.
+     * Dual injection into Gui#setScreen to support screen-aware rendering and safe callbacks.
      *
      * Why both HEAD and TAIL?
      *
