@@ -155,25 +155,36 @@ public final class ConversionIndex {
     }
 
     public Optional<IndexedProduct> uniqueProductByName(String displayName) {
-        var normalized = Utils.normalizeDisplayName(displayName);
-        if (normalized.isEmpty()) {
-            return Optional.empty();
-        }
-
-        var matches = this.normalizedNameIndex.get(normalized);
-        return matches != null && matches.size() == 1
+        var matches = this.effectiveMatchesByName(displayName);
+        return matches.size() == 1
             ? Optional.of(matches.getFirst())
             : Optional.empty();
     }
 
     public boolean hasAmbiguousName(String displayName) {
+        return this.effectiveMatchesByName(displayName).size() > 1;
+    }
+
+    private List<IndexedProduct> effectiveMatchesByName(String displayName) {
         var normalized = Utils.normalizeDisplayName(displayName);
         if (normalized.isEmpty()) {
-            return false;
+            return List.of();
         }
 
         var matches = this.normalizedNameIndex.get(normalized);
-        return matches != null && matches.size() > 1;
+        if (matches == null || matches.size() <= 1) {
+            return matches == null ? List.of() : matches;
+        }
+
+        // Authoritative NEU-backed entries take precedence over synthesized Derived fallbacks
+        // when legacy Bazaar product ids share a display name with an active reworked product.
+        var neuMatches = matches.stream()
+            .filter(product -> {
+                var entry = this.products.get(product.productId());
+                return entry != null && entry.source() instanceof ProductNameSource.Neu;
+            })
+            .toList();
+        return neuMatches.isEmpty() ? matches : neuMatches;
     }
 
     public ConversionSourceCounts sourceCounts() {

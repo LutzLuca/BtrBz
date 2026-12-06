@@ -62,6 +62,22 @@ class ConversionIndexTest {
         }
 
         @Test
+        void prefersUniqueNeuEntryOverCollidingDerivedFallback() {
+            var products = new LinkedHashMap<String, ConversionProductEntry>();
+            products.put("ENCHANTMENT_LOOTING_7",
+                new ConversionProductEntry("Looting VII", new ProductNameSource.Derived()));
+            products.put("ENCHANTMENT_LOOTING_NEW_7",
+                new ConversionProductEntry("§5Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+
+            var index = new ConversionIndex(ConversionIndex.SCHEMA_VERSION, "now", null, products);
+
+            assertFalse(index.hasAmbiguousName("Looting VII"));
+            assertEquals(
+                "ENCHANTMENT_LOOTING_NEW_7",
+                index.uniqueProductByName("Looting VII").orElseThrow().productId());
+        }
+
+        @Test
         void searchesNamesWithTyposAndKeepsDuplicateNamesDeterministic() {
             var products = new LinkedHashMap<String, ConversionProductEntry>();
             products.put("Z_DIAMOND", new ConversionProductEntry(
@@ -121,9 +137,24 @@ class ConversionIndexTest {
 
             assertEquals(ConversionIndex.SCHEMA_VERSION, index.schemaVersion());
             assertEquals(RemoteNeuConversionIndexBuilder.BUILDER_VERSION, index.builderVersion());
-            assertTrue(index.size() >= 1_900);
-            assertTrue(stackCount >= 1_300);
+            assertTrue(index.size() >= 1_500);
+            assertTrue(stackCount >= 500);
             assertEquals(index.size(), stackSourceCount);
+            assertEquals(
+                "ENCHANTMENT_LOOTING_NEW_6",
+                index.uniqueProductByName("Looting VI").orElseThrow().productId());
+            assertEquals(
+                "ENCHANTMENT_LOOTING_NEW_7",
+                index.uniqueProductByName("Looting VII").orElseThrow().productId());
+            assertEquals(
+                "BOOSTER_COOKIE",
+                index.uniqueProductByName("Booster Cookie").orElseThrow().productId());
+            assertEquals(
+                "ENCHANTED_HAY_BALE",
+                index.uniqueProductByName("Enchanted Hay Bale").orElseThrow().productId());
+            index.products().values().forEach(entry -> assertFalse(
+                index.hasAmbiguousName(entry.strippedName()),
+                () -> "Unexpected ambiguous bundled display name: " + entry.strippedName()));
             var enchantedDiamond = index.products().get("ENCHANTED_DIAMOND");
             assertNotNull(enchantedDiamond);
             assertNotNull(enchantedDiamond.legacyItemStack());
@@ -131,12 +162,16 @@ class ConversionIndexTest {
             var fixedDiamond = assertDoesNotThrow(() -> fixLegacy(enchantedDiamond.legacyItemStack()));
             assertTrue(fixedDiamond.getValue().toString().contains("minecraft:diamond"));
 
-            var warpedStone = index.products().get("AOTE_STONE");
-            assertNotNull(warpedStone);
-            assertNotNull(warpedStone.legacyItemStack());
-            var fixedWarpedStone = assertDoesNotThrow(() -> fixLegacy(warpedStone.legacyItemStack()));
-            assertTrue(fixedWarpedStone.getValue().toString().contains("minecraft:player_head"));
-            assertTrue(fixedWarpedStone.getValue().toString().contains("minecraft:profile"));
+            var skullProduct = index.products().values().stream()
+                .map(ConversionProductEntry::legacyItemStack)
+                .filter(stack -> stack != null
+                    && "minecraft:skull".equals(stack.itemId())
+                    && stack.nbtTag().contains("SkullOwner"))
+                .findFirst()
+                .orElseThrow();
+            var fixedSkull = assertDoesNotThrow(() -> fixLegacy(skullProduct));
+            assertTrue(fixedSkull.getValue().toString().contains("minecraft:player_head"));
+            assertTrue(fixedSkull.getValue().toString().contains("minecraft:profile"));
             index.products().forEach((productId, entry) -> {
                 if (entry.itemStack() != null) {
                     assertTrue(

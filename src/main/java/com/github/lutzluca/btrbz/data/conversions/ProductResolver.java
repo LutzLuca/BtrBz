@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
@@ -45,6 +46,17 @@ final class ProductResolver {
         var rawProductId = GameUtils.customDataId(stack).orElse(null);
         if (isPossibleShardStack(rawProductId, displayName)) {
             return this.resolveShardIdentity(displayName, formattedNameEvidence, rawProductId);
+        }
+
+        if ("FACTION_RABBIT".equals(rawProductId)) {
+            var factionRabbitId = this.resolveFactionRabbitFromCustomData(stack);
+            if (factionRabbitId.isPresent()) {
+                return this.derivedProductIdentity(
+                    factionRabbitId.get(),
+                    displayName,
+                    formattedNameEvidence,
+                    "faction rabbit custom data");
+            }
         }
 
         if (rawProductId != null && !this.isEnchantedBook(stack)) {
@@ -137,6 +149,24 @@ final class ProductResolver {
             .flatMap(EnchantedBookIdParser::fromCustomData);
     }
 
+    private Optional<String> resolveFactionRabbitFromCustomData(ItemStack stack) {
+        return Optional
+            .ofNullable(stack.get(DataComponents.CUSTOM_DATA))
+            .map(CustomData::copyTag)
+            .flatMap(ProductResolver::factionRabbitProductId);
+    }
+
+    static Optional<String> factionRabbitProductId(CompoundTag customData) {
+        if (customData == null) {
+            return Optional.empty();
+        }
+        return customData
+            .getString("faction_rabbit_id")
+            .map(String::trim)
+            .filter(id -> !id.isEmpty())
+            .map(id -> "FACTION_RABBIT_" + id.toUpperCase(Locale.ROOT));
+    }
+
     private Optional<ProductIdentity> resolveEnchantedBookDisplayName(
         String displayName,
         @Nullable String formattedNameEvidence
@@ -147,12 +177,19 @@ final class ProductResolver {
         if (exactName.isPresent()) {
             return exactName.map(ProductIdentity::fromIndex);
         }
+        if (index.hasAmbiguousName(bookName)) {
+            this.diagnostics.ambiguousName(bookName);
+            return Optional.of(this.runtime(bookName, null, formattedNameEvidence));
+        }
 
-        var canonicalName = EnchantedBookIdParser
-            .canonicalDisplayName(bookName)
-            .flatMap(index::uniqueProductByName);
+        var canonicalNameText = EnchantedBookIdParser.canonicalDisplayName(bookName);
+        var canonicalName = canonicalNameText.flatMap(index::uniqueProductByName);
         if (canonicalName.isPresent()) {
             return canonicalName.map(ProductIdentity::fromIndex);
+        }
+        if (canonicalNameText.filter(index::hasAmbiguousName).isPresent()) {
+            this.diagnostics.ambiguousName(canonicalNameText.get());
+            return Optional.of(this.runtime(bookName, null, formattedNameEvidence));
         }
 
         return EnchantedBookIdParser
