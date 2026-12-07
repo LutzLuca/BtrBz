@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -38,7 +37,7 @@ public final class ToastNotifications {
             if (!valid.getAsBoolean()) {
                 return;
             }
-            toastManager(client)
+            client.gui.toastManager()
                 .addToast(new BtrBzToast(client.font, preparedTitle, preparedLines, preparedIcon, valid));
         });
     }
@@ -46,13 +45,5 @@ public final class ToastNotifications {
     /** Invalidates pending submissions and lets existing toasts expire through Minecraft's normal lifecycle. */
     public void invalidate() {
         this.session.incrementAndGet();
-    }
-
-    private static ToastManager toastManager(Minecraft client) {
-        //? if <26.2 {
-        return client.getToastManager();
-        //?} else {
-        /*return client.gui.toastManager();
-        *///?}
     }
 }

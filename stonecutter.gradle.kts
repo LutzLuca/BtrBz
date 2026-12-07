@@ -5,7 +5,7 @@ plugins {
     checkstyle
 }
 
-stonecutter active "26.1"
+stonecutter active "26.2"
 
 repositories {
     mavenCentral()

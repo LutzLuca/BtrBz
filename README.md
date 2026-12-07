@@ -50,7 +50,7 @@ Alerts watch the market for you and collect triggered alerts in an inbox.
 
 ## Installation
 
-BtrBz currently supports Minecraft 26.1 and 26.2. It requires Java 25 or newer and Fabric Loader 0.19.3 or newer.
+BtrBz currently supports Minecraft 26.2. It requires Java 25 or newer and Fabric Loader 0.19.3 or newer.
 
 1. Download the release for your Minecraft version from the [BtrBz Versions page](https://modrinth.com/project/btrbz/versions).
 2. Install matching versions of [Fabric API](https://modrinth.com/mod/fabric-api), [Hypixel Mod API](https://modrinth.com/mod/hypixel-mod-api), [Yet Another Config Lib](https://modrinth.com/mod/yacl), and [owo-lib](https://modrinth.com/mod/owo-lib).
