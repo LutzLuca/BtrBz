@@ -88,7 +88,7 @@ public class OrderItemTooltipConfig {
             })
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
-                    "Estimate how long an order at the best price will take to fill, based on its unfilled items "
+                    "Estimate how long a top-position order will take to fill, based on its unfilled items "
                         + "and the product's weekly trading volume."),
                 ConfigUi.note(
                     "Prices and trading activity can change before the order fills. The estimate is a rough guide."))))
