@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.google.gson.JsonParser;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -47,6 +48,37 @@ class RemoteNeuConversionIndexBuilderTest {
                     RemoteNeuConversionIndexBuilder.BUILDER_VERSION, "now", "abc",
                     entries, Set.of("MISSING_PRODUCT")),
                 "abc", Set.of("NEU_PRODUCT"), false));
+    }
+
+    @Test
+    void reusesPrunedEntriesUntilTheyBecomeLiveOrCatalogShrinks() {
+        var entries = Map.of(
+            "ENCHANTMENT_LOOTING_NEW_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+        var current = new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION,
+            RemoteNeuConversionIndexBuilder.BUILDER_VERSION,
+            "now",
+            "abc",
+            entries,
+            Set.of(),
+            Set.of("ENCHANTMENT_LOOTING_7"));
+
+        Assertions.assertTrue(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
+            Set.of("ENCHANTMENT_LOOTING_NEW_7")));
+        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7")));
+        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            current,
+            "abc",
+            Set.of("ENCHANTMENT_LOOTING_7"),
+            Set.of()));
     }
 
     @ParameterizedTest(name = "partial index allowed={0}")
@@ -104,6 +136,118 @@ class RemoteNeuConversionIndexBuilderTest {
     void derivesOnlyValidEnchantmentDisplayNames(String productId, String expected) {
         Assertions.assertEquals(Optional.ofNullable(expected),
             RemoteNeuConversionIndexBuilder.deriveEnchantmentDisplayName(productId));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+        "ENCHANTMENT_LOOTING_NEW_7, LOOTING_NEW;7",
+        "ENCHANTMENT_SMOLDERING_6, SMOLDERING;6",
+        "ESSENCE_WITHER,",
+        "ENCHANTMENT_COUNTER_STRIKE_X,"
+    })
+    void derivesNeuEnchantmentIds(String productId, String expected) {
+        Assertions.assertEquals(Optional.ofNullable(expected),
+            RemoteNeuConversionIndexBuilder.neuEnchantmentId(productId));
+    }
+
+    @Test
+    void filtersInactiveBazaarProductsWhileKeepingQuietActiveProducts() {
+        var productsJson = JsonParser.parseString("""
+            {
+              "ENCHANTMENT_LOOTING_7": {
+                "buy_summary": [],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 0, "sellOrders": 0,
+                  "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
+                }
+              },
+              "ENCHANTMENT_LOOTING_NEW_7": {
+                "buy_summary": [{"amount": 1, "pricePerUnit": 25000000.0, "orders": 1}],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellPrice": 22000000.0, "sellVolume": 10, "sellMovingWeek": 100, "sellOrders": 5,
+                  "buyPrice": 25000000.0, "buyVolume": 20, "buyMovingWeek": 200, "buyOrders": 10
+                }
+              },
+              "ENCHANTMENT_ULTIMATE_NO_PAIN_NO_GAIN_3": {
+                "buy_summary": [],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 5, "sellOrders": 0,
+                  "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
+                }
+              }
+            }
+            """).getAsJsonObject();
+
+        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalog(productsJson);
+
+        Assertions.assertEquals(
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_ULTIMATE_NO_PAIN_NO_GAIN_3"),
+            catalog.activeProductIds());
+        Assertions.assertEquals(Set.of("ENCHANTMENT_LOOTING_NEW_7"), catalog.liveOrderProductIds());
+        Assertions.assertEquals(1, catalog.skippedInactiveCount());
+    }
+
+    @Test
+    void doesNotTreatMalformedOrMissingMarketFieldsAsLiveOrders() {
+        var productsJson = JsonParser.parseString("""
+            {
+              "MALFORMED_SUMMARY": {
+                "buy_summary": [null],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellPrice": 1.0
+                }
+              },
+              "NEGATIVE_ORDERS": {
+                "buy_summary": [],
+                "sell_summary": [],
+                "quick_status": {
+                  "sellVolume": -1, "sellOrders": 0, "buyVolume": 0, "buyOrders": 0
+                }
+              }
+            }
+            """).getAsJsonObject();
+
+        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalog(productsJson);
+
+        Assertions.assertEquals(Set.of("MALFORMED_SUMMARY", "NEGATIVE_ORDERS"), catalog.activeProductIds());
+        Assertions.assertTrue(catalog.liveOrderProductIds().isEmpty());
+    }
+
+    @Test
+    void prunesOnlyZeroOrderDuplicatesWhilePreservingAllLiveProducts() {
+        var products = new LinkedHashMap<String, ConversionProductEntry>();
+        products.put("ENCHANTMENT_LOOTING_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Derived()));
+        products.put("ENCHANTMENT_LOOTING_NEW_7",
+            new ConversionProductEntry("\u00a75Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+        products.put("ENCHANTED_HAY_BLOCK",
+            new ConversionProductEntry("\u00a7aEnchanted Hay Bale", new ProductNameSource.Neu("ENCHANTED_HAY_BLOCK")));
+        products.put("ENCHANTED_HAY_BALE",
+            new ConversionProductEntry("\u00a79Enchanted Hay Bale", new ProductNameSource.Neu("ENCHANTED_HAY_BALE")));
+        products.put("BOTH_LIVE_OLD",
+            new ConversionProductEntry("Shared Book I", new ProductNameSource.Derived()));
+        products.put("BOTH_LIVE_NEW",
+            new ConversionProductEntry("Shared Book I", new ProductNameSource.Neu("SHARED_BOOK;1")));
+        products.put("QUIET_UNIQUE",
+            new ConversionProductEntry("Quiet Unique", new ProductNameSource.Neu("QUIET_UNIQUE")));
+
+        var pruned = RemoteNeuConversionIndexBuilder.pruneStaleDuplicateNames(
+            products,
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTED_HAY_BALE", "BOTH_LIVE_OLD", "BOTH_LIVE_NEW"));
+
+        Assertions.assertEquals(Set.of("ENCHANTED_HAY_BLOCK", "ENCHANTMENT_LOOTING_7"), pruned);
+        Assertions.assertEquals(
+            Set.of(
+                "ENCHANTMENT_LOOTING_NEW_7",
+                "ENCHANTED_HAY_BALE",
+                "BOTH_LIVE_OLD",
+                "BOTH_LIVE_NEW",
+                "QUIET_UNIQUE"),
+            products.keySet());
     }
 
     private static ConversionIndex indexWithNeuCommit(

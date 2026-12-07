@@ -2,7 +2,9 @@ package com.github.lutzluca.btrbz.data.conversions;
 
 import java.util.LinkedHashMap;
 import java.util.Optional;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -73,6 +75,70 @@ class ProductResolverTest {
 
         Assertions.assertEquals(Optional.ofNullable(expectedId), product.bazaarProductId());
         Assertions.assertEquals(expectedVisualName, product.visualName());
+    }
+
+    @Test
+    void resolvesReworkedEnchantmentBookOverCollidingDerivedLegacyEntry() {
+        var products = new LinkedHashMap<String, ConversionProductEntry>();
+        products.put("ENCHANTMENT_LOOTING_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Derived()));
+        products.put("ENCHANTMENT_LOOTING_NEW_7",
+            new ConversionProductEntry("\u00a75Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+        var service = new ConversionIndexService(new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION, "now", null, products));
+
+        var roman = service.resolveProduct("ENCHANTED_BOOK", "Looting VII");
+        var arabic = service.resolveProduct("ENCHANTED_BOOK", "Looting 7");
+
+        Assertions.assertEquals(Optional.of("ENCHANTMENT_LOOTING_NEW_7"), roman.bazaarProductId());
+        Assertions.assertEquals(Optional.of("ENCHANTMENT_LOOTING_NEW_7"), arabic.bazaarProductId());
+    }
+
+    @Test
+    void refusesToGuessEnchantmentIdWhenDisplayNameIsAmbiguous() {
+        var products = new LinkedHashMap<String, ConversionProductEntry>();
+        products.put("ENCHANTMENT_LOOTING_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Neu("LOOTING;7")));
+        products.put("ENCHANTMENT_LOOTING_NEW_7",
+            new ConversionProductEntry("Looting VII", new ProductNameSource.Neu("LOOTING_NEW;7")));
+        var service = new ConversionIndexService(new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION, "now", null, products));
+
+        var resolved = service.resolveProduct("ENCHANTED_BOOK", "Looting VII");
+
+        Assertions.assertTrue(resolved.bazaarProductId().isEmpty());
+        Assertions.assertEquals("Looting VII", resolved.visualName());
+    }
+
+    @Test
+    void derivesFactionRabbitProductIdFromCustomData() {
+        var customData = new CompoundTag();
+        customData.putString("id", "FACTION_RABBIT");
+        customData.putString("faction_rabbit_id", "lavender");
+
+        Assertions.assertEquals(
+            Optional.of("FACTION_RABBIT_LAVENDER"),
+            ProductResolver.factionRabbitProductId(customData));
+        Assertions.assertTrue(ProductResolver.factionRabbitProductId(new CompoundTag()).isEmpty());
+    }
+
+    @Test
+    void resolvesGenericFactionRabbitByNameWithoutLeakingFamilyId() {
+        var products = new LinkedHashMap<String, ConversionProductEntry>();
+        products.put("FACTION_RABBIT_LAVENDER",
+            new ConversionProductEntry("\u00a75Lavender", new ProductNameSource.Neu("FACTION_RABBIT_LAVENDER")));
+        products.put("REDSTONE",
+            new ConversionProductEntry("Redstone", new ProductNameSource.Neu("REDSTONE")));
+        var service = new ConversionIndexService(new ConversionIndex(
+            ConversionIndex.SCHEMA_VERSION, "now", null, products));
+
+        var resolved = service.resolveProduct("FACTION_RABBIT", "Lavender");
+        var unknown = service.resolveProduct("FACTION_RABBIT", "Unknown Rabbit");
+        var nonRabbit = service.resolveProduct("FACTION_RABBIT", "Redstone");
+
+        Assertions.assertEquals(Optional.of("FACTION_RABBIT_LAVENDER"), resolved.bazaarProductId());
+        Assertions.assertTrue(unknown.bazaarProductId().isEmpty());
+        Assertions.assertTrue(nonRabbit.bazaarProductId().isEmpty());
     }
 
     private static ConversionIndexService serviceWithProducts() {

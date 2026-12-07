@@ -49,7 +49,8 @@ final class ConversionLoader {
         String generatedAt,
         String neuCommit,
         Map<String, ConversionProductEntry> products,
-        Set<String> missingProductIds
+        Set<String> missingProductIds,
+        Set<String> prunedProductIds
     ) {
 
         static IndexSnapshot fromIndex(ConversionIndex index) {
@@ -59,7 +60,8 @@ final class ConversionLoader {
                 index.generatedAt(),
                 index.neuCommit().orElse(null),
                 index.products(),
-                index.missingProductIds());
+                index.missingProductIds(),
+                index.prunedProductIds().isEmpty() ? null : index.prunedProductIds());
         }
 
         ConversionIndex toIndex() throws IOException {
@@ -77,7 +79,8 @@ final class ConversionLoader {
                     this.generatedAt,
                     this.neuCommit,
                     this.products,
-                    this.missingProductIds);
+                    this.missingProductIds,
+                    this.prunedProductIds);
             } catch (IllegalArgumentException err) {
                 throw new IOException("Invalid conversion index", err);
             }
@@ -85,13 +88,25 @@ final class ConversionLoader {
     }
 
     static Try<LoadResult> loadSync() {
-        return loadFromLocalCache()
-            .map(index -> new LoadResult(index, ConversionStatus.IndexLoadSource.LocalCache))
-            .recoverWith(err -> {
-                log.warn("Local conversion index unavailable: {}", err.getMessage());
-                return loadFromBundledSeed()
-                    .map(index -> new LoadResult(index, ConversionStatus.IndexLoadSource.BundledSeed));
-            });
+        var local = loadFromLocalCache();
+        if (local.isSuccess() && local.get().builderVersion() >= RemoteNeuConversionIndexBuilder.BUILDER_VERSION) {
+            return Try.success(new LoadResult(local.get(), ConversionStatus.IndexLoadSource.LocalCache));
+        }
+
+        if (local.isSuccess()) {
+            log.info(
+                "Local conversion index builderVersion={} is older than {}; preferring bundled seed",
+                local.get().builderVersion(),
+                RemoteNeuConversionIndexBuilder.BUILDER_VERSION);
+        } else {
+            log.warn("Local conversion index unavailable: {}", local.getCause().getMessage());
+        }
+
+        return loadFromBundledSeed()
+            .map(index -> new LoadResult(index, ConversionStatus.IndexLoadSource.BundledSeed))
+            .recoverWith(err -> local.isSuccess()
+                ? Try.success(new LoadResult(local.get(), ConversionStatus.IndexLoadSource.LocalCache))
+                : Try.failure(err));
     }
 
     static Try<Path> persistIndex(ConversionIndex index) {

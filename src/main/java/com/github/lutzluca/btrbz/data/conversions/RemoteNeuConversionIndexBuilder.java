@@ -40,7 +40,7 @@ final class RemoteNeuConversionIndexBuilder {
     private static final int MAX_ROMAN_LEVEL = 3999;
     // The 26.1.x artifact must remain compatible with its oldest supported release.
     static final int BASELINE_ITEM_DATA_VERSION = 4786;
-    static final int BUILDER_VERSION = 5;
+    static final int BUILDER_VERSION = 6;
     private static final HttpClient HTTP_CLIENT = HttpClient
         .newBuilder()
         .connectTimeout(CONNECT_TIMEOUT)
@@ -53,22 +53,9 @@ final class RemoteNeuConversionIndexBuilder {
     private static final String NEU_ZIP_URL = "https://github.com/NotEnoughUpdates/NotEnoughUpdates-"
         + "REPO/archive/%s.zip";
 
-    // Bazaar still exposes a few legacy product ids whose NEU item json uses a different id
-    // Direct NEU item files are checked first, so these aliases only cover known mismatches
-    private static final Map<String, String> STATIC_NEU_ALIASES = Map.ofEntries(
-        Map.entry("INK_SACK:3", "INK_SACK-3"),
-        Map.entry("INK_SACK:4", "INK_SACK-4"),
-        Map.entry("LOG:1", "LOG-1"),
-        Map.entry("LOG:2", "LOG-2"),
-        Map.entry("LOG:3", "LOG-3"),
-        Map.entry("LOG_2:1", "LOG_2-1"),
-        Map.entry("RAW_FISH:1", "RAW_FISH-1"),
-        Map.entry("RAW_FISH:2", "RAW_FISH-2"),
-        Map.entry("RAW_FISH:3", "RAW_FISH-3"),
-        Map.entry("SAND:1", "SAND-1"),
-        Map.entry("BAZAAR_COOKIE", "BOOSTER_COOKIE"),
-        Map.entry("ENCHANTED_CARROT_ON_A_STICK", "ENCHANTED_CARROT_STICK"),
-        Map.entry("SHARD_WETWING", "ATTRIBUTE_SHARD_HUMANOID_RULER_NEW;1"));
+    // Explicit overrides for active Bazaar product ids that cannot be matched via direct NEU items,
+    // constants/bazaarstocks.json, colon-to-hyphen normalization, or ENCHANTMENT_<NAME>_<LVL> -> <NAME>;<LVL>.
+    private static final Map<String, String> STATIC_NEU_ALIASES = Map.of();
 
     private RemoteNeuConversionIndexBuilder() {}
 
@@ -95,35 +82,71 @@ final class RemoteNeuConversionIndexBuilder {
             "Checking remote Bazaar/NEU conversion sources (builderVersion={}, maxDataVersion={})",
             BUILDER_VERSION,
             maxDataVersion);
-        var productIds = fetchBazaarProductIds();
-        log.debug("Fetched {} product ids from the Hypixel Bazaar API", productIds.size());
+        var catalog = fetchBazaarCatalog();
+        var productIds = catalog.activeProductIds();
+        log.debug(
+            "Fetched {} active product ids from the Hypixel Bazaar API (skipped {} inactive)",
+            productIds.size(),
+            catalog.skippedInactiveCount());
         var neuCommit = fetchNeuCommit();
         log.debug("Resolved NEU repository head commit {}", neuCommit);
-        var canReuseEntries = shouldReuseNeuEntries(current, neuCommit, productIds);
-        if (canReuseEntries && current.products().keySet().equals(productIds)) {
-            long overlays = current.products().values().stream().filter(entry -> entry.itemStack() != null).count();
-            long legacy = current.products().values().stream().filter(entry -> entry.legacyItemStack() != null).count();
-            log.debug(
-                "NEU commit and Bazaar product list unchanged; keeping current conversion index "
-                    + "with {} products (overlays={}, legacy={})",
-                current.size(),
-                overlays,
-                legacy);
-            return new BuildResult(current, false);
+        var canReuseEntries = shouldReuseNeuEntries(current, neuCommit, productIds, catalog.liveOrderProductIds());
+        if (canReuseEntries) {
+            var reusedProducts = reusableEntries(current, productIds);
+            var prunedReused = pruneStaleDuplicateNames(reusedProducts, catalog.liveOrderProductIds());
+            var nextPruned = combineRetainedPruned(current.prunedProductIds(), productIds, prunedReused);
+            if (reusedProducts.keySet().equals(current.products().keySet())
+                && nextPruned.equals(current.prunedProductIds())) {
+                long overlays = current.products().values().stream().filter(entry -> entry.itemStack() != null).count();
+                long legacy = current.products().values().stream()
+                    .filter(entry -> entry.legacyItemStack() != null)
+                    .count();
+                log.debug(
+                    "NEU commit and Bazaar product list unchanged; keeping current conversion index "
+                        + "with {} products (overlays={}, legacy={})",
+                    current.size(),
+                    overlays,
+                    legacy);
+                return new BuildResult(current, false);
+            }
+
+            if (!prunedReused.isEmpty()) {
+                log.info(
+                    "Pruned {} stale duplicate Bazaar conversion entries from reused index: {}",
+                    prunedReused.size(),
+                    prunedReused);
+            }
+            var index = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                BUILDER_VERSION,
+                Instant.now().toString(),
+                neuCommit,
+                reusedProducts,
+                Set.of(),
+                nextPruned);
+            return new BuildResult(index, true);
         }
 
         log.info(
-            "Rebuilding Bazaar conversion index (products={}, reuseEntries={}, neuCommit={}, maxDataVersion={})",
+            "Rebuilding Bazaar conversion index (products={}, reuseEntries=false, neuCommit={}, maxDataVersion={})",
             productIds.size(),
-            canReuseEntries,
             neuCommit,
             maxDataVersion);
 
-        var products = canReuseEntries
-            ? reusableEntries(current, productIds)
-            : fetchNeuEntries(neuCommit, productIds, maxDataVersion);
+        var products = fetchNeuEntries(neuCommit, productIds, maxDataVersion);
 
-        var missingProductIds = validateCompleteIndex(productIds, products, allowPartial);
+        var prunedDuplicates = pruneStaleDuplicateNames(products, catalog.liveOrderProductIds());
+        var expectedProductIds = prunedDuplicates.isEmpty()
+            ? productIds
+            : subtract(productIds, prunedDuplicates);
+        if (!prunedDuplicates.isEmpty()) {
+            log.info(
+                "Pruned {} stale duplicate Bazaar conversion entries shadowed by live products: {}",
+                prunedDuplicates.size(),
+                prunedDuplicates);
+        }
+
+        var missingProductIds = validateCompleteIndex(expectedProductIds, products, allowPartial);
         var carriedForwardCount = carryForwardMissingEntries(current, products, missingProductIds);
         if (carriedForwardCount > 0) {
             log.warn(
@@ -137,7 +160,8 @@ final class RemoteNeuConversionIndexBuilder {
             Instant.now().toString(),
             neuCommit,
             products,
-            missingProductIds);
+            missingProductIds,
+            prunedDuplicates);
         var counts = index.sourceCounts();
         long overlays = index.products().values().stream().filter(entry -> entry.itemStack() != null).count();
         long legacy = index.products().values().stream().filter(entry -> entry.legacyItemStack() != null).count();
@@ -164,6 +188,15 @@ final class RemoteNeuConversionIndexBuilder {
         String neuCommit,
         Set<String> productIds
     ) {
+        return shouldReuseNeuEntries(curr, neuCommit, productIds, Set.of());
+    }
+
+    static boolean shouldReuseNeuEntries(
+        ConversionIndex curr,
+        String neuCommit,
+        Set<String> productIds,
+        Set<String> liveOrderProductIds
+    ) {
         if (curr == null || curr.neuCommit().filter(neuCommit::equals).isEmpty()) {
             return false;
         }
@@ -176,7 +209,14 @@ final class RemoteNeuConversionIndexBuilder {
             return false;
         }
 
-        return productIds.stream().allMatch(productId -> curr.products().containsKey(productId));
+        // If previously pruned duplicates exist and any indexed product left the active catalog,
+        // rebuild so pruned entries are re-evaluated against the remaining products.
+        if (!curr.prunedProductIds().isEmpty() && !productIds.containsAll(curr.products().keySet())) {
+            return false;
+        }
+
+        return productIds.stream().allMatch(productId -> curr.products().containsKey(productId)
+            || curr.prunedProductIds().contains(productId) && !liveOrderProductIds.contains(productId));
     }
 
     static int carryForwardMissingEntries(
@@ -198,17 +238,153 @@ final class RemoteNeuConversionIndexBuilder {
         return carriedForwardCount;
     }
 
-    private static Set<String> fetchBazaarProductIds() throws ConversionRefreshException {
+    private static BazaarMarketCatalog fetchBazaarCatalog() throws ConversionRefreshException {
         try {
             var body = fetchString(HYPIXEL_BAZAAR_URI, ConversionRefreshException.Phase.HypixelBazaar);
             var root = GSON.fromJson(body, JsonObject.class);
             if (root == null || !root.has("products") || !root.get("products").isJsonObject()) {
                 throw new IOException("Invalid Hypixel Bazaar response");
             }
-            return new HashSet<>(root.getAsJsonObject("products").keySet());
+            var catalog = parseBazaarCatalog(root.getAsJsonObject("products"));
+            if (catalog.activeProductIds().isEmpty()) {
+                throw new IOException("Hypixel Bazaar response contained no active products");
+            }
+            return catalog;
         } catch (IOException err) {
             throw new ConversionRefreshException(ConversionRefreshException.Phase.HypixelBazaar, err.getMessage(), err);
         }
+    }
+
+    static BazaarMarketCatalog parseBazaarCatalog(JsonObject products) {
+        var active = new HashSet<String>();
+        var liveOrders = new HashSet<String>();
+        var skippedInactive = 0;
+        for (var entry : products.entrySet()) {
+            var productId = entry.getKey();
+            var value = entry.getValue();
+            if (value == null || !value.isJsonObject()) {
+                active.add(productId);
+                continue;
+            }
+
+            var product = value.getAsJsonObject();
+            if (isInactiveBazaarProduct(product)) {
+                skippedInactive++;
+                continue;
+            }
+
+            active.add(productId);
+            if (hasLiveMarketOrders(product)) {
+                liveOrders.add(productId);
+            }
+        }
+        return new BazaarMarketCatalog(Set.copyOf(active), Set.copyOf(liveOrders), skippedInactive);
+    }
+
+    static boolean isInactiveBazaarProduct(JsonObject product) {
+        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
+            return false;
+        }
+        var quickStatusElement = product.get("quick_status");
+        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
+            return false;
+        }
+
+        var quickStatus = quickStatusElement.getAsJsonObject();
+        return isZeroNumber(quickStatus, "sellPrice")
+            && isZeroNumber(quickStatus, "sellVolume")
+            && isZeroNumber(quickStatus, "sellMovingWeek")
+            && isZeroNumber(quickStatus, "sellOrders")
+            && isZeroNumber(quickStatus, "buyPrice")
+            && isZeroNumber(quickStatus, "buyVolume")
+            && isZeroNumber(quickStatus, "buyMovingWeek")
+            && isZeroNumber(quickStatus, "buyOrders");
+    }
+
+    static boolean hasLiveMarketOrders(JsonObject product) {
+        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
+            return true;
+        }
+        var quickStatusElement = product.get("quick_status");
+        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
+            return false;
+        }
+
+        var quickStatus = quickStatusElement.getAsJsonObject();
+        return isPositiveNumber(quickStatus, "sellVolume")
+            || isPositiveNumber(quickStatus, "sellOrders")
+            || isPositiveNumber(quickStatus, "buyVolume")
+            || isPositiveNumber(quickStatus, "buyOrders");
+    }
+
+    private static boolean hasSummaryEntries(JsonObject product, String key) {
+        var element = product.get(key);
+        if (element == null || !element.isJsonArray()) {
+            return false;
+        }
+        for (var entry : element.getAsJsonArray()) {
+            if (entry != null && entry.isJsonObject()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isZeroNumber(JsonObject obj, String key) {
+        var element = obj.get(key);
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return false;
+        }
+        return element.getAsDouble() == 0.0;
+    }
+
+    private static boolean isPositiveNumber(JsonObject obj, String key) {
+        var element = obj.get(key);
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return false;
+        }
+        var value = element.getAsDouble();
+        return Double.isFinite(value) && value > 0.0;
+    }
+
+    static Set<String> pruneStaleDuplicateNames(
+        Map<String, ConversionProductEntry> products,
+        Set<String> liveOrderProductIds
+    ) {
+        var idsByName = new HashMap<String, List<String>>();
+        products.forEach((productId, entry) -> {
+            var normalized = Utils.normalizeDisplayName(entry.strippedName());
+            if (!normalized.isEmpty()) {
+                idsByName.computeIfAbsent(normalized, _ -> new ArrayList<>()).add(productId);
+            }
+        });
+
+        var pruned = new TreeSet<String>();
+        for (var group : idsByName.values()) {
+            if (group.size() <= 1) {
+                continue;
+            }
+
+            var hasLive = group.stream().anyMatch(liveOrderProductIds::contains);
+            if (!hasLive) {
+                continue;
+            }
+
+            for (var productId : group) {
+                if (!liveOrderProductIds.contains(productId)) {
+                    pruned.add(productId);
+                }
+            }
+        }
+
+        pruned.forEach(products::remove);
+        return Set.copyOf(pruned);
+    }
+
+    private static Set<String> subtract(Set<String> base, Set<String> removed) {
+        var remaining = new HashSet<>(base);
+        remaining.removeAll(removed);
+        return remaining;
     }
 
     private static String fetchNeuCommit() throws ConversionRefreshException {
@@ -224,12 +400,32 @@ final class RemoteNeuConversionIndexBuilder {
         }
     }
 
+    private static Set<String> combineRetainedPruned(
+        Set<String> previousPruned,
+        Set<String> activeProductIds,
+        Set<String> newlyPruned
+    ) {
+        var combined = new TreeSet<String>();
+        for (var productId : previousPruned) {
+            if (activeProductIds.contains(productId)) {
+                combined.add(productId);
+            }
+        }
+        combined.addAll(newlyPruned);
+        return Set.copyOf(combined);
+    }
+
     private static Map<String, ConversionProductEntry> reusableEntries(
         ConversionIndex current,
         Set<String> productIds
     ) {
         var entries = new LinkedHashMap<String, ConversionProductEntry>();
-        new TreeSet<>(productIds).forEach(productId -> entries.put(productId, current.products().get(productId)));
+        new TreeSet<>(productIds).forEach(productId -> {
+            var entry = current.products().get(productId);
+            if (entry != null) {
+                entries.put(productId, entry);
+            }
+        });
         log.debug("NEU commit unchanged; reusing {} conversion entries", entries.size());
         return entries;
     }
@@ -380,46 +576,53 @@ final class RemoteNeuConversionIndexBuilder {
         String productId,
         int maxDataVersion
     ) throws IOException {
-        var directItem = entriesBySuffix.get("items/" + productId + ".json");
-        if (directItem != null) {
-            var entry = entryFromItem(
-                zip,
-                directItem,
-                overlaysByNeuId,
-                productId,
-                productId,
-                maxDataVersion);
-            return entry.isPresent()
-                ? entry
-                : derivedEnchantmentEntry(zip, overlaysByNeuId, productId, maxDataVersion);
+        var directEntry = tryNeuId(zip, entriesBySuffix, overlaysByNeuId, productId, productId, maxDataVersion);
+        if (directEntry.isPresent()) {
+            return directEntry;
         }
 
         var stockNeuId = stockIds.get(productId);
         if (stockNeuId != null && !stockNeuId.isBlank()) {
-            return entryFromNeuId(
+            var stockEntry = tryNeuId(zip, entriesBySuffix, overlaysByNeuId, productId, stockNeuId, maxDataVersion);
+            if (stockEntry.isPresent()) {
+                return stockEntry;
+            }
+        }
+
+        if (productId.indexOf(':') >= 0) {
+            var hyphenNeuId = productId.replace(':', '-');
+            var hyphenEntry = tryNeuId(zip, entriesBySuffix, overlaysByNeuId, productId, hyphenNeuId, maxDataVersion);
+            if (hyphenEntry.isPresent()) {
+                return hyphenEntry;
+            }
+        }
+
+        var enchantmentNeuId = neuEnchantmentId(productId);
+        if (enchantmentNeuId.isPresent()) {
+            var enchantmentEntry = tryNeuId(
                 zip,
                 entriesBySuffix,
                 overlaysByNeuId,
                 productId,
-                stockNeuId,
+                enchantmentNeuId.get(),
                 maxDataVersion);
+            if (enchantmentEntry.isPresent()) {
+                return enchantmentEntry;
+            }
         }
 
         var aliasNeuId = STATIC_NEU_ALIASES.get(productId);
         if (aliasNeuId != null) {
-            return entryFromNeuId(
-                zip,
-                entriesBySuffix,
-                overlaysByNeuId,
-                productId,
-                aliasNeuId,
-                maxDataVersion);
+            var aliasEntry = tryNeuId(zip, entriesBySuffix, overlaysByNeuId, productId, aliasNeuId, maxDataVersion);
+            if (aliasEntry.isPresent()) {
+                return aliasEntry;
+            }
         }
 
         return derivedEnchantmentEntry(zip, overlaysByNeuId, productId, maxDataVersion);
     }
 
-    private static Optional<ConversionProductEntry> entryFromNeuId(
+    private static Optional<ConversionProductEntry> tryNeuId(
         ZipFile zip,
         Map<String, ZipEntry> entriesBySuffix,
         Map<String, List<ItemOverlayEntry>> overlaysByNeuId,
@@ -429,19 +632,9 @@ final class RemoteNeuConversionIndexBuilder {
     ) throws IOException {
         var itemEntry = entriesBySuffix.get("items/" + neuId + ".json");
         if (itemEntry == null) {
-            return derivedEnchantmentEntry(zip, overlaysByNeuId, productId, maxDataVersion);
+            return Optional.empty();
         }
-
-        var entry = entryFromItem(
-            zip,
-            itemEntry,
-            overlaysByNeuId,
-            productId,
-            neuId,
-            maxDataVersion);
-        return entry.isPresent()
-            ? entry
-            : derivedEnchantmentEntry(zip, overlaysByNeuId, productId, maxDataVersion);
+        return entryFromItem(zip, itemEntry, overlaysByNeuId, productId, neuId, maxDataVersion);
     }
 
     private static Optional<ConversionProductEntry> entryFromItem(
@@ -482,7 +675,20 @@ final class RemoteNeuConversionIndexBuilder {
             .map(name -> new ConversionProductEntry(name, new ProductNameSource.Derived(), itemStack));
     }
 
+    static Optional<String> neuEnchantmentId(String productId) {
+        return parseEnchantmentProductId(productId)
+            .map(parsed -> parsed.rawName() + ";" + parsed.level());
+    }
+
     static Optional<String> deriveEnchantmentDisplayName(String productId) {
+        return parseEnchantmentProductId(productId).map(parsed -> {
+            var name = ConversionNames.titleCase(parsed.rawName().replace('_', ' '));
+            var formattedLevel = parsed.level() == 0 ? "0" : ConversionNames.toRoman(parsed.level());
+            return name + " " + formattedLevel;
+        });
+    }
+
+    private static Optional<ParsedEnchantmentId> parseEnchantmentProductId(String productId) {
         if (productId == null || !productId.startsWith("ENCHANTMENT_")) {
             return Optional.empty();
         }
@@ -509,9 +715,7 @@ final class RemoteNeuConversionIndexBuilder {
             return Optional.empty();
         }
 
-        var name = ConversionNames.titleCase(withoutPrefix.substring(0, delimiter).replace('_', ' '));
-        var formattedLevel = level == 0 ? "0" : ConversionNames.toRoman(level);
-        return Optional.of(name + " " + formattedLevel);
+        return Optional.of(new ParsedEnchantmentId(withoutPrefix.substring(0, delimiter), level));
     }
 
     private static Map<String, ZipEntry> indexZipEntries(ZipFile zip) {
@@ -712,6 +916,14 @@ final class RemoteNeuConversionIndexBuilder {
             .header("Accept", "application/json")
             .header("User-Agent", "BtrBz conversion-index updater");
     }
+
+    record BazaarMarketCatalog(
+        Set<String> activeProductIds,
+        Set<String> liveOrderProductIds,
+        int skippedInactiveCount
+    ) {}
+
+    private record ParsedEnchantmentId(String rawName, int level) {}
 
     private static final class BazaarStock {
         String stock;
