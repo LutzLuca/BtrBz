@@ -38,7 +38,7 @@ final class RemoteNeuConversionIndexBuilder {
     private static final Duration ZIP_REQUEST_TIMEOUT = Duration.ofSeconds(60);
     private static final int LOG_SAMPLE_LIMIT = Integer.getInteger("btrbz.conversions.logSampleLimit", 0);
     private static final int MAX_ROMAN_LEVEL = 3999;
-    static final int BASELINE_ITEM_DATA_VERSION = 4786;
+    static final int BASELINE_ITEM_DATA_VERSION = 4903;
     static final int BUILDER_VERSION = 6;
     private static final HttpClient HTTP_CLIENT = HttpClient
         .newBuilder()

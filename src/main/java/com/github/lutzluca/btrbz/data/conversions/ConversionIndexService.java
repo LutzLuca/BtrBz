@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import lombok.experimental.Accessors;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -221,7 +222,10 @@ public final class ConversionIndexService {
     }
 
     private RemoteRefreshResult prepareRemoteRefresh(boolean allowPartial) throws ConversionRefreshException {
-        var build = RemoteNeuConversionIndexBuilder.build(this.currentIndex, allowPartial);
+        var build = RemoteNeuConversionIndexBuilder.build(
+            this.currentIndex,
+            SharedConstants.getCurrentVersion().dataVersion().version(),
+            allowPartial);
         if (!build.changed()) {
             return new RemoteRefreshResult(build.index(), false, Optional.empty());
         }

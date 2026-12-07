@@ -159,11 +159,7 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
     }
 
     private static boolean hasOverlay() {
-        //? if <26.2 {
-        return Minecraft.getInstance().getOverlay() != null;
-        //?} else {
-        /*return Minecraft.getInstance().gui.overlay() != null;
-        *///?}
+        return Minecraft.getInstance().gui.overlay() != null;
     }
 
     private record PreparedStory(UiStory.Surface surface, UiStoryRegistry.ConfigBackup backup) {}
