@@ -48,7 +48,7 @@ class OrdersWidgetDataTest {
                 market, manager, provider, screen, inventory));
             var unthemed = new MemoizedWidgetDataSource<>(new OrdersWidgetData(
                 market, manager, null, screen, inventory));
-            var session = new WidgetSession(1, true, false, false,
+            var session = new WidgetSession(1, true, false,
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), 0);
             var originalThemed = themed.snapshot(session);
             var originalUnthemed = unthemed.snapshot(session);

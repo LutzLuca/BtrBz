@@ -31,4 +31,21 @@ final class RetainedLabelComponent extends LabelComponent {
             graphics.pop();
         }
     }
+
+    @Override
+    public void drawTooltip(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
+        if (!this.shouldDrawTooltip(mouseX, mouseY)) {
+            return;
+        }
+        // owo-lib's LabelComponent passes styleAt(...) directly to GuiGraphicsExtractor.componentHoverEffect,
+        // which throws NPE in MC 26.2 when the cursor sits inside the label bounds without a hovered glyph style.
+        if (this.styleAt(mouseX - this.x, mouseY - this.y) != null) {
+            super.drawTooltip(graphics, mouseX, mouseY, partialTicks, delta);
+            return;
+        }
+        var tooltip = this.tooltip();
+        if (tooltip != null && !tooltip.isEmpty()) {
+            graphics.drawTooltip(this.textRenderer, mouseX, mouseY, tooltip);
+        }
+    }
 }

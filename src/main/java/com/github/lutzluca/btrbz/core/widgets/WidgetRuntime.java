@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets;
 
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
-import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreen;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
@@ -128,7 +127,7 @@ public final class WidgetRuntime {
         var session = this.sessionProvider.current(screen);
         return contextualManagerSupported(
             screen instanceof AbstractContainerScreen<?>,
-            screen instanceof SignEditScreen || screen instanceof OrderBookScreen,
+            screen instanceof SignEditScreen,
             session,
             this.registry.all());
     }

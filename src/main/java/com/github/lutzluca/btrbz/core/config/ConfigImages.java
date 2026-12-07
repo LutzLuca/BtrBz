@@ -61,7 +61,6 @@ public enum ConfigImages {
             case "btrbz:bazaar_orders" -> ConfigImages.TrackedOrdersHud;
             case "btrbz:tracked_orders_list" -> ConfigImages.TrackedOrdersBazaar;
             case "btrbz:order_value" -> ConfigImages.OrderValueOverView;
-            case "btrbz:order_book" -> ConfigImages.OrderBookHintFullBook;
             case "btrbz:order_book_price" -> ConfigImages.OrderBookHintEmbeddedDetailed;
             case "btrbz:bookmarks" -> ConfigImages.Bookmarks;
             case "btrbz:order_presets" -> ConfigImages.OrderPresets;

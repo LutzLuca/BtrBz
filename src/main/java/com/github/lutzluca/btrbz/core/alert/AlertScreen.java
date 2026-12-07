@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.alert;
 
 import com.github.lutzluca.btrbz.Assets;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
 import io.wispforest.owo.ui.core.Color;
@@ -11,7 +12,6 @@ import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
-import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreenController;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
 import com.github.lutzluca.btrbz.core.ui.RestorableVerticalScrollContainer;
@@ -63,7 +63,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     private final BazaarData data;
     private final AlertManager manager;
     private final FeatureRuntime runtime;
-    private final OrderBookScreenController orderBook;
+    private final BiPredicate<Screen, IndexedProduct> openItemInfo;
     private final long sessionGeneration;
     private final @Nullable Object parentLevel;
     private final @Nullable Object parentConnection;
@@ -99,14 +99,14 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         BazaarData data,
         AlertManager manager,
         FeatureRuntime runtime,
-        OrderBookScreenController orderBook
+        BiPredicate<Screen, IndexedProduct> openItemInfo
     ) {
         super(Component.literal("BtrBz Alerts"));
         this.parent = parent;
         this.data = Objects.requireNonNull(data, "data");
         this.manager = Objects.requireNonNull(manager, "manager");
         this.runtime = Objects.requireNonNull(runtime, "runtime");
-        this.orderBook = Objects.requireNonNull(orderBook, "orderBook");
+        this.openItemInfo = Objects.requireNonNull(openItemInfo, "openItemInfo");
         this.sessionGeneration = runtime.sessionGeneration();
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
@@ -349,8 +349,8 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             this.productPane.child(this.searchControls);
         } else {
             var changeItem = UiButton.text("Change item", () -> this.defer(this::beginSearch));
-            var orderBook = UiButton.text("Order book", this::openOrderBook);
-            var actions = row(orderBook, changeItem).horizontalSizing(Sizing.content());
+            var itemInfo = UiButton.text("Item info", this::openItemInfo);
+            var actions = row(itemInfo, changeItem).horizontalSizing(Sizing.content());
             boolean inline = this.contentWidth >= 360;
             int nameWidth = this.contentWidth - (inline ? 180 : 16);
             var product = new ProductSearchRow(this.data, this.editor.product(), nameWidth, false, null);
@@ -371,12 +371,14 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         }
     }
 
-    private void openOrderBook() {
+    private void openItemInfo() {
         var product = this.editor.product();
         if (product == null || !this.sameSession()) {
             return;
         }
-        this.orderBook.open(this, product);
+        if (!this.openItemInfo.test(this, product)) {
+            this.setError("Item Info is disabled in settings.");
+        }
     }
 
     private void selectProduct(IndexedProduct product) {

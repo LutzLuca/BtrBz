@@ -1,12 +1,9 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import com.github.lutzluca.btrbz.BtrBz;
-import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreenController;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.google.gson.Gson;
 import java.util.List;
 import java.util.Locale;
@@ -21,7 +18,6 @@ import org.jetbrains.annotations.Nullable;
 /** In-memory alert state for UI previews and Storybook. */
 public final class AlertPreviewFixtures {
     private static final IndexedProduct DIAMOND = new IndexedProduct("ENCHANTED_DIAMOND", "§aEnchanted Diamond");
-    private static @Nullable OrderBookScreenController previewOrderBook;
 
     private AlertPreviewFixtures() {}
 
@@ -73,11 +69,7 @@ public final class AlertPreviewFixtures {
                 new AlertCondition.Observation.Liquidity(1500)).dismissed(now - 30 * 60_000));
         }
 
-        if (previewOrderBook == null) {
-            previewOrderBook = new OrderBookScreenController(
-                new BazaarProductContext(data), BtrBz.widgetRuntime());
-        }
-        return new AlertScreen(parent, data, manager, runtime, previewOrderBook);
+        return new AlertScreen(parent, data, manager, runtime, (_, _) -> false);
     }
 
     public static IndexedProduct sampleProduct() {

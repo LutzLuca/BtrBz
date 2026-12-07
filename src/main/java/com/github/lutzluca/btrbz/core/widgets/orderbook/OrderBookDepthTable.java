@@ -1,12 +1,11 @@
 package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
+import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
 import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetConfig.DepthMode;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetConfig.ScrollMode;
 import com.github.lutzluca.btrbz.core.widgets.ui.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetScrollListComponent;
@@ -23,13 +22,18 @@ import io.wispforest.owo.ui.core.UIComponent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 
-/** Mirrored native depth geometry owned by the full order book. */
-final class OrderBookDepthTable extends BaseParentUIComponent {
+/** Mirrored native depth geometry reused by Item Info's Order Book tab. */
+public final class OrderBookDepthTable extends BaseParentUIComponent {
+    public enum DepthMode {
+        Hidden, Relative, Cumulative
+    }
+
     private static final int SIDE_GAP = 12;
     private static final int SCROLLBAR_THICKNESS = 2;
     static final int INSET = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING
@@ -39,28 +43,42 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
     private final Side buy = new Side(OrderSide.Buy);
     private final Side sell = new Side(OrderSide.Sell);
     private final List<UIComponent> children = List.of(this.buy, this.sell);
+    private final Consumer<OrderBookAction> actions;
     private boolean stacked;
-    private boolean synchronizedScrolling;
     private boolean synchronizing;
     private Side scrollLeader = this.buy;
 
-    OrderBookDepthTable() {
+    public OrderBookDepthTable(DoubleConsumer onSelectPrice) {
         super(Sizing.fixed(1), Sizing.fixed(1));
+        this.actions = action -> {
+            if (action instanceof OrderBookAction.SelectPrice select) {
+                onSelectPrice.accept(select.price());
+            }
+        };
         this.allowOverflow(true);
         this.buy.list.onScroll((offset, instant) -> this.synchronizeScroll(this.buy, this.sell, offset, instant));
         this.sell.list.onScroll((offset, instant) -> this.synchronizeScroll(this.sell, this.buy, offset, instant));
     }
 
-    Layout measure(
-        OrderBookDepth book,
-        OrderBookWidgetConfig config,
-        int availableWidth
+    public void resetScroll() {
+        this.buy.list.scrollToOffset(0, true);
+        this.sell.list.scrollToOffset(0, true);
+    }
+
+    public void update(
+        OrderBookWidgetData.Snapshot snapshot,
+        OrderBookHintConfig hints,
+        DepthMode mode,
+        boolean showOrders,
+        int availableWidth,
+        int availableHeight
     ) {
+        var book = OrderBookDepth.from(snapshot, mode, hints);
         var font = Minecraft.getInstance().font;
         var measured = OrderBookColumns.measure(book.buy(), book.sell(), font::width);
         int priceWidth = measured.price();
         int quantityWidth = measured.quantity();
-        int ordersWidth = measured.orders();
+        int ordersWidth = showOrders ? measured.orders() : 0;
         int totalWidth = font.width("Total");
 
         var levels = new ArrayList<>(book.buy());
@@ -69,70 +87,51 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
             totalWidth = Math.max(totalWidth, font.width(level.depthText()));
         }
 
-        ordersWidth = config.showOrderCount ? ordersWidth : 0;
         boolean cumulative = book.mode() == DepthMode.Cumulative;
         int minimumTotalWidth = cumulative ? Math.max(40, totalWidth + 6) : 0;
         if (book.mode() == DepthMode.Relative) {
             quantityWidth = Math.max(64, quantityWidth + 6);
         }
-        int columnGaps = COLUMN_GAP * (1 + (config.showOrderCount ? 1 : 0) + (cumulative ? 1 : 0));
+        int columnGaps = COLUMN_GAP * (1 + (showOrders ? 1 : 0) + (cumulative ? 1 : 0));
         int minimumSideWidth = priceWidth + quantityWidth + ordersWidth + minimumTotalWidth
             + columnGaps + INSET * 2;
-        boolean stacked = minimumSideWidth * 2 + SIDE_GAP > availableWidth;
-        int fittingSideWidth = !stacked
-            ? (availableWidth - SIDE_GAP) / 2 : availableWidth;
-        int preferredSideWidth = Math.min(
-            stacked ? config.contentWidth : Math.max(1, (config.contentWidth - SIDE_GAP) / 2), fittingSideWidth);
-        int minimumSideForFrame = !stacked
-            ? (OrderBookWidgetConfig.MIN_CONTENT_WIDTH - SIDE_GAP + 1) / 2
-            : OrderBookWidgetConfig.MIN_CONTENT_WIDTH;
-        int sideWidth = Math.max(Math.max(minimumSideWidth, minimumSideForFrame), preferredSideWidth);
+        this.stacked = minimumSideWidth * 2 + SIDE_GAP > availableWidth;
+        int sideWidth = this.stacked
+            ? Math.max(minimumSideWidth, availableWidth)
+            : Math.max(minimumSideWidth, (availableWidth - SIDE_GAP) / 2);
         int columnSpace = sideWidth - columnGaps - INSET * 2;
         int depthWidth = 0;
         switch (book.mode()) {
             case Hidden -> {
-                var numeric = OrderBookColumns.numeric(sideWidth, measured, config.showOrderCount, INSET, COLUMN_GAP);
+                var numeric = OrderBookColumns.numeric(sideWidth, measured, showOrders, INSET, COLUMN_GAP);
                 priceWidth = numeric.priceWidth();
                 quantityWidth = numeric.quantityWidth();
                 ordersWidth = numeric.ordersWidth();
             }
-            case Cumulative -> depthWidth = columnSpace - priceWidth - quantityWidth - ordersWidth;
-            case Relative -> quantityWidth = columnSpace - priceWidth - ordersWidth;
+            case Cumulative -> depthWidth = Math.max(1, columnSpace - priceWidth - quantityWidth - ordersWidth);
+            case Relative -> quantityWidth = Math.max(1, columnSpace - priceWidth - ordersWidth);
         }
         var columns = new OrderBookColumns(sideWidth, priceWidth, quantityWidth,
             ordersWidth, depthWidth, book.mode() == DepthMode.Relative, INSET, COLUMN_GAP);
-        int contentWidth = !stacked ? sideWidth * 2 + SIDE_GAP : sideWidth;
-        return new Layout(columns, stacked, contentWidth);
-    }
+        int contentWidth = this.stacked ? sideWidth : sideWidth * 2 + SIDE_GAP;
 
-    void update(
-        OrderBookDepth book,
-        OrderBookWidgetConfig config,
-        Consumer<OrderBookAction> actions,
-        Layout layout,
-        int availableHeight
-    ) {
-        var font = Minecraft.getInstance().font;
-        var columns = layout.columns();
-        this.stacked = layout.stacked();
-        this.synchronizedScrolling = config.scrolling == ScrollMode.Together;
-        int rowHeight = font.lineHeight * 2 + 5;
-        int headerHeight = font.lineHeight * 2 + 11;
-        int maximumViewport = (this.stacked ? (availableHeight - SIDE_GAP) / 2 : availableHeight)
-            - headerHeight;
+        int rowHeight = font.lineHeight * 2 + 4;
+        int headerHeight = font.lineHeight * 2 + 9;
+        int maximumViewport = Math.max(rowHeight,
+            (this.stacked ? (availableHeight - SIDE_GAP) / 2 : availableHeight) - headerHeight);
         int fittingRows = Math.max(1, (maximumViewport + WidgetLayoutTokens.LIST_GAP)
             / (rowHeight + WidgetLayoutTokens.LIST_GAP));
         int levelCount = Math.max(book.buy().size(), book.sell().size());
-        int visibleRows = Math.min(Math.max(1, config.visibleRows), Math.max(1, levelCount));
-        int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, Math.min(visibleRows, fittingRows));
+        int visibleRows = Math.min(Math.max(1, levelCount), fittingRows);
+        int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, visibleRows);
         int height = headerHeight + viewportHeight;
 
         this.buy.update(book.buy(), columns, book.maximum(), rowHeight, viewportHeight, headerHeight,
-            this.synchronizedScrolling ? levelCount : book.buy().size(), actions);
+            levelCount, this.actions);
         this.sell.update(book.sell(), columns, book.maximum(), rowHeight, viewportHeight, headerHeight,
-            this.synchronizedScrolling ? levelCount : book.sell().size(), actions);
+            levelCount, this.actions);
         int tableHeight = this.stacked ? height * 2 + SIDE_GAP : height;
-        this.sizing(Sizing.fixed(layout.contentWidth()), Sizing.fixed(tableHeight));
+        this.sizing(Sizing.fixed(contentWidth), Sizing.fixed(tableHeight));
         this.dirty = true;
         this.updateLayout();
     }
@@ -160,10 +159,8 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
                 x += child.width() + SIDE_GAP;
             }
         }
-        if (this.synchronizedScrolling) {
-            var follower = this.scrollLeader == this.buy ? this.sell : this.buy;
-            this.synchronizeScroll(this.scrollLeader, follower, this.scrollLeader.list.scrollOffset(), true);
-        }
+        var follower = this.scrollLeader == this.buy ? this.sell : this.buy;
+        this.synchronizeScroll(this.scrollLeader, follower, this.scrollLeader.list.scrollOffset(), true);
     }
 
     private void synchronizeScroll(Side source, Side follower, double offset, boolean instant) {
@@ -171,9 +168,6 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
             return;
         }
         this.scrollLeader = source;
-        if (!this.synchronizedScrolling) {
-            return;
-        }
         this.synchronizing = true;
         try {
             follower.list.scrollToOffset(offset, instant);
@@ -187,8 +181,6 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
         super.draw(graphics, mouseX, mouseY, partialTicks, delta);
         this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.children);
     }
-
-    record Layout(OrderBookColumns columns, boolean stacked, int contentWidth) {}
 
     private record LevelKey(OrderSide side, long priceBits) {}
 
@@ -228,9 +220,9 @@ final class OrderBookDepthTable extends BaseParentUIComponent {
             this.rows = this.retainedRows.reconcile(levels,
                 level -> new LevelKey(this.side, Double.doubleToLongBits(level.entry().price())),
                 (level, _) -> new OrderBookRow(level, this.list, false),
-                (row, level, _) -> row.update(level, columns, maximum, rowHeight,
+                (row, level, index) -> row.update(level, columns, maximum, rowHeight,
                     OrderBookRow.priceTooltip(level, columns.hasTotal()),
-                    actions));
+                    actions, index == 0));
             var listRows = new ArrayList<UIComponent>(this.rows);
             if (levels.isEmpty()) {
                 this.empty.verticalSizing(Sizing.fixed(rowHeight));
