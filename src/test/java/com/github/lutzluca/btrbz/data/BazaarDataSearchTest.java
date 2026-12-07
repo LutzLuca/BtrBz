@@ -72,6 +72,18 @@ class BazaarDataSearchTest {
         Assertions.assertTrue(market.searchProducts("valid", 10).isEmpty());
     }
 
+    @Test
+    void searchIndexedProductsReturnsMatchesWithoutLiveMarketData() {
+        var market = marketWithProducts(Map.of(
+            "GHOST", "Diamond",
+            "VALID", "Diamond Fragment"));
+
+        Assertions.assertEquals(List.of("GHOST", "VALID"), ids(market.searchIndexedProducts("diamond", 10)));
+        Assertions.assertEquals(List.of("GHOST"), ids(market.searchIndexedProducts("diamond", 1)));
+        Assertions.assertTrue(market.searchIndexedProducts(" ", 10).isEmpty());
+        Assertions.assertTrue(market.searchIndexedProducts("diamond", 0).isEmpty());
+    }
+
     private static BazaarData marketWithProducts(Map<String, String> names) {
         var entries = new LinkedHashMap<String, ConversionProductEntry>();
         names.forEach((id, name) -> entries.put(id, new ConversionProductEntry(name, new ProductNameSource.Derived())));

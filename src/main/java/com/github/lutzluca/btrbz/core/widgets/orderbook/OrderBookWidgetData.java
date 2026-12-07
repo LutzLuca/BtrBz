@@ -19,6 +19,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.ChatFormatting;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookMatches;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
+import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
 
 /** Shared order-book snapshots for the custom-screen and sign widgets. */
 public final class OrderBookWidgetData implements WidgetDataSource<OrderBookWidgetData.Snapshot> {
@@ -61,20 +63,48 @@ public final class OrderBookWidgetData implements WidgetDataSource<OrderBookWidg
         if (product == null) {
             return new Snapshot(name, itemStack, List.of(), List.of(), appropriateSide);
         }
-        var lists = this.market.getOrderLists(product);
+        var live = this.market.liveProduct(product);
+        if (live.isEmpty()) {
+            return new Snapshot(name, itemStack, List.of(), List.of(), appropriateSide);
+        }
+        var book = live.orElseThrow();
         var matches = OrderBookMatches.from(product, this.orders.currentOrders());
         return new Snapshot(
             name,
             itemStack,
-            lists.buyOrders().stream().map(summary -> new Entry(
-                BazaarWidgetViewData.OrderSide.Buy, summary.getPricePerUnit(),
-                summary.getAmount(), summary.getOrders(), matches.at(OrderType.Buy, summary.getPricePerUnit())))
-                .toList(),
-            lists.sellOffers().stream().map(summary -> new Entry(
-                BazaarWidgetViewData.OrderSide.Sell, summary.getPricePerUnit(),
-                summary.getAmount(), summary.getOrders(), matches.at(OrderType.Sell, summary.getPricePerUnit())))
-                .toList(),
+            entries(book.buyOrders().levels(), BazaarWidgetViewData.OrderSide.Buy, OrderType.Buy, matches),
+            entries(book.sellOffers().levels(), BazaarWidgetViewData.OrderSide.Sell, OrderType.Sell, matches),
             appropriateSide);
+    }
+
+    public static Snapshot fromLive(
+        Optional<LiveProductSnapshot> live,
+        List<TrackedOrderSnapshot> orders
+    ) {
+        if (live.isEmpty()) {
+            return new Snapshot(Component.literal("Order Book"), Optional.empty(), List.of(), List.of(),
+                Optional.empty());
+        }
+        var book = live.orElseThrow();
+        var matches = OrderBookMatches.from(book.product(), orders);
+        return new Snapshot(
+            Component.literal(book.product().visualName()),
+            Optional.empty(),
+            entries(book.buyOrders().levels(), BazaarWidgetViewData.OrderSide.Buy, OrderType.Buy, matches),
+            entries(book.sellOffers().levels(), BazaarWidgetViewData.OrderSide.Sell, OrderType.Sell, matches),
+            Optional.empty());
+    }
+
+    private static List<Entry> entries(
+        List<LiveProductSnapshot.PriceLevel> levels,
+        BazaarWidgetViewData.OrderSide side,
+        OrderType orderType,
+        OrderBookMatches matches
+    ) {
+        return levels.stream()
+            .map(level -> new Entry(side, level.price(), level.items(), level.orders(),
+                matches.at(orderType, level.price())))
+            .toList();
     }
 
     public static Snapshot preview() {
