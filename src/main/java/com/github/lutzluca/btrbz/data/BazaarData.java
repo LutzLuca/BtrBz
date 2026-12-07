@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionStatus;
 import io.vavr.control.Try;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -87,6 +88,18 @@ public class BazaarData {
         return this.conversionIndexService.searchProducts(query)
             .stream()
             .filter(product -> hasUsableQuote(this.getMarketPrices(ProductIdentity.fromIndex(product))))
+            .limit(limit)
+            .toList();
+    }
+
+    /** Returns ranked index matches regardless of whether live quotes are currently available. */
+    public List<IndexedProduct> searchIndexedProducts(String query, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
+
+        return this.conversionIndexService.searchProducts(query)
+            .stream()
             .limit(limit)
             .toList();
     }
@@ -220,6 +233,10 @@ public class BazaarData {
         return this.currentSnapshot().productActivity(product);
     }
 
+    public Optional<LiveProductSnapshot> liveProduct(ProductIdentity product) {
+        return this.currentSnapshot().liveProduct(product);
+    }
+
     public Optional<OrderQueueInfo> calculateQueuePosition(
         ProductIdentity product,
         OrderType orderType,
@@ -305,17 +322,27 @@ public class BazaarData {
     public static final class MarketSnapshot {
 
         private final Map<String, Product> products;
+        private final @Nullable Instant sourceUpdatedAt;
         private final boolean available;
 
         private MarketSnapshot(Map<String, Product> products) {
+            this(products, null);
+        }
+
+        private MarketSnapshot(Map<String, Product> products, @Nullable Instant sourceUpdatedAt) {
             this.products = products;
+            this.sourceUpdatedAt = sourceUpdatedAt;
             this.available = !products.isEmpty() && products.entrySet().stream()
                 .allMatch(entry -> entry.getKey() != null && entry.getValue() != null);
         }
 
         public static MarketSnapshot fromProducts(Map<String, Product> products) {
+            return fromProducts(products, null);
+        }
+
+        public static MarketSnapshot fromProducts(Map<String, Product> products, @Nullable Instant sourceUpdatedAt) {
             return new MarketSnapshot(Collections.unmodifiableMap(new LinkedHashMap<>(
-                products == null ? Map.of() : products)));
+                products == null ? Map.of() : products)), sourceUpdatedAt);
         }
 
         public int size() {
@@ -324,6 +351,10 @@ public class BazaarData {
 
         public boolean available() {
             return this.available;
+        }
+
+        public Optional<Instant> sourceUpdatedAt() {
+            return Optional.ofNullable(this.sourceUpdatedAt);
         }
 
         public boolean contains(ProductIdentity product) {
@@ -362,6 +393,11 @@ public class BazaarData {
             return this.rawProduct(product).map(Product::getQuickStatus).map(status -> new ProductActivity(
                 new SideActivity(status.getSellOrders(), status.getSellVolume(), status.getSellMovingWeek()),
                 new SideActivity(status.getBuyOrders(), status.getBuyVolume(), status.getBuyMovingWeek())));
+        }
+
+        public Optional<LiveProductSnapshot> liveProduct(ProductIdentity product) {
+            return this.rawProduct(product)
+                .map(raw -> LiveProductSnapshot.fromProduct(product, this.sourceUpdatedAt(), raw));
         }
 
         public List<Summary> summariesForOrderType(ProductIdentity product, OrderType orderType) {
