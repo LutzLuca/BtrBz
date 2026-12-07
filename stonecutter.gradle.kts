@@ -21,7 +21,7 @@ val checkstyleJava by tasks.registering(Checkstyle::class) {
     group = "verification"
     description = "Checks the shared Java sources against the repository style."
     source(fileTree("src") {
-        include("main/java/**/*.java", "test/java/**/*.java")
+        include("main/java/**/*.java", "test/java/**/*.java", "uiPreview/java/**/*.java")
     })
     classpath = files()
 
@@ -39,7 +39,7 @@ afterEvaluate {
 
         java {
             target(fileTree("src") {
-                include("main/java/**/*.java", "test/java/**/*.java")
+                include("main/java/**/*.java", "test/java/**/*.java", "uiPreview/java/**/*.java")
             })
 
             eclipse("4.40").configFile(file("config/formatting/eclipse-java-formatter.xml"))

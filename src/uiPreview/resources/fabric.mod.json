@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "id": "btrbz_ui_preview",
+    "version": "1.0.0",
+    "name": "BtrBz UI Preview",
+    "environment": "client",
+    "entrypoints": {
+        "client": [
+            "com.github.lutzluca.btrbz.uipreview.UiStorybookMod"
+        ],
+        "fabric-client-gametest": [
+            "com.github.lutzluca.btrbz.uipreview.UiPreviewGameTest"
+        ]
+    }
+}
