@@ -1,5 +1,26 @@
 # Changelog
 
+## [TBA] - TBA
+
+### Added
+
+- Added an Item Info screen combining live buy/sell quotes, spread, full order book depth, and Coflnet price and volume history (`1H`, `1D`, `1W`, `1M`)
+- Added `/btrbz info [product]`, an Item Info keybind (default `I`, keyboard or mouse) for hovered Bazaar items and order icons, inline product search (`Ctrl+K` or `/`), and Alerts shortcuts to open Item Info
+- Added an optional Volume plot (`7d traded (rolling)` and `Open orders`), shaded missing-sample gaps, synchronized hover tooltips, and range summaries to the History tab
+
+### Changed
+
+- Replaced the standalone Order Book screen and full Order Book widget with the unified Item Info screen while keeping the embedded sign-price order book widget
+- Clicking a price in Item Info's Order Book copies and returns when opened from a Bazaar screen, or copies with a confirmation status when opened standalone
+
+### Fixed
+
+- Fixed a crash when hovering UI labels with tooltips on Minecraft 26.2
+
+### Removed
+
+- Removed the standalone Order Book screen and full Order Book widget settings (replaced by Item Info settings)
+
 ## [0.15.1-alpha] - 2026-10-31
 
 ### Added

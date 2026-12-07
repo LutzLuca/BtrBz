@@ -9,8 +9,8 @@ BtrBz is a Fabric client mod for Hypixel SkyBlock's Bazaar. Track your orders in
 - Track buy orders and sell offers as top, matched, or undercut, with status colours, notifications, and warnings when your own orders compete
 - Keep orders visible outside the Bazaar with the Orders HUD
 - See order details in tooltips, including estimated queue positions, items ahead, and fill times
-- View order books while entering a price and select a price from the book
-- Add order book hints for your tracked orders in widgets and the native order book, with optional remaining item estimates
+- Inspect live order books, spreads, and Coflnet price and volume history in the Item Info screen, and view the embedded order book while entering a price
+- Add order book hints for your tracked orders in Item Info, the embedded order book, and the native order book, with optional remaining item estimates
 - Check instant buy and sell prices in item tooltips, with totals for stacks and supported menu quantities
 - Compare total instant-buy and buy-order estimates for essence shop costs, with exact balance tooltips on essence shop icons and in Your Essence
 - Compare the buy and sell price gap per item and across your sellable inventory
@@ -30,6 +30,8 @@ BtrBz is a Fabric client mod for Hypixel SkyBlock's Bazaar. Track your orders in
 ## Getting started
 
 Run `/btrbz` to configure the mod.
+
+Run `/btrbz info [product]` (or press `I` while hovering a Bazaar item) to open Item Info with live order book depth, spreads, and Coflnet price and volume history.
 
 Run `/btrbz alert` to set price and liquidity alerts. See [Custom alerts](#custom-alerts) for how they behave.
 
@@ -66,6 +68,7 @@ BtrBz currently supports Minecraft 26.2. It requires Java 25 or newer and Fabric
 - Alerts evaluate observed market data while monitoring is active. They cannot reconstruct crossings while the client is closed or monitoring is stopped
 - The Daily Limit widget estimates usage from transactions observed by the mod and uses the tax rate set with `/btrbz tax set <rate>`
 - Opening a bookmarked product uses `/bz` and requires an active Cookie Buff
+- Item Info price and volume history is loaded from Coflnet
 
 ## Icon attribution
 
