@@ -29,11 +29,11 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
+
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
+
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+
 import org.jetbrains.annotations.Nullable;
 
 /** Shared defensive order snapshots used by the HUD and tracked-orders widgets. */
@@ -137,30 +137,22 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
 
     public static BazaarWidgetViewData.OrdersData preview() {
         return new BazaarWidgetViewData.OrdersData(List.of(
-            previewOrder("cookie", BazaarWidgetViewData.OrderSide.Buy, "Booster Cookie", Items.COOKIE,
-                ChatFormatting.GOLD, 9_825_000, 4, 1,
-                BazaarWidgetViewData.OrderStatus.Matched),
-            previewOrder("diamond", BazaarWidgetViewData.OrderSide.Sell, "Enchanted Diamond", Items.DIAMOND,
-                ChatFormatting.GREEN, 1_234, 640,
-                0, BazaarWidgetViewData.OrderStatus.Top),
-            previewOrder("gold", BazaarWidgetViewData.OrderSide.Buy, "Enchanted Gold Block", Items.GOLD_BLOCK,
-                ChatFormatting.BLUE, 182_400,
-                32, 18, BazaarWidgetViewData.OrderStatus.Matched),
-            previewOrder("pearl", BazaarWidgetViewData.OrderSide.Sell, "Enchanted Ender Pearl", Items.ENDER_PEARL,
-                ChatFormatting.GREEN,
+            previewOrder("cookie", BazaarWidgetViewData.OrderSide.Buy, PreviewProduct.BoosterCookie,
+                9_825_000, 4, 1, BazaarWidgetViewData.OrderStatus.Matched),
+            previewOrder("diamond", BazaarWidgetViewData.OrderSide.Sell, PreviewProduct.EnchantedDiamond,
+                1_234, 640, 0, BazaarWidgetViewData.OrderStatus.Top),
+            previewOrder("gold", BazaarWidgetViewData.OrderSide.Buy, PreviewProduct.EnchantedGoldBlock,
+                182_400, 32, 18, BazaarWidgetViewData.OrderStatus.Matched),
+            previewOrder("pearl", BazaarWidgetViewData.OrderSide.Sell, PreviewProduct.EnchantedEnderPearl,
                 1_840, 2_048, 512, BazaarWidgetViewData.OrderStatus.Undercut),
-            previewOrder("blaze", BazaarWidgetViewData.OrderSide.Buy, "Enchanted Blaze Rod", Items.BLAZE_ROD,
-                ChatFormatting.BLUE, 1_950_000,
-                8, 0, BazaarWidgetViewData.OrderStatus.Unknown),
-            previewOrder("quartz", BazaarWidgetViewData.OrderSide.Sell, "Enchanted Nether Quartz", Items.QUARTZ,
-                ChatFormatting.GREEN, 2_175, 1_280,
-                960, BazaarWidgetViewData.OrderStatus.Top),
-            previewOrder("emerald", BazaarWidgetViewData.OrderSide.Buy, "Enchanted Emerald", Items.EMERALD,
-                ChatFormatting.GREEN, 1_118,
-                3_584, 1_792, BazaarWidgetViewData.OrderStatus.Matched),
-            previewOrder("cane", BazaarWidgetViewData.OrderSide.Sell, "Enchanted Sugar Cane", Items.SUGAR_CANE,
-                ChatFormatting.BLUE, 85_500,
-                96, 24, BazaarWidgetViewData.OrderStatus.Undercut)),
+            previewOrder("blaze", BazaarWidgetViewData.OrderSide.Buy, PreviewProduct.EnchantedBlazeRod,
+                1_950_000, 8, 0, BazaarWidgetViewData.OrderStatus.Unknown),
+            previewOrder("quartz", BazaarWidgetViewData.OrderSide.Sell, PreviewProduct.EnchantedQuartz,
+                2_175, 1_280, 960, BazaarWidgetViewData.OrderStatus.Top),
+            previewOrder("emerald", BazaarWidgetViewData.OrderSide.Buy, PreviewProduct.EnchantedEmerald,
+                1_118, 3_584, 1_792, BazaarWidgetViewData.OrderStatus.Matched),
+            previewOrder("cane", BazaarWidgetViewData.OrderSide.Sell, PreviewProduct.EnchantedSugarCane,
+                85_500, 96, 24, BazaarWidgetViewData.OrderStatus.Undercut)),
             3);
     }
 
@@ -220,9 +212,7 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
     private static BazaarWidgetViewData.Order previewOrder(
         String key,
         BazaarWidgetViewData.OrderSide side,
-        String name,
-        Item item,
-        ChatFormatting rarity,
+        PreviewProduct product,
         long price,
         int total,
         int filled,
@@ -238,13 +228,14 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
         var tooltip = new OrderTooltipData(null, tooltipStatus, null, null,
             new OrderTooltipData.OwnOrder(price, total), null);
         Optional<BazaarWidgetViewData.MarketInfo> market = switch (status) {
-            case Undercut -> Optional.of(BazaarWidgetViewData.MarketInfo.bestPriceAndQueue(price + 0.1, 0.1, 1, total));
+            case Undercut -> Optional.of(BazaarWidgetViewData.MarketInfo.bestPriceAndQueue(
+                side == BazaarWidgetViewData.OrderSide.Buy ? price + 0.1 : price - 0.1, 0.1, 1, total));
             case Matched -> Optional.of(BazaarWidgetViewData.MarketInfo.queue(3, total * 18L));
             case Top, Unknown -> Optional.empty();
         };
 
         return new BazaarWidgetViewData.Order(
-            id, side, name, Component.literal(name).withStyle(rarity), Optional.of(new ItemStack(item)), price, total,
+            id, side, product.getDisplayName(), product.nativeName(), Optional.of(product.stack()), price, total,
             Optional.of(new BazaarWidgetViewData.FillProgress(filled, total)), status, market, tooltip);
     }
 

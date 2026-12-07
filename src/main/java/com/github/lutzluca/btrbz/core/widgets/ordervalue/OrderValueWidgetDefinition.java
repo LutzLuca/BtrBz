@@ -27,11 +27,10 @@ public final class OrderValueWidgetDefinition {
         var data = new MemoizedWidgetDataSource<>(new OrderValueWidgetData(component));
 
         return WidgetDefinition.<OrderValueWidgetData.Snapshot, OrderValueWidgetConfig, Void>builder(ID, "Order Value")
-            .description("Estimates coins locked in active buy orders, unclaimed items and proceeds, "
-                + "and potential proceeds from active sell offers. Item values use the order's displayed unit price; "
-                + "sell proceeds use the displayed claimable coins. Compact claim amounts are approximate. "
-                + "Expired remainders and already claimed fills "
-                + "are excluded, while unclaimed fills of expired orders still contribute.")
+            .description("Estimate the value of your Bazaar orders, including locked coins, unclaimed items and coins, "
+                + "and pending sell offers. Items use the order's displayed unit price. Claimable coins use the "
+                + "amount shown in the menu. Compact claim amounts are approximate. "
+                + "Expired orders count only their unclaimed fills.")
             .config(config)
             .supports(OrderValueWidgetDefinition::supportsSession)
             .visibility((snapshot, _, _) -> snapshot.hasOrders())

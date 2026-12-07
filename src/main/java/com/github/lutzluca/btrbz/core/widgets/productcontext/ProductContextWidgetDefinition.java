@@ -29,8 +29,8 @@ public final class ProductContextWidgetDefinition {
 
         return WidgetDefinition.<ProductContextWidgetData.Snapshot, ProductContextWidgetConfig, Void>builder(ID,
             "Product Context")
-            .description("Current product quotes and their difference, with optional whole-market context. "
-                + "Inventory totals use the quote spread before fees.")
+            .description("Show the current product's buy and sell prices and the difference before fees. "
+                + "Optionally show inventory totals and market activity.")
             .config(config)
             .supports(ProductContextWidgetDefinition::supportsSession)
             .visibility((data, _, _) -> ProductContextWidgetDefinition.isVisible(data))

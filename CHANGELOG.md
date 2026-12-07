@@ -16,6 +16,7 @@
 
 - Replaced the standalone Order Book screen and full Order Book widget with the unified Item Info screen while keeping the embedded sign-price order book widget
 - Clicking a price in Item Info's Order Book copies and returns when opened from a Bazaar screen, or copies with a confirmation status when opened standalone
+- Refreshed config and widget preview images in dark theme (including Item Info and notification previews) and clarified config descriptions and widget help text
 
 ### Fixed
 

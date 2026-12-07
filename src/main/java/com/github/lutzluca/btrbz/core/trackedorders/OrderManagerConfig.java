@@ -1,8 +1,6 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
 import com.github.lutzluca.btrbz.core.config.ConfigUi;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.config.ConfigImages;
 import com.github.lutzluca.btrbz.core.config.OptionGrouping;
 import dev.isxander.yacl3.api.Option;
@@ -10,7 +8,6 @@ import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import java.util.List;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
 public class OrderManagerConfig {
@@ -77,7 +74,7 @@ public class OrderManagerConfig {
                 .createBuilder()
                 .name(Component.literal("Order Notifications"))
                 .description(ConfigUi.createDescription(
-                    "Enable order-status notifications and configure behavior shared by every notification type.",
+                    "Get chat messages when a tracked order's market position changes.",
                     ConfigImages.OrderNotification))
                 .options(rootGroup.build())
                 .collapsed(true)
@@ -125,12 +122,17 @@ public class OrderManagerConfig {
         return Option
             .<Action>createBuilder()
             .name(Component.literal("Matched Notification Opens"))
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Choose where the link at the end of a matched-order notification goes."),
-                ConfigUi.example(matchedNotificationExample()),
-                notificationLinkNote(),
-                ConfigUi.requires("Notify When Order Is Matched"))))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
+                () -> ConfigUi.paragraphs(
+                    ConfigUi.text(
+                        "Choose whether the notification link opens the product's Bazaar page or your Orders page."),
+                    ConfigUi.note("Choose No action to hide the link."),
+                    ConfigUi.requires("Notify When Order Is Matched")),
+                switch (value) {
+                    case None -> ConfigImages.NotificationMatchedNone;
+                    case Item -> ConfigImages.NotificationMatchedItem;
+                    case Order -> ConfigImages.OrderNotification;
+                })))
             .binding(
                 Action.Order,
                 () -> this.gotoOnMatched != null ? this.gotoOnMatched : Action.Order,
@@ -138,41 +140,21 @@ public class OrderManagerConfig {
             .controller(Action::controller);
     }
 
-    private static Component matchedNotificationExample() {
-        return notificationExample(TrackedOrderMessages.matchedStatus(false));
-    }
-
-    private static Component undercutNotificationExample() {
-        return notificationExample(TrackedOrderMessages.undercutStatus(0.1, false));
-    }
-
-    private static Component notificationExample(Component statusPart) {
-        var msg = TrackedOrderMessages.single(OrderType.Buy, 4,
-            Component.literal("Quick Bite I").withStyle(ChatFormatting.WHITE), null, statusPart);
-        TrackedOrderMessages.appendQueueInfo(msg, 1, 29, QueueDisplayMode.Both);
-        return msg.append(TrackedOrderMessages.navigationAction(Action.Order));
-    }
-
-    private static Component notificationLinkNote() {
-        return ConfigUi.note(Component
-            .literal("The final link changes between ")
-            .withStyle(UiStyles.label())
-            .append(TrackedOrderMessages.navigationLabel(Action.Order))
-            .append(Component.literal(" and ").withStyle(UiStyles.label()))
-            .append(TrackedOrderMessages.navigationLabel(Action.Item))
-            .append(Component.literal(".").withStyle(UiStyles.label())));
-    }
-
     private Option.Builder<Action> createGotoUndercutOption() {
         return Option
             .<Action>createBuilder()
             .name(Component.literal("Undercut Notification Opens"))
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Choose where the link at the end of an undercut-order notification goes."),
-                ConfigUi.example(undercutNotificationExample()),
-                notificationLinkNote(),
-                ConfigUi.requires("Notify When Order Is Undercut"))))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
+                () -> ConfigUi.paragraphs(
+                    ConfigUi.text(
+                        "Choose whether the notification link opens the product's Bazaar page or your Orders page."),
+                    ConfigUi.note("Choose No action to hide the link."),
+                    ConfigUi.requires("Notify When Order Is Undercut")),
+                switch (value) {
+                    case None -> ConfigImages.NotificationUndercutNone;
+                    case Item -> ConfigImages.NotificationUndercutItem;
+                    case Order -> ConfigImages.OrderNotification;
+                })))
             .binding(
                 Action.Order,
                 () -> this.gotoOnUndercut != null ? this.gotoOnUndercut : Action.Order,
@@ -185,11 +167,13 @@ public class OrderManagerConfig {
             .<Boolean>createBuilder()
             .name(Component.literal("Show Queue Info"))
             .binding(true, () -> this.showQueueInfo, val -> this.showQueueInfo = val)
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Add estimated competing orders and items ahead of yours to matched and undercut "
-                        + "notifications."),
-                ConfigUi.note("This is an order-book estimate, not an exact queue position."))))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
+                () -> ConfigUi.paragraphs(
+                    ConfigUi.text(
+                        "Add estimated competing orders and items ahead of yours to matched and undercut "
+                            + "notifications."),
+                    ConfigUi.note("This is an order-book estimate, not an exact queue position.")),
+                value ? ConfigImages.OrderNotification : ConfigImages.NotificationNoQueue)))
             .controller(ConfigUi::createBooleanController);
     }
 
@@ -204,9 +188,11 @@ public class OrderManagerConfig {
                     this.queueDisplayMode = mode;
                     onQueueDisplayModeChanged.run();
                 })
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text("Show item counts only, or both order and item counts."),
-                ConfigUi.requires("Show Queue Info"))))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
+                () -> ConfigUi.paragraphs(
+                    ConfigUi.text("Show item counts only, or both order and item counts."),
+                    ConfigUi.requires("Show Queue Info")),
+                value == QueueDisplayMode.ItemsOnly ? ConfigImages.NotificationItems : ConfigImages.OrderNotification)))
             .controller(QueueDisplayMode::controller);
     }
 
@@ -294,11 +280,14 @@ public class OrderManagerConfig {
             .<Boolean>createBuilder()
             .name(Component.literal("Group Orders (Experimental)"))
             .binding(false, () -> this.groupOrders, val -> this.groupOrders = val)
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Combine your orders for the same product, side, and price into one notification."),
-                ConfigUi.note(
-                    "Some unusual grouped-order status transitions are not fully tested."))))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
+                () -> ConfigUi.paragraphs(
+                    ConfigUi.text(
+                        "Combine your orders for the same product, side, and price into one notification."),
+                    ConfigUi.note(
+                        "Grouped notifications may be unreliable when orders switch between competing "
+                            + "with your own orders and other players' orders.")),
+                value ? ConfigImages.NotificationGrouped : ConfigImages.OrderNotification)))
             .controller(ConfigUi::createBooleanController);
     }
 
@@ -318,8 +307,9 @@ public class OrderManagerConfig {
             .<Boolean>createBuilder()
             .name(Component.literal("Include Price Per Unit"))
             .binding(false, () -> this.includePricePerUnit, val -> this.includePricePerUnit = val)
-            .description(OptionDescription.of(Component.literal(
-                "Include each order's unit price in status notification messages.")))
+            .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(() -> Component.literal(
+                "Include each order's unit price in status notification messages."),
+                value ? ConfigImages.NotificationPrice : ConfigImages.OrderNotification)))
             .controller(ConfigUi::createBooleanController);
     }
 

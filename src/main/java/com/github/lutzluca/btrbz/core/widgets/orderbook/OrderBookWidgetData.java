@@ -14,9 +14,10 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookMatches.Match;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+
 import net.minecraft.network.chat.Component;
-import net.minecraft.ChatFormatting;
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
+
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookMatches;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
@@ -109,8 +110,8 @@ public final class OrderBookWidgetData implements WidgetDataSource<OrderBookWidg
 
     public static Snapshot preview() {
         return new Snapshot(
-            Component.literal("Booster Cookie").withStyle(ChatFormatting.GOLD),
-            Optional.of(new ItemStack(Items.COOKIE)),
+            PreviewProduct.BoosterCookie.nativeName(),
+            Optional.of(PreviewProduct.BoosterCookie.stack()),
             previewLevels(BazaarWidgetViewData.OrderSide.Buy, 9_811_000.1),
             previewLevels(BazaarWidgetViewData.OrderSide.Sell, 9_835_000.0),
             Optional.of(BazaarWidgetViewData.OrderSide.Sell));

@@ -27,7 +27,7 @@ public final class ProductInfoConfig {
             .<Boolean>createBuilder()
             .name(Component.literal("Enable Product Information"))
             .description(OptionDescription.of(Component.literal(
-                "Enable external product-page shortcuts and Bazaar price details in item tooltips.")))
+                "Add Bazaar prices to item tooltips and shortcuts to product websites.")))
             .binding(true, () -> this.enabled, value -> this.enabled = value)
             .controller(ConfigUi::createBooleanController);
     }
@@ -37,8 +37,8 @@ public final class ProductInfoConfig {
             .<Boolean>createBuilder()
             .name(Component.literal("Show Product Info Paper on Product Page"))
             .description(ConfigUi.createDescription(
-                "Open the selected product on your preferred information site when clicking the Product Info "
-                    + "paper in its Bazaar menu.",
+                "Add a Product Info paper to the Bazaar product menu. Click it to open the product on your "
+                    + "preferred information site.",
                 ConfigImages.ProductInfoPaper))
             .binding(true, () -> this.itemClickEnabled, value -> this.itemClickEnabled = value)
             .controller(ConfigUi::createBooleanController);
@@ -87,9 +87,10 @@ public final class ProductInfoConfig {
             .name(Component.literal("Show Price Tooltips"))
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
-                    "Add the best current buy-order and sell-offer prices to Bazaar product tooltips."),
+                    "Add instant-buy and instant-sell prices to tooltips for Bazaar products."),
                 ConfigUi
-                    .note("Hold Shift to show the total for a stack or the quantity represented by a menu item."))))
+                    .note("Hold Shift to show the total for the stack or the amount shown by the menu item.")),
+                ConfigImages.ProductInfo))
             .binding(
                 true,
                 () -> this.priceTooltipEnabled,

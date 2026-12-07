@@ -31,7 +31,7 @@ public final class AlertsWidgetDefinition {
         var config = new WidgetConfigHandle<>(ID, configSupplier, AlertsWidgetConfig::new,
             value -> value.frame, AlertsWidgetConfig::resetPreferences);
         return WidgetDefinition.<AlertsWidgetData.Snapshot, AlertsWidgetConfig, Action>builder(ID, "Alerts")
-            .description("A small inbox for fired alerts. Open an item or dismiss an event.")
+            .description("Show alerts that reached their target. Open the product in the Bazaar or dismiss the alert.")
             .config(config)
             .supports(AlertsWidgetDefinition::supportsSession)
             .visibility((snapshot, _, _) -> manager.enabled() && !snapshot.entries().isEmpty())
@@ -63,7 +63,7 @@ public final class AlertsWidgetDefinition {
                 var panel = WidgetSettingsPanel.panel();
                 WidgetSettingsPanel.integer(panel, "Maximum width", binding, value -> value.contentWidth,
                     (value, width) -> value.contentWidth = width, 80, 160,
-                    "Fits short names and truncates long ones. Hover an item for its full condition.");
+                    "Limit widget width. Hover a shortened product name to read the full alert condition.");
                 WidgetSettingsPanel.bool(panel, "Collapsed", binding, value -> value.collapsed,
                     (value, collapsed) -> value.collapsed = collapsed, "Show only the Alerts header and count.");
                 return panel;

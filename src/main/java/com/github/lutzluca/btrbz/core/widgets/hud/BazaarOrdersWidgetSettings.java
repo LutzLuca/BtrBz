@@ -22,7 +22,7 @@ public final class BazaarOrdersWidgetSettings {
         panel.clearChildren();
 
         WidgetSettingsPanel.enumeration(panel, "Display mode", binding, c -> c.mode, (c, v) -> c.mode = v,
-            "Detailed shows individual orders. Status counts provides a smaller overview.",
+            "Detailed lists individual orders. Status counts shows how many orders have each status.",
             () -> panel.queue(() -> populate(panel, binding)));
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,

@@ -19,10 +19,11 @@ public final class OrderBookHintConfig {
 
     public OptionGroup createGroup(Runnable hintsChanged) {
         var modeText = ConfigUi.paragraphs(
-            ConfigUi.text("Mark price levels containing your tracked orders in both widgets and the native order book. "
-                + "Off hides personal cues everywhere and keeps all public levels and quantities."),
-            ConfigUi.text("Highlight marks matching widget prices. Detailed also shows your count in parentheses. "
-                + "9 (2) means 9 orders in total, 2 of them yours."));
+            ConfigUi
+                .text("Mark prices where you have tracked orders in Order Book Price, Item Info, and Bazaar tooltips. "
+                    + "Off hides these markers. Market prices and quantities stay visible."),
+            ConfigUi.text("Highlight marks matching prices in Order Book Price and Item Info. Detailed also adds your "
+                + "order count. For example, 9 (2) means 9 orders at that price, including 2 of yours."));
         var off = ConfigImages.OrderBookHintEmbeddedOff.description(modeText);
         var highlight = ConfigImages.OrderBookHintEmbeddedHighlight.description(modeText);
         var detailed = ConfigImages.OrderBookHintEmbeddedDetailed.description(modeText);
@@ -41,9 +42,11 @@ public final class OrderBookHintConfig {
             .build();
 
         var nativeText = ConfigUi.paragraphs(
-            ConfigUi.text("Add a line with your order count and remaining items below matching native Bazaar levels. "
-                + "When off, append only the count in parentheses. Order Book Hints must be enabled."),
-            ConfigUi.note("Uses your last observed Orders-menu state. Remaining items are an estimate, not live."));
+            ConfigUi
+                .text("Show your order count and unfilled items below matching prices in Bazaar order-book tooltips. "
+                    + "When off, show only your order count in parentheses. Hint Style must be Highlight or Detailed."),
+            ConfigUi.note(
+                "Unfilled item counts come from the last time BtrBz read your Orders menu. They may be out of date."));
         var compact = ConfigImages.OrderBookHintNativeCompact.description(nativeText);
         var remaining = ConfigImages.OrderBookHintNativeRemaining.description(nativeText);
         var nativeOption = Option.<Boolean>createBuilder()
@@ -54,9 +57,10 @@ public final class OrderBookHintConfig {
             .build();
 
         var tooltipText = ConfigUi.paragraphs(
-            ConfigUi.text("Show approximate unfilled items when hovering a matching price in either widget. "
-                + "Requires Detailed hint style."),
-            ConfigUi.note("Uses your last observed Orders-menu state. Remaining items are an estimate, not live."));
+            ConfigUi.text("Show your estimated unfilled items when you hover a price containing your orders in "
+                + "Order Book Price or Item Info. Requires Detailed hint style."),
+            ConfigUi.note(
+                "Unfilled item counts come from the last time BtrBz read your Orders menu. They may be out of date."));
         var countTooltip = ConfigImages.OrderBookHintTooltipCompact.description(tooltipText);
         var remainingTooltip = ConfigImages.OrderBookHintTooltipRemaining.description(tooltipText);
         var tooltipOption = Option.<Boolean>createBuilder()

@@ -773,7 +773,8 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         var runtimeDragging = UIComponents.smallCheckbox(Component.literal("Enable runtime Alt-dragging"));
         runtimeDragging.checked(this.stateStore.runtimeDragging());
         runtimeDragging.tooltip(WidgetTooltips.wrapped(
-            "Convenience feature only; not recommended for regular use because interactions may behave unexpectedly."));
+            "Hold Alt and drag widgets during gameplay. This can interfere with normal clicks. "
+                + "Use the Widget Manager for routine layout changes."));
         runtimeDragging.onChanged().subscribe(value -> {
             this.stateStore.setRuntimeDragging(value, false);
             this.markDirty();
@@ -850,7 +851,7 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         });
 
         slider.tooltip(WidgetTooltips.wrapped(
-            "Fine-tunes the scale of every widget unless that widget has its own scale override."));
+            "Resize all widgets except those with their own scale override."));
 
         this.sidebarContent.child(slider);
 
@@ -914,7 +915,7 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
             this.stateStore.setWidgetScale(selected, value, false);
             this.markDirty();
         });
-        slider.tooltip(WidgetTooltips.wrapped("Changes only this widget's text, icon, width, and height scale."));
+        slider.tooltip(WidgetTooltips.wrapped("Resize this widget, including its text and icons."));
         this.sidebarContent.child(slider);
     }
 
@@ -922,7 +923,7 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         var enabled = UIComponents.smallCheckbox(Component.literal("Enable"));
         enabled.checked(this.stateStore.isActive(selected));
         enabled.tooltip(WidgetTooltips.wrapped(
-            "Controls whether this widget appears during normal gameplay. Its manager preview is independent."));
+            "Show this widget during gameplay. The Preview checkbox controls whether it appears here."));
         enabled.onChanged().subscribe(value -> {
             this.stateStore.setActive(selected, value, false);
             this.markDirty();
@@ -1018,7 +1019,7 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         var rendered = UIComponents.smallCheckbox(Component.literal("Preview"));
 
         rendered.tooltip(WidgetTooltips.wrapped(
-            "Controls whether this widget is rendered on the manager canvas. This does not enable it in gameplay."));
+            "Show this widget in the manager preview. Use Enable to show it during gameplay."));
         rendered.checked(this.selectionState.renderedWidgets().contains(definition.getId()));
         rendered.onChanged().subscribe(value -> this.selectionState.setRendered(definition.getId(), value));
 

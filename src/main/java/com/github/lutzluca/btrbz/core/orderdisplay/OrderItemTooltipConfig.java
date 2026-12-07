@@ -24,7 +24,7 @@ public class OrderItemTooltipConfig {
                 invalidateCache.run();
             })
             .description(OptionDescription.of(Component.literal(
-                "Show detailed information when hovering an order item on the Bazaar Orders page.")))
+                "Add order status and market details to item tooltips on the Bazaar Orders page.")))
             .controller(ConfigUi::createBooleanController);
     }
 
@@ -74,7 +74,7 @@ public class OrderItemTooltipConfig {
                 invalidateCache.run();
             })
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text("Show current market prices only after this order is undercut."),
+                ConfigUi.text("Hide current market prices unless the order is undercut."),
                 ConfigUi.requires("Show Current Prices"))))
             .controller(ConfigUi::createBooleanController);
     }
@@ -88,11 +88,10 @@ public class OrderItemTooltipConfig {
             })
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
-                    "Estimate how long a top-position order may take to fill using its remaining volume and "
-                        + "the product's weekly moving volume."),
+                    "Estimate how long a top-position order will take to fill, based on its unfilled items "
+                        + "and the product's weekly trading volume."),
                 ConfigUi.note(
-                    "Market changes and delayed UI updates can make this inaccurate. Treat it as a rough "
-                        + "guide, not a countdown."))))
+                    "Prices and trading activity can change before the order fills. The estimate is a rough guide."))))
             .controller(ConfigUi::createBooleanController);
     }
 

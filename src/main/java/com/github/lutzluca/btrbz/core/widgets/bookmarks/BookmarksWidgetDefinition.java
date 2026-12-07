@@ -28,7 +28,7 @@ public final class BookmarksWidgetDefinition {
 
         return WidgetDefinition.<BookmarksWidgetData.Snapshot, BookmarksWidgetConfig, BookmarksAction>builder(ID,
             "Bookmarks")
-            .description("Provides quick access to bookmarked Bazaar products and marks products with active orders. "
+            .description("Open bookmarked Bazaar products and see which ones have active orders. "
                 + "Remove a bookmark with Ctrl + right-click.")
             .config(config)
             .supports(BookmarksWidgetDefinition::supportsSession)

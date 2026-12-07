@@ -1,9 +1,9 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
+import com.github.lutzluca.btrbz.core.config.ConfigImages;
 import com.github.lutzluca.btrbz.core.config.ConfigUi;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable;
 import dev.isxander.yacl3.api.Option;
-import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import dev.isxander.yacl3.config.v2.api.SerialEntry;
@@ -32,7 +32,7 @@ public final class ItemInfoConfig {
     public OptionGroup createGroup() {
         var enabledOption = Option.<Boolean>createBuilder()
             .name(Component.literal("Enable Item Info"))
-            .description(OptionDescription.of(Component.literal(
+            .description(ConfigImages.ItemInfo.description(Component.literal(
                 "Inspect live order books and Coflnet price history via the hover keybind, "
                     + "Bazaar slot button, Alerts, or /btrbz info.")))
             .binding(true, () -> this.enabled, value -> this.enabled = value)
@@ -41,7 +41,7 @@ public final class ItemInfoConfig {
 
         var rangeOption = Option.<HistoryRange>createBuilder()
             .name(Component.literal("Default History Range"))
-            .description(OptionDescription.of(Component.literal(
+            .description(ConfigImages.ItemInfo.description(Component.literal(
                 "Preset time window selected when opening Item Info history.")))
             .binding(HistoryRange.Week, () -> this.range, value -> this.range = value)
             .controller(option -> EnumControllerBuilder.create(option)

@@ -77,12 +77,13 @@ public final class ClaimableOrderIndicator implements SlotHook {
                 .option(Option.<Boolean>createBuilder()
                     .name(Component.literal("Show Claimable Indicator"))
                     .description(ConfigUi.createDescription(
-                        "Show an icon on Manage Orders when its lore reports items or coins to claim, "
-                            + "or a tracked order has filled.",
+                        "Mark the Manage Orders button when its tooltip reports claimable items or coins, "
+                            + "or when a tracked order has filled.",
                         ConfigImages.ClaimableOrders))
                     .binding(true, () -> this.enabled, value -> this.enabled = value)
                     .controller(ConfigUi::createBooleanController)
                     .build())
+                .collapsed(true)
                 .build();
         }
     }
