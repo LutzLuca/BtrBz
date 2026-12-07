@@ -2,6 +2,10 @@
 
 ## [TBA] - TBA
 
+### Breaking
+
+- Dropped support for Minecraft 26.1. BtrBz now targets Minecraft 26.2 only
+
 ### Added
 
 - Added an Item Info screen combining live buy/sell quotes, spread, full order book depth, and Coflnet price and volume history (`1H`, `1D`, `1W`, `1M`)
@@ -15,11 +19,16 @@
 
 ### Fixed
 
+- Fixed reworked Bazaar products (such as Looting VI/VII, Booster Cookie, Enchanted Hay Bale, and faction rabbits) failing to resolve cleanly, and refreshed the bundled conversion index
 - Fixed a crash when hovering UI labels with tooltips on Minecraft 26.2
 
 ### Removed
 
 - Removed the standalone Order Book screen and full Order Book widget settings (replaced by Item Info settings)
+
+### Internal
+
+- Added a tracked UI preview and Storybook harness for reproducible widget and screen captures
 
 ## [0.15.1-alpha] - 2026-10-31
 
