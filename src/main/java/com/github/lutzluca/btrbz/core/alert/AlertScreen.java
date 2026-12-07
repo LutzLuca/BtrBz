@@ -1,11 +1,9 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.Assets;
 import java.util.function.Consumer;
 
 import io.wispforest.owo.ui.core.Color;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
@@ -14,8 +12,12 @@ import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreenController;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
+import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
+import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
 import com.github.lutzluca.btrbz.core.ui.RestorableVerticalScrollContainer;
+import com.github.lutzluca.btrbz.core.ui.UiButton;
+import com.github.lutzluca.btrbz.core.ui.UiComponents;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
@@ -80,7 +82,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     private FlowLayout content;
     private RestorableVerticalScrollContainer<FlowLayout> scroller;
     private @Nullable FlowLayout productPane;
-    private @Nullable AlertSearchControls searchControls;
+    private @Nullable ProductSearchControls searchControls;
     private @Nullable FlowLayout alertRows;
     private @Nullable LabelComponent buyQuote;
     private @Nullable LabelComponent sellQuote;
@@ -271,7 +273,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
                 this.setError("");
                 this.refreshPreview();
             });
-            target.child(AlertFields.frame(quantity));
+            target.child(UiComponents.field(quantity));
         }
         settings.child(columns
             ? splitRow(trade, target).gap(12)
@@ -282,7 +284,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             Reference current prices with buy and sell.
             Examples: buy * 1.1, sell - 10k or 2.5m
             Expressions resolve to a fixed target when saved."""))));
-        var expression = AlertFields.textBox("e.g. 1,250 or buy * 1.1");
+        var expression = UiComponents.textBox("e.g. 1,250 or buy * 1.1");
         expression.setMaxLength(256);
         expression.text(this.editor.expression());
         expression.onChanged().subscribe(value -> {
@@ -290,7 +292,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             this.setError("");
             this.refreshPreview();
         });
-        settings.child(AlertFields.frame(expression));
+        settings.child(UiComponents.field(expression));
         var choices = this.choices(this.editor.lifecycle(), this.editor::lifecycle,
             new Choice<>(AlertLifecycle.Once, AlertLifecycle.Once.label(), AlertLifecycle.Once.description()),
             new Choice<>(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(), AlertLifecycle.Repeat.description()));
@@ -341,7 +343,8 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
                 heading.child(UiButton.text("Cancel", () -> this.defer(this::cancelSearch)));
             }
             this.productPane.child(heading);
-            this.searchControls = new AlertSearchControls(this.data, this.contentWidth, this.resultHeight,
+            this.searchControls = new ProductSearchControls(this.data,
+                query -> ProductSearchControls.marketResults(this.data, query), this.contentWidth, this.resultHeight,
                 this.editor.query(), this.editor::query, product -> this.defer(() -> this.selectProduct(product)));
             this.productPane.child(this.searchControls);
         } else {
@@ -350,7 +353,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             var actions = row(orderBook, changeItem).horizontalSizing(Sizing.content());
             boolean inline = this.contentWidth >= 360;
             int nameWidth = this.contentWidth - (inline ? 180 : 16);
-            var product = new AlertProductRow(this.data, this.editor.product(), nameWidth, false, null);
+            var product = new ProductSearchRow(this.data, this.editor.product(), nameWidth, false, null);
             product.horizontalSizing(Sizing.expand(100));
             if (inline) {
                 this.productPane.child(row(product, actions));
@@ -575,7 +578,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         var conditionText = AlertNotice.conditionText(alert.condition);
         boolean inlineActions = detailsWidth >= Minecraft.getInstance().font.width(conditionText) + actionWidth + 6;
         int textWidth = inlineActions ? detailsWidth - actionWidth - 6 : detailsWidth;
-        var name = new AlertProductRow(this.data, product, detailsWidth, false, null);
+        var name = new ProductSearchRow(this.data, product, detailsWidth, false, null);
         card.child(name);
         var lines = UIContainers.verticalFlow(Sizing.expand(100), Sizing.content());
         lines.gap(3);
