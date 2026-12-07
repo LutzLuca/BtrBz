@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
+import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
@@ -20,10 +21,12 @@ import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.screen.slot.VirtualSlotProjection;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
+import com.github.lutzluca.btrbz.utils.Utils;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -130,9 +133,30 @@ public final class ItemInfoController implements AutoCloseable {
             return false;
         }
         var product = this.market.resolveProduct(stack);
-        boolean known = this.market.resolveIndexedProduct(product).isPresent()
+        if (!this.isKnownProduct(product)) {
+            var orderName = orderTitleProductName(stack.getHoverName().getString());
+            if (orderName.isPresent()) {
+                product = this.market.resolveProduct(stack, orderName.orElseThrow());
+            }
+        }
+        return this.isKnownProduct(product) && this.open(parent, product, "", ItemInfoScreen.Tab.OrderBook);
+    }
+
+    private boolean isKnownProduct(ProductIdentity product) {
+        return this.market.resolveIndexedProduct(product).isPresent()
             || this.market.liveProduct(product).isPresent();
-        return known && this.open(parent, product, "", ItemInfoScreen.Tab.OrderBook);
+    }
+
+    static Optional<String> orderTitleProductName(@Nullable String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) {
+            return Optional.empty();
+        }
+        String[] parts = Utils.stripFormattingCodes(rawTitle).trim().split(" ", 2);
+        if (parts.length != 2 || OrderType.tryFrom(parts[0]).isFailure()) {
+            return Optional.empty();
+        }
+        String productName = parts[1].trim();
+        return productName.isEmpty() ? Optional.empty() : Optional.of(productName);
     }
 
     public void openFromCommand(String query) {

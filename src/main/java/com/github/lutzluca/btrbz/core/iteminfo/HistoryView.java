@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartScale;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartSeriesLayout;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.LineChartComponent;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiLegendToggle;
@@ -17,6 +18,7 @@ import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.container.UIContainers;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.Sizing;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -59,6 +61,19 @@ final class HistoryView extends FlowLayout {
     private boolean lastCompactToolbar;
     private boolean lastVolumeVisible;
     private boolean mountedVolume;
+    private @Nullable List<HistoryPoint> syncedPoints;
+    private @Nullable Instant syncedStart;
+    private @Nullable Instant syncedEnd;
+    private @Nullable Duration syncedCadence;
+    private boolean syncedBuy;
+    private boolean syncedSell;
+    private @Nullable VolumeMetric syncedMetric;
+    private @Nullable String syncedEmptyMessage;
+    private boolean syncedMountedVolume;
+    private int syncedWidth = -1;
+    private int syncedHeight = -1;
+    private long syncedTextRevision = -1;
+    private long syncedAppearanceRevision = -1;
 
     HistoryView(
         ItemInfoConfig config,
@@ -170,7 +185,7 @@ final class HistoryView extends FlowLayout {
                 this.refreshButton));
         }
 
-        int chartBudget = Math.max(84, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
+        int chartBudget = Math.max(24, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
         if (showVolume != this.mountedVolume || this.chartStack.children().isEmpty()) {
             this.chartStack.clearChildren();
             this.chartStack.child(this.priceChart);
@@ -209,6 +224,37 @@ final class HistoryView extends FlowLayout {
         var points = response == null ? List.<HistoryPoint>of() : response.points();
         var cadence = response == null ? null : response.source().cadence();
         String emptyMessage = resolveEmptyMessage(history, points);
+        long textRevision = TextRenderRevision.current();
+        long appearanceRevision = UiStyles.appearanceRevision();
+        if (Objects.equals(this.syncedPoints, points)
+            && Objects.equals(this.syncedStart, query.start())
+            && Objects.equals(this.syncedEnd, query.end())
+            && Objects.equals(this.syncedCadence, cadence)
+            && this.syncedBuy == this.config.showBuyOrders
+            && this.syncedSell == this.config.showSellOffers
+            && this.syncedMetric == this.config.volumeMetric
+            && Objects.equals(this.syncedEmptyMessage, emptyMessage)
+            && this.syncedMountedVolume == this.mountedVolume
+            && this.syncedWidth == this.lastWidth
+            && this.syncedHeight == this.lastHeight
+            && this.syncedTextRevision == textRevision
+            && this.syncedAppearanceRevision == appearanceRevision) {
+            return;
+        }
+        this.syncedPoints = points;
+        this.syncedStart = query.start();
+        this.syncedEnd = query.end();
+        this.syncedCadence = cadence;
+        this.syncedBuy = this.config.showBuyOrders;
+        this.syncedSell = this.config.showSellOffers;
+        this.syncedMetric = this.config.volumeMetric;
+        this.syncedEmptyMessage = emptyMessage;
+        this.syncedMountedVolume = this.mountedVolume;
+        this.syncedWidth = this.lastWidth;
+        this.syncedHeight = this.lastHeight;
+        this.syncedTextRevision = textRevision;
+        this.syncedAppearanceRevision = appearanceRevision;
+        this.updateVolumeToggleText();
 
         this.priceChart.setData(points, query.start(), query.end(), cadence,
             this.config.showBuyOrders, this.config.showSellOffers, this.config.volumeMetric, emptyMessage);
@@ -233,8 +279,8 @@ final class HistoryView extends FlowLayout {
 
     private void updateVolumeToggleText() {
         var palette = UiStyles.palette();
-        var label = Component.literal(this.config.showVolume ? "Volume: On" : "Volume")
-            .withStyle(UiStyles.color(this.config.showVolume ? palette.textPrimary() : palette.textSecondary()));
+        var label = Component.literal("Volume")
+            .withStyle(UiStyles.color(this.config.showVolume ? palette.textPrimary() : palette.textMuted()));
         this.volumeToggle.setMessage(label);
     }
 

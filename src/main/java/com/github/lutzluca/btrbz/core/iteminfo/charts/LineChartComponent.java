@@ -71,6 +71,7 @@ public final class LineChartComponent extends BaseUIComponent {
     private boolean tooltipBuy;
     private boolean tooltipSell;
     private long tooltipAppearance = -1;
+    private long tooltipTextRevision = -1;
     private List<ClientTooltipComponent> hoverTooltip = List.of();
     private @Nullable ChartSeriesLayout.Gap hoveredGap;
 
@@ -91,9 +92,20 @@ public final class LineChartComponent extends BaseUIComponent {
         VolumeMetric volumeMetric,
         @Nullable String emptyMessage
     ) {
+        Instant normalizedEnd = windowEnd.isAfter(windowStart) ? windowEnd : windowStart.plusSeconds(1);
+        if (Objects.equals(this.points, points)
+            && Objects.equals(this.windowStart, windowStart)
+            && Objects.equals(this.windowEnd, normalizedEnd)
+            && Objects.equals(this.expectedCadence, expectedCadence)
+            && this.showBuyOrders == showBuyOrders
+            && this.showSellOffers == showSellOffers
+            && this.volumeMetric == volumeMetric
+            && Objects.equals(this.emptyMessage, emptyMessage)) {
+            return;
+        }
         this.points = points;
         this.windowStart = windowStart;
-        this.windowEnd = windowEnd.isAfter(windowStart) ? windowEnd : windowStart.plusSeconds(1);
+        this.windowEnd = normalizedEnd;
         this.expectedCadence = expectedCadence;
         this.showBuyOrders = showBuyOrders;
         this.showSellOffers = showSellOffers;
@@ -474,12 +486,14 @@ public final class LineChartComponent extends BaseUIComponent {
 
     private void ensurePointTooltip(HistoryPoint point) {
         long appearance = UiStyles.appearanceRevision();
+        long textRevision = TextRenderRevision.current();
         if (Objects.equals(this.tooltipPoint, point)
             && this.tooltipGap == null
             && this.tooltipMetric == this.volumeMetric
             && this.tooltipBuy == this.showBuyOrders
             && this.tooltipSell == this.showSellOffers
-            && this.tooltipAppearance == appearance) {
+            && this.tooltipAppearance == appearance
+            && this.tooltipTextRevision == textRevision) {
             return;
         }
         this.tooltipPoint = point;
@@ -488,18 +502,24 @@ public final class LineChartComponent extends BaseUIComponent {
         this.tooltipBuy = this.showBuyOrders;
         this.tooltipSell = this.showSellOffers;
         this.tooltipAppearance = appearance;
+        this.tooltipTextRevision = textRevision;
         this.hoverTooltip = List.of(new HistoryHoverTooltip(
             point, this.volumeMetric, this.showBuyOrders, this.showSellOffers, ZoneId.systemDefault()));
     }
 
     private void ensureGapTooltip(ChartSeriesLayout.Gap gap) {
         long appearance = UiStyles.appearanceRevision();
-        if (Objects.equals(this.tooltipGap, gap) && this.tooltipPoint == null && this.tooltipAppearance == appearance) {
+        long textRevision = TextRenderRevision.current();
+        if (Objects.equals(this.tooltipGap, gap)
+            && this.tooltipPoint == null
+            && this.tooltipAppearance == appearance
+            && this.tooltipTextRevision == textRevision) {
             return;
         }
         this.tooltipPoint = null;
         this.tooltipGap = gap;
         this.tooltipAppearance = appearance;
+        this.tooltipTextRevision = textRevision;
         var zone = ZoneId.systemDefault();
         var palette = UiStyles.palette();
         var title = Component.literal("No samples in this interval").withStyle(UiStyles.color(palette.textPrimary()));

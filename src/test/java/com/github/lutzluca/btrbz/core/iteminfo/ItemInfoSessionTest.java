@@ -108,4 +108,15 @@ class ItemInfoSessionTest {
         Assertions.assertFalse(ItemInfoController.hookEligible(true, true, false, 8, BazaarMenuType.Main));
         Assertions.assertFalse(ItemInfoController.hookEligible(true, true, false, 8, null));
     }
+
+    @Test
+    void orderTitleProductNameStripsBuyAndSellPrefixes() {
+        Assertions.assertEquals("Phanpyre Shard",
+            ItemInfoController.orderTitleProductName("§aBUY §r§9Phanpyre Shard").orElseThrow());
+        Assertions.assertEquals("Enchanted Diamond Block",
+            ItemInfoController.orderTitleProductName("SELL Enchanted Diamond Block").orElseThrow());
+        Assertions.assertTrue(ItemInfoController.orderTitleProductName("Enchanted Diamond Block").isEmpty());
+        Assertions.assertTrue(ItemInfoController.orderTitleProductName("BUY ").isEmpty());
+        Assertions.assertTrue(ItemInfoController.orderTitleProductName(null).isEmpty());
+    }
 }

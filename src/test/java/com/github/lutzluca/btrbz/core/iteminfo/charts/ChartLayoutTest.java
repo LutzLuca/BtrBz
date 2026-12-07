@@ -130,6 +130,18 @@ class ChartLayoutTest {
         Assertions.assertEquals(150.0, stats.high());
         Assertions.assertEquals(120.0, stats.average());
         Assertions.assertEquals(50.0, stats.percentChange(), 1e-6);
+
+        // An intermediate null sample breaks the run even when surrounding timestamps are within maxGap.
+        var withNullBreak = List.of(
+            point(base, 100.0),
+            point(base.plus(Duration.ofHours(1)), null),
+            point(base.plus(Duration.ofHours(2)), 110.0));
+        Assertions.assertTrue(ChartSeriesLayout.pickVisible(
+            withNullBreak,
+            base.plus(Duration.ofHours(1)),
+            maxGap,
+            tightTol,
+            p -> p.buyOrderPrice() != null).isEmpty());
     }
 
     private static HistoryPoint point(Instant time, Double buyOrderPrice) {

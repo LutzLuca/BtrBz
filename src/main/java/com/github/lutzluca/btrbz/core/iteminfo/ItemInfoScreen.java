@@ -97,6 +97,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     private @Nullable ProductSearchControls searchControls;
     private @Nullable UiButton coflnetButton;
 
+    private boolean headerRendered;
     private @Nullable ProductIdentity renderedHeaderProduct;
     private @Nullable Optional<LiveProductSnapshot> renderedBookLive;
     private List<TrackedOrderSnapshot> renderedBookOrders = List.of();
@@ -221,6 +222,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         // Header (20) + Quotes (30) + Nav (20) + Footer (20) + 4 gaps (28) + padding.
         this.bodyHeight = Math.max(100, panelHeight - pad * 2 - 20 - 30 - 20 - 20 - 28);
 
+        this.headerRendered = false;
         this.renderedHeaderProduct = null;
         this.renderedBookLive = null;
         this.mountActiveBody();
@@ -425,9 +427,11 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void refreshHeader(@Nullable ProductIdentity product) {
-        if (this.headerTitleSlot == null || Objects.equals(this.renderedHeaderProduct, product)) {
+        if (this.headerTitleSlot == null
+            || (this.headerRendered && Objects.equals(this.renderedHeaderProduct, product))) {
             return;
         }
+        this.headerRendered = true;
         this.renderedHeaderProduct = product;
         this.headerTitleSlot.clearChildren();
         if (product == null) {

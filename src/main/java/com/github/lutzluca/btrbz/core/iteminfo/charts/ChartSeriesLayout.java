@@ -136,18 +136,22 @@ public final class ChartSeriesLayout {
         int next = lowerBound(points, target);
 
         HistoryPoint before = null;
+        int beforeIndex = -1;
         for (int index = next - 1; index >= 0; index--) {
             var candidate = points.get(index);
             if (hasVisibleValue.test(candidate)) {
                 before = candidate;
+                beforeIndex = index;
                 break;
             }
         }
         HistoryPoint after = null;
+        int afterIndex = -1;
         for (int index = next; index < points.size(); index++) {
             var candidate = points.get(index);
             if (hasVisibleValue.test(candidate)) {
                 after = candidate;
+                afterIndex = index;
                 break;
             }
         }
@@ -169,8 +173,8 @@ public final class ChartSeriesLayout {
             return Optional.of(close);
         }
 
-        // Between two connected samples: snap to closer endpoint, never across a gap.
-        if (before != null && after != null) {
+        // Between two adjacent connected samples: snap to closer endpoint, never across a null or time gap.
+        if (before != null && after != null && afterIndex == beforeIndex + 1) {
             long gap = after.timestamp().toEpochMilli() - before.timestamp().toEpochMilli();
             if (gap > 0L && gap <= maxConnectedGapMillis) {
                 return Optional.of(distBefore <= distAfter ? before : after);

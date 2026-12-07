@@ -201,9 +201,11 @@ final class OrderBookRow extends BaseUIComponent {
     }
 
     private int priceColor(OrderSide side) {
-        if (!this.bestLevel) {
-            return UiStyles.palette().textPrimary();
+        var palette = UiStyles.palette();
+        int sideColor = side == OrderSide.Buy ? palette.buy() : palette.sell();
+        if (this.bestLevel) {
+            return sideColor;
         }
-        return side == OrderSide.Buy ? UiStyles.palette().buy() : UiStyles.palette().sell();
+        return ARGB.srgbLerp(0.45F, ARGB.opaque(palette.textPrimary()), ARGB.opaque(sideColor));
     }
 }
