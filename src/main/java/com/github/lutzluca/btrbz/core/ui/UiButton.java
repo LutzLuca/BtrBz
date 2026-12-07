@@ -25,6 +25,7 @@ public final class UiButton extends ButtonComponent {
 
     private boolean primary;
     private boolean selected;
+    private boolean subtle;
     private boolean bottomAccent = true;
     private IntSupplier accent = () -> UiStyles.palette().accent();
 
@@ -86,6 +87,26 @@ public final class UiButton extends ButtonComponent {
         return new UiButton(text, _ -> action.run(), icon, description, true);
     }
 
+    public static UiButton subtle(String text, Runnable action) {
+        return subtle(Component.literal(text), action);
+    }
+
+    public static UiButton subtle(Component text, Runnable action) {
+        var button = new UiButton(text, _ -> action.run(), null, null, false);
+        button.subtle = true;
+        button.bottomAccent = false;
+        button.sizing(Sizing.content(6), Sizing.fixed(20));
+        return button;
+    }
+
+    public static UiButton subtleIcon(UiIcon icon, Component description, Runnable action) {
+        var button = new UiButton(Component.empty(), _ -> action.run(), icon, description, false);
+        button.subtle = true;
+        button.bottomAccent = false;
+        button.sizing(Sizing.fixed(20), Sizing.fixed(20));
+        return button;
+    }
+
     @Override
     public void drawFocusHighlight(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
         super.drawFocusHighlight(graphics, mouseX, mouseY, partialTicks, delta);
@@ -124,6 +145,20 @@ public final class UiButton extends ButtonComponent {
             if (this.isFocused()) {
                 graphics.drawRectOutline(this.getX(), this.getY(), this.getWidth(), this.getHeight(),
                     UiStyles.palette().accent());
+            }
+            return;
+        }
+        if (this.subtle) {
+            boolean interactive = this.active() && (this.isHovered() || this.isFocused());
+            if (this.isFocused()) {
+                UiSurfaces.drawRoundedPanel(graphics, this.getX(), this.getY(), this.getWidth(), this.getHeight(),
+                    UiStyles.palette().accent(), 3);
+                UiSurfaces.drawRoundedPanel(graphics, this.getX() + 1, this.getY() + 1,
+                    Math.max(0, this.getWidth() - 2), Math.max(0, this.getHeight() - 2),
+                    UiStyles.palette().rowHover(), 2);
+            } else if (interactive) {
+                UiSurfaces.drawRoundedPanel(graphics, this.getX(), this.getY(), this.getWidth(), this.getHeight(),
+                    UiStyles.palette().rowHover(), 3);
             }
             return;
         }
@@ -167,7 +202,7 @@ public final class UiButton extends ButtonComponent {
 
         var font = Minecraft.getInstance().font;
         var message = this.getMessage();
-        int iconWidth = this.icon == null ? 0 : this.compact ? 7 : ICON_SIZE;
+        int iconWidth = this.icon == null ? 0 : this.compact ? 7 : this.subtle ? 12 : ICON_SIZE;
         int gap = this.icon == null || message.getString().isEmpty() ? 0 : ICON_GAP;
         int textWidth = Math.max(0, this.getWidth() - CONTENT_INSET * 2 - iconWidth - gap);
         long revision = TextRenderRevision.current();
@@ -182,10 +217,12 @@ public final class UiButton extends ButtonComponent {
         int contentWidth = iconWidth + gap + font.width(this.cachedText);
         int contentX = this.getX() + (this.getWidth() - contentWidth) / 2;
         var colors = UiStyles.buttons();
-        int color = this.compact
+        int color = this.compact || this.subtle
             ? !this.active()
                 ? UiStyles.palette().textMuted()
-                : this.isHovered() ? UiStyles.palette().textPrimary() : UiStyles.palette().textSecondary()
+                : this.isHovered() || this.isFocused()
+                    ? UiStyles.palette().textPrimary()
+                    : UiStyles.palette().textSecondary()
             : !this.active() ? colors.disabledText() : this.primary ? colors.primaryText() : colors.text();
 
         if (this.icon != null) {

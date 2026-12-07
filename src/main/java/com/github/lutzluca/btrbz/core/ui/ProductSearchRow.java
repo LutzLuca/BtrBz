@@ -1,13 +1,7 @@
-package com.github.lutzluca.btrbz.core.alert;
+package com.github.lutzluca.btrbz.core.ui;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.container.UIContainers;
@@ -21,11 +15,11 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** The same item and styled name presentation is used for results, selection and saved alerts. */
-final class AlertProductRow extends FlowLayout {
+/** Shared item icon and styled product name row for search results and summaries. */
+public final class ProductSearchRow extends FlowLayout {
     private final @Nullable Runnable select;
 
-    AlertProductRow(
+    public ProductSearchRow(
         BazaarData data,
         IndexedProduct product,
         int width,

@@ -206,6 +206,14 @@ public final class UiStoryRegistry {
                     owner -> createAppearanceScreen(owner, false)),
                 _ -> {})));
 
+        stories.add(new UiStory(
+            "screen/ui-controls",
+            UiStory.Category.Screens,
+            "UI Controls",
+            parent -> StorySurfaces.nativeScreen(
+                () -> new UiControlsPreviewScreen(parent),
+                _ -> {})));
+
         return List.copyOf(stories);
     }
 
