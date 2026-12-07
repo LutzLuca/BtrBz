@@ -5,7 +5,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.dailylimit.DailyLimitWidgetConfig;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetConfig;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
@@ -70,20 +70,19 @@ class WidgetConfigBindingTest {
         @DisplayName("reset all routes content and frame changes through their owners")
         void resetsFrameAppearanceOverrides() {
             var widgets = new WidgetsConfig();
-            var config = widgets.orderBookScreen;
+            var config = widgets.orderBookPrice;
             config.contentWidth = 600;
             config.visibleRows = 3;
-            config.depthMode = OrderBookWidgetConfig.DepthMode.Cumulative;
             config.showOrderCount = false;
-            config.scrolling = OrderBookWidgetConfig.ScrollMode.Together;
+            config.sideDisplay = OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both;
             config.frame.overrideScale = true;
             config.frame.scale = 1.7;
             config.frame.backgroundOverride = 0xAA102030;
-            var id = WidgetId.parse("btrbz:order_book");
+            var id = WidgetId.parse("btrbz:order_book_price");
             var handle = handle(
-                id, () -> config, OrderBookWidgetConfig::new,
-                value -> value.frame, OrderBookWidgetConfig::resetPreferences);
-            var definition = WidgetDefinition.<Object, OrderBookWidgetConfig, Void>builder(id, "Order Book")
+                id, () -> config, OrderBookPriceWidgetConfig::new,
+                value -> value.frame, OrderBookPriceWidgetConfig::resetPreferences);
+            var definition = WidgetDefinition.<Object, OrderBookPriceWidgetConfig, Void>builder(id, "Order Book Price")
                 .config(handle)
                 .data(source())
                 .preview(() -> null)
@@ -101,9 +100,8 @@ class WidgetConfigBindingTest {
             assertEquals(UiStyles.palette().panelBackground(), store.backgroundColor(definition));
             assertEquals(400, config.contentWidth);
             assertEquals(8, config.visibleRows);
-            assertEquals(OrderBookWidgetConfig.DepthMode.Hidden, config.depthMode);
             assertTrue(config.showOrderCount);
-            assertEquals(OrderBookWidgetConfig.ScrollMode.Independent, config.scrolling);
+            assertEquals(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant, config.sideDisplay);
             assertTrue(config.frame.enabled);
         }
     }

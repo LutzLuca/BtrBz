@@ -38,6 +38,7 @@ final class OrderBookRow extends BaseUIComponent {
     private FormattedCharSequence depth = FormattedCharSequence.EMPTY;
     private long maximum;
     private boolean hoverSuppressed;
+    private boolean bestLevel;
 
     OrderBookRow(Level level, WidgetScrollListComponent viewport, boolean wholeRowClickable) {
         this.level = level;
@@ -51,16 +52,20 @@ final class OrderBookRow extends BaseUIComponent {
         long maximum,
         int height,
         List<Component> tooltip,
-        Consumer<OrderBookAction> actions
+        Consumer<OrderBookAction> actions,
+        boolean bestLevel
     ) {
         this.level = level;
         this.columns = columns;
         this.maximum = maximum;
         this.actions = actions;
+        this.bestLevel = bestLevel;
 
+        var side = level.entry().side();
+        int priceColor = this.priceColor(side);
         this.marker = Component.literal(MARKER).withStyle(UiStyles.primary()).getVisualOrderText();
         this.price = Component.literal(level.entry().priceText())
-            .withStyle(UiStyles.money()).getVisualOrderText();
+            .withStyle(UiStyles.color(priceColor)).getVisualOrderText();
         this.quantity = Component.literal(level.entry().quantityText()).getVisualOrderText();
 
         var orderText = Component.literal(level.orderCountText()).withStyle(UiStyles.muted());
@@ -86,7 +91,7 @@ final class OrderBookRow extends BaseUIComponent {
         tooltip.add(Component.literal(level.ordersText()).withStyle(UiStyles.muted()));
         if (showTotal) {
             tooltip.add(Component.literal("Total: ").withStyle(UiStyles.label())
-                .append(Component.literal(level.boundText(OrderBookWidgetConfig.DepthMode.Cumulative))
+                .append(Component.literal(level.boundText(OrderBookDepthTable.DepthMode.Cumulative))
                     .withStyle(UiStyles.quantity())));
         }
 
@@ -157,8 +162,8 @@ final class OrderBookRow extends BaseUIComponent {
         int laneWidth = this.columns.barWidth();
         if (this.columns.hasDepth()) {
             int laneX = this.x + this.columns.barX(side);
-            int barY = this.y + 3;
-            int barBottom = this.y + this.height - 3;
+            int barY = this.y + 4;
+            int barBottom = this.y + this.height - 4;
             graphics.fill(laneX, barY, laneX + laneWidth, barBottom, UiStyles.palette().progressTrack());
             int fill = (int) Math.round(laneWidth * this.level.fillFraction(this.maximum));
             int fillX = side == OrderSide.Buy ? laneX + laneWidth - fill : laneX;
@@ -171,16 +176,17 @@ final class OrderBookRow extends BaseUIComponent {
         int ordersX = this.columns.ordersTextX(side, font.width(this.orders));
         int depthX = this.columns.totalTextX(side, font.width(this.depth));
         int middleY = this.y + (this.height - font.lineHeight) / 2;
+        int priceColor = this.priceColor(side);
         this.text.begin();
         if (this.level.hint().isPresent()) {
             this.text.draw(graphics, font, this.marker, this.x + priceX - font.width(this.marker) - MARKER_GAP,
                 middleY, UiStyles.palette().textPrimary(), false);
         }
-        this.text.draw(graphics, font, this.price, this.x + priceX, middleY, UiStyles.palette().money(), false);
+        this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {
             graphics.fill(this.x + priceX, middleY + font.lineHeight,
                 this.x + priceX + font.width(this.price), middleY + font.lineHeight + 1,
-                UiStyles.palette().money());
+                priceColor);
         }
         this.text.draw(graphics, font, this.quantity, this.x + quantityX, middleY,
             UiStyles.palette().textPrimary(), this.columns.quantityBar());
@@ -192,5 +198,12 @@ final class OrderBookRow extends BaseUIComponent {
             this.text.draw(graphics, font, this.depth, this.x + depthX, middleY, UiStyles.palette().textPrimary(),
                 true);
         }
+    }
+
+    private int priceColor(OrderSide side) {
+        if (!this.bestLevel) {
+            return UiStyles.palette().textPrimary();
+        }
+        return side == OrderSide.Buy ? UiStyles.palette().buy() : UiStyles.palette().sell();
     }
 }

@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertManager;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRuntime;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.utils.Notifier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -20,6 +21,7 @@ public class Commands {
         ProfileTracker profileTracker,
         AlertManager alertManager,
         Runnable openAlertScreen,
+        Consumer<String> openItemInfo,
         Runnable openConfigScreen,
         Runnable openThemeScreen,
         Function<Boolean, String> setEnabled
@@ -42,6 +44,7 @@ public class Commands {
             return 1;
         }));
         rootCommand.then(AlertCommand.build(openAlertScreen, alertManager));
+        rootCommand.then(ItemInfoCommand.build(openItemInfo));
         rootCommand.then(ConversionCommand.build(bazaarData));
         rootCommand.then(TrackedOrderCommand.build(orderManager));
         rootCommand.then(ProfileCommand.build(profileTracker));

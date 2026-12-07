@@ -8,7 +8,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetConfig.DepthMode;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.RetainedFlowLayout;
 import com.github.lutzluca.btrbz.core.widgets.ui.RetainedRows;
@@ -215,8 +215,8 @@ final class EmbeddedOrderBookWidgetView
             this.rows = this.retainedRows.reconcile(levels,
                 level -> Double.doubleToLongBits(level.entry().price()),
                 (level, _) -> new OrderBookRow(level, this.list, true),
-                (row, level, _) -> row.update(level, columns, 0, rowHeight, priceTooltip(level, workflowSide),
-                    actions));
+                (row, level, index) -> row.update(level, columns, 0, rowHeight, priceTooltip(level, workflowSide),
+                    actions, index == 0));
             var listRows = new ArrayList<UIComponent>(this.rows);
             if (levels.isEmpty()) {
                 this.empty.verticalSizing(Sizing.fixed(rowHeight));

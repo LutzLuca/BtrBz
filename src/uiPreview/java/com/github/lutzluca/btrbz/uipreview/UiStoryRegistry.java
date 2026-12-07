@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
 import com.github.lutzluca.btrbz.core.appearance.AppearanceConfig;
 import com.github.lutzluca.btrbz.core.appearance.AppearanceManager;
 import com.github.lutzluca.btrbz.core.appearance.AppearanceScreen;
@@ -212,6 +213,38 @@ public final class UiStoryRegistry {
             "UI Controls",
             parent -> StorySurfaces.nativeScreen(
                 () -> new UiControlsPreviewScreen(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-orderbook",
+            UiStory.Category.Screens,
+            "Item Info: Order Book",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.orderBook(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-history",
+            UiStory.Category.Screens,
+            "Item Info: History",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.history(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-history-volume",
+            UiStory.Category.Screens,
+            "Item Info: History + Volume",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.historyWithVolume(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-history-gaps",
+            UiStory.Category.Screens,
+            "Item Info: History (Gaps)",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.historyWithGaps(parent),
                 _ -> {})));
 
         return List.copyOf(stories);

@@ -20,7 +20,9 @@ import org.jetbrains.annotations.Nullable;
 /** Compact flat tab bar or segmented strip with in-place selection updates. */
 public final class UiSegmentedControl<T> extends BaseUIComponent {
     private static final int HEIGHT = 20;
+    private static final int COMPACT_HEIGHT = 16;
     private static final int SEGMENT_PAD_X = 8;
+    private static final int COMPACT_PAD_X = 6;
     private static final int SEGMENT_GAP = 2;
 
     private final List<Segment<T>> segments;
@@ -52,7 +54,8 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
         this.style = Objects.requireNonNull(style, "style");
         this.equalWidth = equalWidth;
         this.onSelect = Objects.requireNonNull(onSelect, "onSelect");
-        this.sizing(equalWidth ? Sizing.fill(100) : Sizing.content(), Sizing.fixed(HEIGHT));
+        int height = style == Style.Compact ? COMPACT_HEIGHT : HEIGHT;
+        this.sizing(equalWidth ? Sizing.fill(100) : Sizing.content(), Sizing.fixed(height));
         this.cursorStyle(CursorStyle.HAND);
     }
 
@@ -72,6 +75,15 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
         Consumer<T> onSelect
     ) {
         return new UiSegmentedControl<>(segments, initial, Style.Strip, false, onSelect);
+    }
+
+    /** Borderless 16px inline selector for secondary sub-panel switches. */
+    public static <T> UiSegmentedControl<T> compact(
+        List<Segment<T>> segments,
+        T initial,
+        Consumer<T> onSelect
+    ) {
+        return new UiSegmentedControl<>(segments, initial, Style.Compact, false, onSelect);
     }
 
     /** Equal-width strip spanning its parent container. */
@@ -95,16 +107,17 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
     protected int determineHorizontalContentSize(Sizing sizing) {
         var font = Minecraft.getInstance().font;
         int inset = this.inset();
+        int padX = this.style == Style.Compact ? COMPACT_PAD_X : SEGMENT_PAD_X;
         int total = inset * 2 + Math.max(0, this.segments.size() - 1) * SEGMENT_GAP;
         for (var segment : this.segments) {
-            total += font.width(segment.label()) + SEGMENT_PAD_X * 2;
+            total += font.width(segment.label()) + padX * 2;
         }
         return total;
     }
 
     @Override
     protected int determineVerticalContentSize(Sizing sizing) {
-        return HEIGHT;
+        return this.style == Style.Compact ? COMPACT_HEIGHT : HEIGHT;
     }
 
     @Override
@@ -125,14 +138,17 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
             if (focused) {
                 graphics.drawRectOutline(this.x, this.y, this.width, this.height, palette.accent());
             }
+        } else if (this.style == Style.Compact) {
+            if (focused) {
+                graphics.drawRectOutline(this.x, this.y, this.width, this.height, palette.accent());
+            }
         } else {
             int border = focused
                 ? palette.accent()
-                : UiPalette.blend(palette.surface(), palette.outline(), 0.65);
-            int fill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.35);
-            UiSurfaces.drawRoundedPanel(graphics, this.x, this.y, this.width, this.height, border, 3);
-            UiSurfaces.drawRoundedPanel(graphics, this.x + 1, this.y + 1,
-                Math.max(0, this.width - 2), Math.max(0, this.height - 2), fill, 2);
+                : UiPalette.blend(palette.surface(), palette.outline(), 0.55);
+            int fill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.30);
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, fill);
+            graphics.drawRectOutline(this.x, this.y, this.width, this.height, border);
         }
 
         int nextHover = this.segmentAt(mouseX, mouseY);
@@ -160,17 +176,16 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
                         palette.accent());
                 }
             } else {
-                int cellY = this.y + 2;
-                int cellH = Math.max(0, this.height - 4);
+                int cellInset = this.style == Style.Compact ? 0 : 2;
+                int cellY = this.y + cellInset;
+                int cellH = Math.max(0, this.height - cellInset * 2);
                 if (isSelected) {
                     int activeFill = isHovered
-                        ? UiPalette.blend(palette.surfaceRaised(), palette.textPrimary(), 0.14)
-                        : UiPalette.blend(palette.surfaceRaised(), palette.textPrimary(), 0.08);
-                    UiSurfaces.drawRoundedPanel(graphics, segX, cellY, segW, cellH, activeFill, 2);
-                    graphics.fill(segX + 4, this.y + this.height - 2, segX + segW - 4, this.y + this.height - 1,
-                        palette.accent());
+                        ? UiPalette.blend(palette.surfaceRaised(), palette.textPrimary(), 0.18)
+                        : UiPalette.blend(palette.surfaceRaised(), palette.textPrimary(), 0.12);
+                    graphics.fill(segX, cellY, segX + segW, cellY + cellH, activeFill);
                 } else if (isHovered) {
-                    UiSurfaces.drawRoundedPanel(graphics, segX, cellY, segW, cellH, palette.rowHover(), 2);
+                    graphics.fill(segX, cellY, segX + segW, cellY + cellH, palette.rowHover());
                 }
             }
 
@@ -214,7 +229,7 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
     }
 
     private int inset() {
-        return this.style == Style.Tabs ? 0 : 2;
+        return this.style == Style.Strip ? 2 : 0;
     }
 
     private void activate(int index) {
@@ -279,10 +294,11 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
             return;
         }
 
+        int padX = this.style == Style.Compact ? COMPACT_PAD_X : SEGMENT_PAD_X;
         int[] natural = new int[count];
         int naturalSum = 0;
         for (int index = 0; index < count; index++) {
-            natural[index] = font.width(this.segments.get(index).label()) + SEGMENT_PAD_X * 2;
+            natural[index] = font.width(this.segments.get(index).label()) + padX * 2;
             naturalSum += natural[index];
         }
         int cursor = inset;
@@ -300,7 +316,8 @@ public final class UiSegmentedControl<T> extends BaseUIComponent {
 
     private enum Style {
         Tabs,
-        Strip
+        Strip,
+        Compact
     }
 
     public record Segment<T>(T value, String label, @Nullable Component tooltip) {

@@ -27,15 +27,14 @@ import com.github.lutzluca.btrbz.core.config.ConfigScreen;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipHelper;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipProductContext;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipSubmissionTracker;
-import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreenController;
-import com.github.lutzluca.btrbz.core.orderbook.OrderBookScreen;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoController;
 import com.github.lutzluca.btrbz.core.orderbook.NativeOrderBookHint;
+import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.dailylimit.DailyLimitWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.ordervalue.OrderValueWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
@@ -90,6 +89,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -119,7 +121,8 @@ public class BtrBz implements ClientModInitializer {
     private OrderHighlightManager highlightManager;
     private AlertManager alertManager;
     private AlertDelivery alertDelivery;
-    private OrderBookScreenController orderBookController;
+    private CoflnetHistoryClient coflnetClient;
+    private ItemInfoController itemInfoController;
     private ToastNotifications toastNotifications;
     private OrderTooltipProvider tooltipProvider;
     private OrderProtectionManager orderProtectionManager;
@@ -148,6 +151,18 @@ public class BtrBz implements ClientModInitializer {
 
     public static long sessionGeneration() {
         return instance.runtime.sessionGeneration();
+    }
+
+    public static boolean handleItemInfoKey(AbstractContainerScreen<?> parent, KeyEvent event) {
+        return instance != null
+            && instance.itemInfoController != null
+            && instance.itemInfoController.handleKey(parent, event);
+    }
+
+    public static boolean handleItemInfoMouse(AbstractContainerScreen<?> parent, MouseButtonEvent event) {
+        return instance != null
+            && instance.itemInfoController != null
+            && instance.itemInfoController.handleMouse(parent, event);
     }
 
     private String setEnabled(boolean enabled) {
@@ -293,9 +308,6 @@ public class BtrBz implements ClientModInitializer {
             ordersWidgetData, this.orderManager, () -> configStore.config().widgets.trackedOrders);
         var orderValueWidgetDefinition = OrderValueWidgetDefinition.create(
             this.orderValue, () -> configStore.config().widgets.orderValue);
-        var orderBookWidgetDefinition = OrderBookWidgetDefinition.create(
-            orderBookWidgetData, orderBookPrice, () -> configStore.config().widgets.orderBookScreen,
-            () -> configStore.config().orderBookHints);
         var orderBookPriceWidgetDefinition = OrderBookPriceWidgetDefinition.create(
             orderBookWidgetData, orderBookPrice, () -> configStore.config().widgets.orderBookPrice,
             () -> configStore.config().orderBookHints);
@@ -309,7 +321,7 @@ public class BtrBz implements ClientModInitializer {
             this.bazaarData, () -> configStore.config().widgets.productContext);
         var openAlertInbox = (Runnable) () -> Minecraft.getInstance().schedule(() -> {
             var screen = new AlertScreen(GameUtils.screen(), this.bazaarData, this.alertManager, this.runtime,
-                this.orderBookController);
+                this.itemInfoController::open);
             screen.openInbox();
             GameUtils.setScreen(screen);
         });
@@ -321,7 +333,6 @@ public class BtrBz implements ClientModInitializer {
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
             orderValueWidgetDefinition,
-            orderBookWidgetDefinition,
             orderBookPriceWidgetDefinition,
             bookmarksWidgetDefinition,
             orderPresetsWidgetDefinition,
@@ -332,23 +343,28 @@ public class BtrBz implements ClientModInitializer {
         this.widgetRuntime = new WidgetRuntime(widgetRegistry, widgetStateStore, sessionProvider, this.runtime,
             parent -> new AppearanceScreen(parent, appearance, null, widgetRegistry));
 
-        var orderBookController = new OrderBookScreenController(this.bazaarProductContext, this.widgetRuntime);
-        this.orderBookController = orderBookController;
+        this.coflnetClient = new CoflnetHistoryClient();
+        this.itemInfoController = new ItemInfoController(
+            this.bazaarData,
+            this.coflnetClient,
+            this.runtime,
+            this.bazaarProductContext,
+            () -> configStore.config().itemInfo,
+            configStore::save,
+            this.orderManager,
+            () -> configStore.config().orderBookHints);
         new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
             var screen = new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
-                orderBookController);
+                this.itemInfoController::open);
             screen.preselectProduct(product);
             return screen;
         });
 
         this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
-            () -> {
-                orderBookWidgetDefinition.getConfigHandle().invalidate("order-book hints changed");
-                orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed");
-            },
+            () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
             (parent, highlightOpacity) -> new AppearanceScreen(parent, appearance, highlightOpacity, widgetRegistry),
             parent -> new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
-                orderBookController));
+                this.itemInfoController::open));
         var hudHint = new BazaarHudHintController(
             bazaarOrdersWidgetDefinition.getConfigHandle(),
             toggleHudKey::getTranslatedKeyMessage,
@@ -361,7 +377,8 @@ public class BtrBz implements ClientModInitializer {
             this.alertManager,
             () -> Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
                 new AlertScreen(GameUtils.screen(), this.bazaarData, this.alertManager, this.runtime,
-                    orderBookController))),
+                    this.itemInfoController::open))),
+            this.itemInfoController::openFromCommand,
             this.configScreen::open,
             () -> Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
                 new AppearanceScreen(GameUtils.screen(), appearance, null, widgetRegistry))),
@@ -406,6 +423,7 @@ public class BtrBz implements ClientModInitializer {
             this.runtime.deactivate();
             configStore.save();
             this.bazaarPoller.close();
+            this.coflnetClient.close();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             this.alertDelivery.disconnect();
@@ -572,8 +590,8 @@ public class BtrBz implements ClientModInitializer {
         this.highlightManager.clear();
         this.orderValue.clear();
         ScreenTracker.get().discard();
-        if (GameUtils.screen() instanceof OrderBookScreen) {
-            GameUtils.setScreen(null);
+        if (this.itemInfoController != null) {
+            this.itemInfoController.close();
         }
         if (this.runtime.isRunning()) {
             this.purseTracker.start();

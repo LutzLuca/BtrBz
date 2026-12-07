@@ -98,7 +98,7 @@ class MemoizedWidgetDataSourceTest {
 
     private static WidgetSession session(long id, long contextRevision) {
         return new WidgetSession(
-            id, true, false, false,
+            id, true, false,
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), contextRevision);
     }
 
