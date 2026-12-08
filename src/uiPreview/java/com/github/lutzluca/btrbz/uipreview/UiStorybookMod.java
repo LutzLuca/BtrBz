@@ -24,6 +24,9 @@ public final class UiStorybookMod implements ClientModInitializer {
         }
 
         ClientLifecycleEvents.CLIENT_STARTED.register(_ -> {
+            //? if >=26.3 {
+            /*var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createWorldLookup());
+            *///?} else
             var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createLookup());
             pending.forEach(DataComponentInitializers.PendingComponents::apply);
         });

@@ -30,7 +30,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -235,7 +234,7 @@ public final class ProductInformation {
             confirmed -> {
                 if (confirmed) {
                     Try
-                        .run(() -> Util.getPlatform().openUri(new URI(link)))
+                        .run(() -> GameUtils.openUri(new URI(link)))
                         .onFailure(err -> Notifier.notifyPlayer(Component
                             .literal("Failed to open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
@@ -246,7 +245,7 @@ public final class ProductInformation {
 
                 var prev = ScreenTracker.get().getPrevInfo();
                 GameUtils.setScreen(prev != null ? prev.getScreen() : null);
-            }, link, true));
+            }, GameUtils.linkTarget(link), true));
     }
 
     private record ProductLookup(

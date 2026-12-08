@@ -52,6 +52,10 @@ repositories {
     maven("https://maven.terraformersmc.com/")
     maven("https://maven.wispforest.io")
     maven("https://jitpack.io")
+    exclusiveContent {
+        forRepository { mavenLocal() }
+        filter { includeVersionByRegex("io.wispforest", "owo.*", ".*\\+26\\.3") }
+    }
 }
 
 fabricApi {
