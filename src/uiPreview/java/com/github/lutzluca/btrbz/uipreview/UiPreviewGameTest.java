@@ -33,6 +33,9 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
         context.waitFor(_ -> GameUtils.screen() != null && !hasOverlay());
 
         // Client-only GameTests have no server to bind vanilla item component defaults.
+        //? if >=26.3 {
+        /*var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createWorldLookup());
+        *///?} else
         var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createLookup());
         context.runOnClient(_ -> pending.forEach(DataComponentInitializers.PendingComponents::apply));
         context.getInput().resizeWindow(WINDOW_WIDTH, WINDOW_HEIGHT);

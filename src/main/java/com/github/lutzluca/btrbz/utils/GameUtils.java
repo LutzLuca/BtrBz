@@ -34,6 +34,23 @@ import com.github.lutzluca.btrbz.mixin.AbstractSignEditScreenAccessor;
 @Slf4j
 public final class GameUtils {
 
+    public static void openUri(java.net.URI uri) {
+        //? if >=26.3 {
+        /*com.mojang.blaze3d.Blaze3D.openUri(uri);
+        *///?} else
+        net.minecraft.util.Util.getPlatform().openUri(uri);
+    }
+
+    //? if >=26.3 {
+    /*public static java.net.URI linkTarget(String link) {
+        return java.net.URI.create(link);
+    }
+    *///?} else {
+    public static String linkTarget(String link) {
+        return link;
+    }
+    //?}
+
     /**
      * Submits a value to a {@link SignEditScreen} by setting line 0 to the given value
      * and closing the screen.

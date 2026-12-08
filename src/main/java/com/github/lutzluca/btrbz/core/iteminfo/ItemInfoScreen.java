@@ -48,7 +48,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -588,7 +587,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         private ExternalLinkConfirmScreen(ItemInfoScreen owner, ItemInfoSession session, String url) {
             super(confirmed -> {
                 if (confirmed && session.isCurrent()) {
-                    Try.run(() -> Util.getPlatform().openUri(URI.create(url)))
+                    Try.run(() -> GameUtils.openUri(URI.create(url)))
                         .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
                             .append(Component.literal(url).withStyle(UiStyles.action()))));
@@ -602,7 +601,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 } else {
                     GameUtils.setScreen(null);
                 }
-            }, url, true);
+            }, GameUtils.linkTarget(url), true);
             this.owner = owner;
             this.session = session;
         }
