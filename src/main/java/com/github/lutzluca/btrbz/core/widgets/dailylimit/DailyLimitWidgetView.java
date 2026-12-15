@@ -3,17 +3,16 @@ package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiProgressBar;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
-import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetDisplayOptions;
-import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -26,12 +25,13 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
 
     private final UiLabel header = new UiLabel(Component.literal("Daily Limit"), UiTokens.colors().textPrimary());
     private final UiLabel value = new UiLabel(Component.empty(), UiTokens.colors().money());
-    private final UiProgressBar progress = new UiProgressBar(3);
+    private final UiProgressBar progress = new UiProgressBar(4);
 
     private String displayedValue = "";
 
     DailyLimitWidgetView() {
-        this.root.gap(WidgetLayoutTokens.LINE_GAP);
+        this.root.padding(UiInsets.of(2, 4, 2, 4));
+        this.root.gap(5);
         this.root.horizontalAlignment(UiAlign.Horizontal.CENTER);
 
         this.root.child(this.header);
@@ -57,17 +57,18 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
     ) {
         double fraction = data.limit() > 0 ? data.used() / (double) data.limit() : 0.0;
         int percent = (int) Math.round(fraction * 100.0);
-        int color = percent >= 90
+        int barColor = percent >= 90
             ? UiTokens.colors().error()
-            : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().success();
-        String display = formattedValue(data, config.numberStyle);
+            : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().accent();
+        int pctColor = percent >= 75 ? barColor : UiTokens.colors().textMuted();
+        String display = formattedValue(data, config.numberStyle) + "|" + percent;
         var valueText = Component.literal(number(data.used(), config.numberStyle)).withStyle(UiStyles.money())
             .append(Component.literal(" / " + number(data.limit(), config.numberStyle)).withStyle(UiStyles.muted()));
-        var headerText = Component.literal(UiGlyphs.DOT + " ").withStyle(UiStyles.color(color))
-            .append(Component.literal("Daily Limit").withStyle(UiStyles.heading()));
+        var headerText = Component.literal("Daily Limit ").withStyle(UiStyles.heading())
+            .append(Component.literal("(" + percent + "%)").withStyle(UiStyles.color(pctColor)));
         this.header.text(headerText);
         this.value.text(valueText);
-        this.progress.progress(fraction).fillColor(color);
+        this.progress.progress(fraction).fillColor(barColor);
 
         if (!display.equals(this.displayedValue)) {
             this.displayedValue = display;
@@ -75,7 +76,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
             var font = Minecraft.getInstance().font;
             this.root.horizontalSizing(UiSizing.fixed(Math.max(
                 DailyLimitWidgetDefinition.MINIMUM_CONTENT_WIDTH,
-                Math.max(font.width(headerText), font.width(valueText)))));
+                Math.max(font.width(headerText), font.width(valueText)) + 16)));
         }
     }
 

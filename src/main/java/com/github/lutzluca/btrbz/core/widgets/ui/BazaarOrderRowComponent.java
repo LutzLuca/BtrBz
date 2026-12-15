@@ -70,11 +70,6 @@ public final class BazaarOrderRowComponent extends UiNode {
     }
 
     @Override
-    public boolean canFocus() {
-        return this.hoverable && this.row.clickAction() != null;
-    }
-
-    @Override
     public boolean onMouseDown(MouseButtonEvent click, boolean doubled) {
         if (!InputCompat.isPrimaryClick(click)) {
             return false;

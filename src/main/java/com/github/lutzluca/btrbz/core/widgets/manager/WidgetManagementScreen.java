@@ -14,13 +14,21 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
+import com.github.lutzluca.btrbz.core.widgets.alerts.AlertsWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.dailylimit.DailyLimitWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.hud.BazaarOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.ordervalue.OrderValueWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,18 +45,18 @@ public final class WidgetManagementScreen extends Screen {
     private static final int TOP_BAR_HEIGHT = 34;
 
     private static final List<Scenario> SCENARIOS = List.of(
-        new Scenario("main", "Main Menu", List.of("tracked_orders_list", "bookmarks", "order_limit", "alerts"),
-            Map.of(), true),
-        new Scenario("item", "Item View", List.of("tracked_orders_list", "bookmarks", "product_context", "alerts"),
-            Map.of(), true),
-        new Scenario("orders", "Manage Orders", List.of("order_value", "bookmarks", "alerts"),
-            Map.of(), true),
-        new Scenario("sign_qty", "Sign: Qty", List.of("order_presets"),
-            Map.of("order_presets", "sign"), false),
-        new Scenario("sign_price", "Sign: Price", List.of("order_book_price", "order_presets"),
-            Map.of("order_presets", "sign"), false),
-        new Scenario("hud", "HUD", List.of("bazaar_orders_hud"),
-            Map.of(), false));
+        new Scenario("main", "Main", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
+            DailyLimitWidgetDefinition.ID, AlertsWidgetDefinition.ID), Map.of(), true),
+        new Scenario("item", "Item", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
+            ProductContextWidgetDefinition.ID, AlertsWidgetDefinition.ID), Map.of(), true),
+        new Scenario("orders", "Orders", List.of(OrderValueWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
+            AlertsWidgetDefinition.ID), Map.of(), true),
+        new Scenario("sign_qty", "Qty Sign", List.of(OrderPresetsWidgetDefinition.ID),
+            Map.of(OrderPresetsWidgetDefinition.ID, "sign"), false),
+        new Scenario("sign_price", "Price Sign",
+            List.of(OrderBookPriceWidgetDefinition.ID, OrderPresetsWidgetDefinition.ID),
+            Map.of(OrderPresetsWidgetDefinition.ID, "sign"), false),
+        new Scenario("hud", "HUD", List.of(BazaarOrdersWidgetDefinition.ID), Map.of(), false));
 
     private final @Nullable Screen parent;
     private final WidgetRegistry registry;
@@ -161,7 +169,7 @@ public final class WidgetManagementScreen extends Screen {
 
     @Override
     public void removed() {
-        this.editor.close();
+        this.editor.dispose();
         this.previewHost.dispose();
         if (this.topBarHost != null) {
             this.topBarHost.dispose();
@@ -205,31 +213,20 @@ public final class WidgetManagementScreen extends Screen {
 
     private void applyScenario(Scenario scenario, @Nullable WidgetId initialSelection) {
         var widgets = new ArrayList<WidgetDefinition<?, ?, ?>>();
-        var profiles = new LinkedHashMap<WidgetId, String>();
-        for (var path : scenario.widgetPaths()) {
-            for (var widget : this.registry.all()) {
-                if (widget.getId().identifier().getPath().equals(path)) {
-                    widgets.add(widget);
-                    String profile = scenario.profiles().get(path);
-                    if (profile != null) {
-                        profiles.put(widget.getId(), profile);
-                    }
-                    break;
-                }
-            }
+        for (var id : scenario.widgetIds()) {
+            this.registry.find(id).ifPresent(widgets::add);
         }
         if (this.editor.isOpen()) {
-            this.editor.setScope(widgets, profiles, initialSelection);
+            this.editor.setScope(widgets, scenario.profiles(), initialSelection);
         } else {
-            this.editor.open(widgets, profiles, initialSelection);
+            this.editor.open(widgets, scenario.profiles(), initialSelection);
         }
     }
 
-    private static Scenario resolveInitialScenario(@Nullable WidgetId initialWidget) {
+    static Scenario resolveInitialScenario(@Nullable WidgetId initialWidget) {
         if (initialWidget != null) {
-            String path = initialWidget.identifier().getPath();
             for (var scenario : SCENARIOS) {
-                if (scenario.widgetPaths().contains(path)) {
+                if (scenario.widgetIds().contains(initialWidget)) {
                     return scenario;
                 }
             }
@@ -251,11 +248,11 @@ public final class WidgetManagementScreen extends Screen {
         graphics.outline(left, top, boxW, boxH, border);
     }
 
-    private record Scenario(
+    record Scenario(
         String id,
         String label,
-        List<String> widgetPaths,
-        Map<String, String> profiles,
+        List<WidgetId> widgetIds,
+        Map<WidgetId, String> profiles,
         boolean containerGuide
     ) {}
 }

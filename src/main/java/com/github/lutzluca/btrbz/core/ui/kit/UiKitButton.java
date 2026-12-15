@@ -25,7 +25,8 @@ public final class UiKitButton extends UiNode {
         STANDARD,
         PRIMARY,
         SUBTLE,
-        COMPACT
+        COMPACT,
+        TAB
     }
 
     private static final int ICON_GAP = 4;
@@ -63,7 +64,7 @@ public final class UiKitButton extends UiNode {
 
         int height = switch (variant) {
             case COMPACT -> UiTokens.density().compactControlHeight();
-            case SUBTLE -> UiTokens.density().controlHeight();
+            case SUBTLE, TAB -> UiTokens.density().controlHeight();
             case STANDARD, PRIMARY -> UiTokens.density().controlHeight();
         };
 
@@ -91,6 +92,10 @@ public final class UiKitButton extends UiNode {
 
     public static UiKitButton subtle(String text, Runnable action) {
         return new UiKitButton(Component.literal(text), _ -> action.run(), null, 0, Variant.SUBTLE);
+    }
+
+    public static UiKitButton tab(String text, Runnable action) {
+        return new UiKitButton(Component.literal(text), _ -> action.run(), null, 0, Variant.TAB);
     }
 
     public static UiKitButton icon(UiDrawableIcon icon, int iconSize, Component description, Runnable action) {
@@ -227,11 +232,28 @@ public final class UiKitButton extends UiNode {
                         this.selected ? colors.surfaceSelected() : colors.rowHover(), radius);
                 }
             }
+            case TAB -> {
+                graphics.fill(this.x, this.y + this.height - 1, this.x + this.width, this.y + this.height,
+                    colors.divider());
+                if (hovered && !this.selected) {
+                    graphics.fill(this.x, this.y + 1, this.x + this.width, this.y + this.height - 1,
+                        colors.rowHover());
+                }
+                if (this.selected) {
+                    graphics.fill(this.x + 2, this.y + this.height - 2, this.x + this.width - 2,
+                        this.y + this.height, colors.accent());
+                }
+                if (focused) {
+                    graphics.outline(this.x, this.y, this.width, this.height, colors.focusRing());
+                }
+            }
             case PRIMARY -> {
                 int fill = !this.active
-                    ? colors.surfaceDisabled()
+                    ? UiTokens.withAlpha(colors.accent(), 0.28)
                     : hovered ? colors.accentHover() : colors.accent();
-                int border = focused ? colors.textPrimary() : fill;
+                int border = !this.active
+                    ? UiTokens.withAlpha(colors.accent(), 0.42)
+                    : focused ? colors.textPrimary() : fill;
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);
             }
@@ -243,9 +265,9 @@ public final class UiKitButton extends UiNode {
                         : hovered ? colors.surfaceHover() : colors.surfaceRaised();
                 int border = !this.active
                     ? colors.border()
-                    : focused || this.selected
+                    : focused
                         ? colors.focusRing()
-                        : hovered ? colors.borderHover() : colors.border();
+                        : hovered || this.selected ? colors.borderHover() : colors.border();
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);
             }
@@ -271,7 +293,9 @@ public final class UiKitButton extends UiNode {
             : this.x + (this.width - contentW) / 2;
 
         int fg = !this.active
-            ? colors.textDisabled()
+            ? (this.variant == Variant.PRIMARY
+                ? UiTokens.withAlpha(colors.textPrimary(), 0.65)
+                : colors.textDisabled())
             : this.variant == Variant.PRIMARY
                 ? colors.onAccent()
                 : hovered || focused || this.selected ? colors.textPrimary() : colors.textSecondary();

@@ -25,7 +25,6 @@ BtrBz is a Fabric client mod for Hypixel SkyBlock's Bazaar. Track your orders in
 - See an overview of your order value and track estimated daily transaction value against a personal limit
 - Hide temporary Bazaar progress messages and open your orders from filled-order chat messages
 - Configurable widgets
-- Custom colour themes with a live preview and clipboard import/export
 
 ## Getting started
 
@@ -34,12 +33,6 @@ Run `/btrbz` to configure the mod.
 Run `/btrbz info [product]` (or press `I` while hovering a Bazaar item) to open Item Info with live order book depth, spreads, and Coflnet price and volume history.
 
 Run `/btrbz alert` to set price and liquidity alerts. See [Custom alerts](#custom-alerts) for how they behave.
-
-Run `/btrbz theme` to choose BtrBz Dark, [Catppuccin Mocha](https://catppuccin.com/palette/),
-[Nord](https://www.nordtheme.com/docs/colors-and-palettes/), or [Dracula](https://draculatheme.com/spec),
-or make your own theme. The four presets stay available. Choose New theme to start an editable copy,
-name it in the editor and click Save to keep it in your library. Preview your changes live, then click
-Apply to use them. Import and Export share complete themes.
 
 ## Custom alerts
 
@@ -52,10 +45,10 @@ Alerts watch the market for you and collect triggered alerts in an inbox.
 
 ## Installation
 
-BtrBz currently supports Minecraft 26.2. It requires Java 25 or newer and Fabric Loader 0.19.3 or newer.
+BtrBz currently supports Minecraft 26.2 and 26.3. It requires Java 25 or newer and Fabric Loader 0.19.3 or newer.
 
 1. Download the release for your Minecraft version from the [BtrBz Versions page](https://modrinth.com/project/btrbz/versions).
-2. Install matching versions of [Fabric API](https://modrinth.com/mod/fabric-api), [Hypixel Mod API](https://modrinth.com/mod/hypixel-mod-api), [Yet Another Config Lib](https://modrinth.com/mod/yacl), and [owo-lib](https://modrinth.com/mod/owo-lib).
+2. Install matching versions of [Fabric API](https://modrinth.com/mod/fabric-api), [Hypixel Mod API](https://modrinth.com/mod/hypixel-mod-api), and [Yet Another Config Lib](https://modrinth.com/mod/yacl).
 3. Place BtrBz and its dependencies in the Minecraft `mods` folder, then start Fabric and join Hypixel SkyBlock.
 
 [Mod Menu](https://modrinth.com/mod/modmenu) is optional and adds another way to open BtrBz settings.

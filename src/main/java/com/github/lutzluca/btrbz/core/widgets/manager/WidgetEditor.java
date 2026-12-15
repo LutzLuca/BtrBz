@@ -33,6 +33,7 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,6 +64,8 @@ public final class WidgetEditor {
     private final UiDragGesture dragGesture = new UiDragGesture(2.0);
     private final Map<WidgetId, String> profileOverrides = new LinkedHashMap<>();
 
+    private final Set<Integer> swallowedReleaseButtons = new HashSet<>();
+    private boolean resetArmed;
     private boolean open;
     private boolean dockLeft;
     private boolean collapsed;
@@ -119,6 +122,7 @@ public final class WidgetEditor {
         Map<WidgetId, String> profiles,
         @Nullable WidgetId initialSelection
     ) {
+        this.resetArmed = false;
         this.editableWidgets = List.copyOf(widgets);
         this.profileOverrides.clear();
         this.profileOverrides.putAll(profiles);
@@ -136,10 +140,26 @@ public final class WidgetEditor {
     }
 
     public void close() {
-        if (!this.open && this.editSession == null) {
-            return;
+        if (this.open) {
+            this.finishSession();
+            this.onClosed.run();
         }
+    }
+
+    public void dispose() {
+        this.swallowedReleaseButtons.clear();
+        this.finishSession();
+    }
+
+    private void finishSession() {
         this.open = false;
+        this.resetArmed = false;
+        this.selectedWidget = null;
+        this.editableWidgets = List.of();
+        this.profileOverrides.clear();
+        this.lastResults = List.of();
+        this.inspectorScrollOffset = 0;
+        this.collapsed = false;
         this.activeDrag = null;
         this.dragGesture.cancel();
         this.disposeHosts();
@@ -149,7 +169,6 @@ public final class WidgetEditor {
         if (session != null) {
             session.close();
         }
-        this.onClosed.run();
     }
 
     public WidgetHostOptions hostOptions() {
@@ -200,6 +219,8 @@ public final class WidgetEditor {
             return false;
         }
 
+        // A button action can close the editor before the matching release arrives.
+        this.swallowedReleaseButtons.add(event.button());
         if (this.statusBarHost != null && this.statusBarBounds.contains(event.x(), event.y())) {
             this.statusBarHost.mouseClicked(event, doubled);
             return true;
@@ -216,6 +237,7 @@ public final class WidgetEditor {
             if (hit != null) {
                 var id = hit.definition().getId();
                 if (!id.equals(this.selectedWidget)) {
+                    this.resetArmed = false;
                     this.selectedWidget = id;
                     this.rebuildInspector();
                 }
@@ -256,8 +278,9 @@ public final class WidgetEditor {
     }
 
     public boolean mouseReleased(MouseButtonEvent event) {
+        boolean pressedWhileOpen = this.swallowedReleaseButtons.remove(event.button());
         if (!this.open) {
-            return false;
+            return pressedWhileOpen;
         }
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
@@ -280,7 +303,7 @@ public final class WidgetEditor {
             return true;
         }
 
-        return this.modalInPlace;
+        return pressedWhileOpen || this.modalInPlace;
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
@@ -394,7 +417,7 @@ public final class WidgetEditor {
                 Component.literal("Editing Widgets").withStyle(UiStyles.heading()),
                 UiTokens.colors().textPrimary()));
             bar.child(new UiLabel(
-                Component.literal("Drag to move " + UiGlyphs.MIDDOT + " Esc to finish"),
+                Component.literal("Drag to move, Esc to finish"),
                 UiTokens.colors().textMuted()));
         }
 
@@ -468,7 +491,7 @@ public final class WidgetEditor {
             Component.literal("Widgets").withStyle(UiStyles.heading()),
             colors.textPrimary()));
         header.child(BazaarUi.spacer());
-        var dockButton = UiKitButton.subtle(this.dockLeft ? "Right" : "Left", () -> {
+        var dockButton = UiKitButton.subtle(this.dockLeft ? "Dock: R" : "Dock: L", () -> {
             this.dockLeft = !this.dockLeft;
             this.rebuildInspector();
         });
@@ -483,16 +506,20 @@ public final class WidgetEditor {
         root.child(header);
         root.child(new UiDivider());
 
-        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
+        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 8, 0, 0))
+            .gap(6);
 
         var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
         for (var widget : this.editableWidgets) {
             boolean active = this.stateStore.isActive(widget);
             var dot = Component.literal(UiGlyphs.DOT + " ")
                 .withStyle(UiStyles.color(active ? colors.success() : colors.textDisabled()));
-            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName()));
+            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName())
+                .withStyle(UiStyles.color(active ? colors.textPrimary() : colors.textMuted())));
             var button = UiKitButton.text(label, _ -> {
                 if (!widget.getId().equals(this.selectedWidget)) {
+                    this.resetArmed = false;
                     this.selectedWidget = widget.getId();
                     this.rebuildInspector();
                 }
@@ -581,7 +608,7 @@ public final class WidgetEditor {
             body.child(scaleSlider);
         }
 
-        var settingsPanel = selected.settingsPanel(this::markDirty);
+        var settingsPanel = this.stateStore.isIsolated() ? null : selected.settingsPanel(this::markDirty);
         if (settingsPanel != null) {
             body.child(new UiDivider());
             body.child(new UiLabel(Component.literal("Settings"), colors.textMuted()));
@@ -595,10 +622,15 @@ public final class WidgetEditor {
         });
         resetPos.horizontalSizing(UiSizing.expand(50));
         var resetAll = UiKitButton.text(
-            Component.literal("Reset all").withStyle(UiStyles.color(colors.error())),
+            this.resetArmed
+                ? Component.literal("Confirm reset").withStyle(UiStyles.color(colors.error()))
+                : Component.literal("Reset all"),
             _ -> {
-                this.stateStore.resetAll(selected, false);
-                this.markDirty();
+                if (this.resetArmed) {
+                    this.stateStore.resetAll(selected, false);
+                    this.markDirty();
+                }
+                this.resetArmed = !this.resetArmed;
                 this.rebuildInspector();
             });
         resetAll.horizontalSizing(UiSizing.expand(50));

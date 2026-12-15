@@ -203,6 +203,9 @@ public final class UiHost<R extends UiNode> {
     }
 
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (this.mouseCapture != null && event.button() != this.capturedButton) {
+            return true;
+        }
         this.ensureLayout();
         if (!this.overlays.isEmpty()) {
             var top = this.overlays.getLast();

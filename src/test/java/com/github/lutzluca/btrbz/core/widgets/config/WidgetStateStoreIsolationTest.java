@@ -31,7 +31,7 @@ class WidgetStateStoreIsolationTest {
             () -> liveFrame,
             () -> new WidgetFrameConfig(initialPlacement),
             frame -> frame,
-            (_, _) -> {});
+            (_, _) -> Assertions.fail("Preview reset reached live preferences"));
 
         WidgetDataSource<String> source = new WidgetDataSource<>() {
             @Override
@@ -79,7 +79,13 @@ class WidgetStateStoreIsolationTest {
         Assertions.assertFalse(isolated.isActive(definition));
         Assertions.assertEquals(1.4, isolated.widgetScale(definition), 0.0001);
 
-        // Live definition frame must remain untouched!
+        Assertions.assertTrue(isolated.isIsolated());
+        isolated.resetConfig(definition, true);
+        Assertions.assertEquals(moved, isolated.placement(definition, "default"));
+        isolated.resetAll(definition, true);
+        Assertions.assertEquals(initialPlacement, isolated.placement(definition, "default"));
+        Assertions.assertEquals(0L, handle.contentChanges().revision());
+
         Assertions.assertEquals(initialPlacement, liveFrame.placements.get("default"));
         Assertions.assertTrue(liveFrame.enabled);
         Assertions.assertFalse(liveFrame.overrideScale);

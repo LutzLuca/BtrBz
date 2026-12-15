@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
@@ -34,7 +35,8 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
     private final ValueLine total = new ValueLine("Estimated Worth", UiColor.TextPrimary, true);
 
     OrderValueWidgetView() {
-        this.root.gap(WidgetLayoutTokens.LINE_GAP);
+        this.root.gap(4);
+        this.divider.margins(UiInsets.of(1, 0, 1, 0));
     }
 
     @Override
@@ -114,9 +116,10 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
             var amountPart = Component.literal(number(amount)).withStyle(UiStyles.money());
             if (this.emphasized) {
                 amountPart.withStyle(ChatFormatting.BOLD);
+                this.value.text(amountPart.append(Component.literal(" coins").withStyle(UiStyles.muted())));
+                return;
             }
-            var suffix = Component.literal(" coins").withStyle(UiStyles.muted());
-            this.value.text(amountPart.append(suffix));
+            this.value.text(amountPart);
         }
     }
 }

@@ -27,7 +27,7 @@ public final class UiStyles {
     }
 
     public static long appearanceRevision() {
-        return APPEARANCE_CHANGES.revision();
+        return TextRenderRevision.current();
     }
 
     public static CacheToken appearanceChanges() {

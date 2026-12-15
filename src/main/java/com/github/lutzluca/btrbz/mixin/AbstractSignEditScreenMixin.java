@@ -16,6 +16,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,7 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(AbstractSignEditScreen.class)
-public abstract class AbstractSignEditScreenMixin
+public abstract class AbstractSignEditScreenMixin extends Screen
     implements WidgetHostOwner, WidgetManagerLauncherOwner, WidgetEditorOwner {
     @Unique
     private WidgetHost btrbz$host;
@@ -32,6 +34,17 @@ public abstract class AbstractSignEditScreenMixin
     private WidgetManagerLauncher btrbz$managerLauncher;
     @Unique
     private WidgetEditor btrbz$editor;
+
+    protected AbstractSignEditScreenMixin(Component title) {
+        super(title);
+    }
+
+    // Sign screens inherit mouseReleased, so handle pending releases before the default dispatch.
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        return (this.btrbz$editor != null && this.btrbz$editor.mouseReleased(event))
+            || super.mouseReleased(event);
+    }
 
     @Override
     public WidgetHost btrbz$widgetHost() {
@@ -76,7 +89,7 @@ public abstract class AbstractSignEditScreenMixin
     @Unique
     private void btrbz$disposeAll() {
         if (this.btrbz$editor != null) {
-            this.btrbz$editor.close();
+            this.btrbz$editor.dispose();
         }
         if (this.btrbz$host != null) {
             this.btrbz$host.dispose();

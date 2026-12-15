@@ -153,7 +153,11 @@ public class UiScrollView extends UiNode {
 
     @Override
     public double toChildY(double parentY) {
-        return parentY + this.currentScrollPosition;
+        return parentY + this.renderedOffset();
+    }
+
+    int renderedOffset() {
+        return (int) Math.round(this.currentScrollPosition);
     }
 
     @Override
@@ -309,7 +313,7 @@ public class UiScrollView extends UiNode {
         GuiCompat.pushConservativeScissor(graphics, clipLeft, clipTop, clipRight, clipBottom);
         graphics.pose().pushMatrix();
         try {
-            graphics.pose().translate(0f, (float) -Math.round(this.currentScrollPosition));
+            graphics.pose().translate(0f, -this.renderedOffset());
             this.child.draw(graphics, childMouseX, childMouseY, partialTick, delta);
         } finally {
             graphics.pose().popMatrix();

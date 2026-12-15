@@ -111,7 +111,7 @@ final class ProductContextWidgetView
             .gap(4);
         var stack = product.itemStack();
         stack.ifPresent(item -> header.child(new UiItem(item, 16)));
-        var text = UiStyles.productName(product.displayName(), false);
+        var text = UiTokens.readableOnDark(UiStyles.productName(product.displayName(), false));
         var font = Minecraft.getInstance().font;
         int nameWidth = Math.max(1, width - (stack.isPresent() ? 20 : 0));
         var fitted = text.copy();

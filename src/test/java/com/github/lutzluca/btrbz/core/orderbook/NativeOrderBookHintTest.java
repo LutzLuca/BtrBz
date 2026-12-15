@@ -50,7 +50,7 @@ class NativeOrderBookHintTest {
         NativeOrderBookHint.annotate(expanded, own, OrderType.Buy, true, primary);
         Assertions.assertEquals(2, expanded.size());
         Assertions.assertSame(original, expanded.getFirst());
-        Assertions.assertEquals("  - Your orders: 2 · ~28 items left", expanded.get(1).getString());
+        Assertions.assertEquals("  - Your orders: 2, ~28 items left", expanded.get(1).getString());
         Assertions.assertEquals(0xAAAAAA, expanded.get(1).getStyle().getColor().getValue());
         Assertions.assertEquals(0xD8DEF2, expanded.get(1).getSiblings().getFirst().getStyle().getColor().getValue());
     }

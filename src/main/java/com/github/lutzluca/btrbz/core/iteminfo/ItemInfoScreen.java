@@ -415,7 +415,9 @@ public final class ItemInfoScreen extends UiScreen {
         if (product != null) {
             this.market.productStack(product).ifPresent(stack -> this.headerTitleSlot.child(new UiItem(stack, 18)));
         }
-        var name = product == null ? Component.literal("Item Info") : UiStyles.productName(product.visualName());
+        var name = product == null
+            ? Component.literal("Item Info")
+            : UiTokens.readableOnDark(UiStyles.productName(product.visualName()));
         var title = new UiLabel(
             name.copy().withStyle(style -> style.withBold(true)), UiTokens.colors().textPrimary());
         this.headerTitleSlot.child(title.horizontalSizing(UiSizing.expand()));

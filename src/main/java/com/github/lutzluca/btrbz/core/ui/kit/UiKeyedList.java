@@ -15,11 +15,11 @@ import net.minecraft.client.input.MouseButtonEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Reusable keyed vertical scroll list with optional hold-to-drag reordering, edge auto-scroll,
+ * Reusable keyed vertical scroll list with optional drag reordering, edge auto-scroll,
  * and insertion indicator.
  */
 public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
-    static final long DRAG_HOLD_NANOS = 120_000_000L;
+    private static final double DRAG_THRESHOLD = 3.0;
     static final int AUTO_SCROLL_EDGE = 14;
     static final double AUTO_SCROLL_PIXELS_PER_SECOND = 140.0;
     private static final double TICKS_PER_SECOND = 20.0;
@@ -56,6 +56,7 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
         this.sizing(UiSizing.fill(100), UiSizing.fixed(this.viewportHeight));
     }
 
+    /** The callback receives the insertion gap before the dragged row is removed. */
     public UiKeyedList<K, T, R> reorderable(boolean enabled, @Nullable BiConsumer<K, Integer> onReorder) {
         this.reorderEnabled = enabled && onReorder != null;
         this.onReorder = onReorder;
@@ -188,7 +189,7 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
         if (rowIndex < 0) {
             return false;
         }
-        this.drag = new DragState<>(this.keys.get(rowIndex), rowIndex, event.y(), System.nanoTime());
+        this.drag = new DragState<>(this.keys.get(rowIndex), rowIndex, event.x(), event.y());
         return true;
     }
 
@@ -199,11 +200,8 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
         }
         this.drag.pointerY = event.y();
         if (!this.drag.dragging) {
-            boolean heldEnough = System.nanoTime() - this.drag.pressedNanos >= DRAG_HOLD_NANOS;
-            boolean movedEnough = Math.abs(event.y() - this.drag.startY) >= 4.0;
-            if (heldEnough || movedEnough) {
-                this.drag.dragging = true;
-            }
+            this.drag.dragging = Math.hypot(event.x() - this.drag.startX,
+                event.y() - this.drag.startY) >= DRAG_THRESHOLD;
         }
         if (this.drag.dragging) {
             this.drag.targetIndex = this.insertionIndexAt(event.y());
@@ -221,8 +219,8 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
         this.drag = null;
         if (finished.dragging && this.onReorder != null) {
             int sourceIndex = this.keys.indexOf(finished.key);
-            int target = computeDropIndex(sourceIndex, finished.targetIndex, this.keys.size());
-            if (sourceIndex >= 0 && target != sourceIndex) {
+            int target = this.insertionIndexAt(event.y());
+            if (sourceIndex >= 0 && target != sourceIndex && target != sourceIndex + 1) {
                 this.onReorder.accept(finished.key, target);
             }
             return true;
@@ -238,17 +236,12 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
     @Override
     public void update(float delta, int mouseX, int mouseY) {
         super.update(delta, mouseX, mouseY);
-        if (this.drag != null) {
-            if (!this.drag.dragging && System.nanoTime() - this.drag.pressedNanos >= DRAG_HOLD_NANOS) {
-                this.drag.dragging = true;
+        if (this.drag != null && this.drag.dragging) {
+            double autoScroll = autoScrollDistance(this.drag.pointerY, this.y, this.height, delta);
+            if (autoScroll != 0.0) {
+                this.scroller.scrollByPixels(autoScroll);
             }
-            if (this.drag.dragging) {
-                double autoScroll = autoScrollDistance(this.drag.pointerY, this.y, this.height, delta);
-                if (autoScroll != 0.0) {
-                    this.scroller.scrollByPixels(autoScroll);
-                }
-                this.drag.targetIndex = this.insertionIndexAt(this.drag.pointerY);
-            }
+            this.drag.targetIndex = this.insertionIndexAt(this.drag.pointerY);
         }
     }
 
@@ -291,25 +284,16 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
     }
 
     private int indicatorScreenY(int insertionIndex) {
-        double scroll = this.scroller.currentScrollPosition();
+        int scroll = this.scroller.renderedOffset();
         if (insertionIndex <= 0) {
-            return (int) Math.round(this.rows.getFirst().y() - scroll);
+            return this.rows.getFirst().y() - scroll;
         }
         if (insertionIndex >= this.rows.size()) {
             var last = this.rows.getLast();
-            return (int) Math.round(last.y() + last.height() - scroll - 1);
+            return last.y() + last.height() - scroll - 1;
         }
         var next = this.rows.get(insertionIndex);
         return (int) Math.round(next.y() - this.rowGap / 2.0 - scroll);
-    }
-
-    public static int computeDropIndex(int sourceIndex, int insertionIndex, int size) {
-        if (sourceIndex < 0 || size <= 1) {
-            return sourceIndex;
-        }
-        int clamped = Math.clamp(insertionIndex, 0, size);
-        int adjusted = clamped > sourceIndex ? clamped - 1 : clamped;
-        return Math.clamp(adjusted, 0, size - 1);
     }
 
     public static double autoScrollDistance(double pointerY, int top, int height, float deltaTicks) {
@@ -331,18 +315,18 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
 
     private static final class DragState<K> {
         private final K key;
+        private final double startX;
         private final double startY;
-        private final long pressedNanos;
         private double pointerY;
         private int targetIndex;
         private boolean dragging;
 
-        private DragState(K key, int initialIndex, double startY, long pressedNanos) {
+        private DragState(K key, int initialIndex, double startX, double startY) {
             this.key = Objects.requireNonNull(key, "key");
             this.targetIndex = initialIndex;
+            this.startX = startX;
             this.startY = startY;
             this.pointerY = startY;
-            this.pressedNanos = pressedNanos;
         }
     }
 }

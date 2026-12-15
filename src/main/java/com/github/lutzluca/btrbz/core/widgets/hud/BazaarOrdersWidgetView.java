@@ -8,7 +8,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
-import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
@@ -98,7 +97,7 @@ final class BazaarOrdersWidgetView
 
         private void update(BazaarWidgetViewData.OrdersData data, BazaarOrdersWidgetConfig config) {
             this.count.text(Component.literal(
-                data.counts().total() + " active " + UiGlyphs.MIDDOT + " " + data.filledOrderCount() + " filled"));
+                data.counts().total() + " active, " + data.filledOrderCount() + " filled"));
             this.empty.text(Component.literal(BazaarHudWidget.emptyText(data)));
 
             int visible = Math.min(config.supportedVisibleOrders(), data.orders().size());
@@ -224,7 +223,7 @@ final class BazaarOrdersWidgetView
 
         private Overflow() {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.root.gap(4);
+            this.root.gap(6);
         }
 
         private void update(List<BazaarWidgetViewData.Order> orders) {
@@ -240,7 +239,7 @@ final class BazaarOrdersWidgetView
             }
 
             this.more.text(Component.literal("+" + orders.size()).withStyle(UiStyles.quantity())
-                .append(Component.literal(" more " + UiGlyphs.MIDDOT).withStyle(UiStyles.muted())));
+                .append(Component.literal(" more").withStyle(UiStyles.muted())));
 
             var children = new ArrayList<UiNode>(5);
             children.add(this.more);
@@ -262,8 +261,8 @@ final class BazaarOrdersWidgetView
         private StatusCount(UiDrawableIcon icon) {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
             this.root.gap(2);
-            this.root.child(this.count);
             this.root.child(UiIconView.of(icon, 9));
+            this.root.child(this.count);
         }
 
         private void update(long value) {

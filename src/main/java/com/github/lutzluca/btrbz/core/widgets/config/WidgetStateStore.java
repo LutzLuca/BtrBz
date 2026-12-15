@@ -53,6 +53,10 @@ public final class WidgetStateStore {
         return new WidgetStateStore(() -> config, () -> {}, () -> UiStyles.palette().panelBackground(), true);
     }
 
+    public boolean isIsolated() {
+        return this.isolatedFrames != null;
+    }
+
     private WidgetFrameConfig frameFor(WidgetDefinition<?, ?, ?> definition) {
         if (this.isolatedFrames == null) {
             return definition.frame();
@@ -384,8 +388,15 @@ public final class WidgetStateStore {
     }
 
     public void resetAll(WidgetDefinition<?, ?, ?> definition, boolean persist) {
+        this.resetConfig(definition, false);
+        this.resetFrame(definition, persist);
+    }
+
+    public void resetConfig(WidgetDefinition<?, ?, ?> definition, boolean persist) {
+        if (this.isIsolated()) {
+            return;
+        }
         definition.getConfigHandle().resetPreferences("all widget preferences reset");
-        this.resetFrame(definition, false);
 
         if (persist) {
             this.saveAction.run();

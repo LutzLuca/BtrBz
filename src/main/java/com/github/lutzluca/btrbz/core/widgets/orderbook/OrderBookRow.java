@@ -132,12 +132,12 @@ final class OrderBookRow extends UiNode {
     }
 
     private static int barFillColor(OrderSide side) {
-        return ARGB.srgbLerp(0.3F, ARGB.opaque(UiTokens.colors().panelBackground()), UiStyles.argb(side.role()));
+        return UiTokens.withAlpha(UiStyles.argb(side.role()), 0.30);
     }
 
     @Override
     public boolean canFocus() {
-        return true;
+        return false;
     }
 
     @Override
@@ -164,6 +164,9 @@ final class OrderBookRow extends UiNode {
         if (!this.visible) {
             return;
         }
+        if (this.level.hint().isPresent()) {
+            graphics.fill(this.x, this.y + 1, this.x + 2, this.y + this.height - 1, UiTokens.colors().matched());
+        }
         if (this.wholeRowClickable && !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY)) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
         }
@@ -175,7 +178,8 @@ final class OrderBookRow extends UiNode {
             int laneX = this.x + this.columns.barX(side);
             int barY = this.y + 4;
             int barBottom = this.y + this.height - 4;
-            graphics.fill(laneX, barY, laneX + laneWidth, barBottom, UiTokens.colors().progressTrack());
+            graphics.fill(laneX, barY, laneX + laneWidth, barBottom,
+                UiTokens.withAlpha(UiTokens.colors().border(), 0.18));
             int fill = (int) Math.round(laneWidth * this.level.fillFraction(this.maximum));
             int fillX = side == OrderSide.Buy ? laneX + laneWidth - fill : laneX;
             graphics.fill(fillX, barY, fillX + fill, barBottom, barFillColor(side));

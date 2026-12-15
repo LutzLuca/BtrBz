@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
-import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
@@ -18,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 
 final class OrderPresetsWidgetView
     implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, OrderPresetsAction> {
@@ -73,16 +73,11 @@ final class OrderPresetsWidgetView
                 ? _ -> actions.accept(new OrderPresetsAction.Apply(preset.preset()))
                 : null;
 
-            int background = switch (preset.preset()) {
-                case OrderPreset.Maximum _ -> UiPalette.alpha(UiTokens.colors().warning(), 0.14);
-                case OrderPreset.Clipboard _ -> UiPalette.alpha(UiTokens.colors().accent(), 0.14);
-                case OrderPreset.Fixed _ -> 0x00000000;
-            };
+            var labelStyle = presetStyle(preset);
 
             rows.add(new BazaarOrderRowComponent.BazaarRow(
                 rowId(preset),
-                Component.literal(preset.label())
-                    .withStyle(preset.available() ? UiStyles.quantity() : UiStyles.muted()),
+                Component.literal(preset.label()).withStyle(labelStyle),
                 "",
                 "",
                 UiTokens.colors().textMuted(),
@@ -90,13 +85,24 @@ final class OrderPresetsWidgetView
                 tooltip,
                 click,
                 false,
-                background));
+                0));
         }
 
         int height = WidgetLayoutTokens.listViewportHeight(
             ROW_HEIGHT, Math.min(config.visibleRows, Math.max(1, rows.size())));
 
         this.list.update(rows, true, ROW_HEIGHT, height);
+    }
+
+    private static Style presetStyle(OrderPresetsWidgetData.Preset preset) {
+        if (!preset.available()) {
+            return UiStyles.muted();
+        }
+        return switch (preset.preset()) {
+            case OrderPreset.Maximum _ -> UiStyles.money();
+            case OrderPreset.Clipboard _ -> UiStyles.action();
+            case OrderPreset.Fixed _ -> UiStyles.quantity();
+        };
     }
 
     private static String rowId(OrderPresetsWidgetData.Preset preset) {

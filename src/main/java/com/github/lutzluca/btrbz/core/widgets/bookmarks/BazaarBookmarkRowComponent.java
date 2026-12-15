@@ -22,9 +22,10 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 final class BazaarBookmarkRowComponent extends UiNode {
-    static final int HEIGHT = 20;
-    private static final int ICON_SIZE = 16;
-    private static final int DOT_SIZE = 5;
+    static final int HEIGHT = 19;
+    private static final int ICON_SIZE = 14;
+    private static final int DOT_SIZE = 6;
+    private static final int DOT_GAP = 4;
 
     private final UiKeyedList<String, BookmarksWidgetData.Bookmark, BazaarBookmarkRowComponent> list;
     private final UiItem item;
@@ -68,7 +69,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         Consumer<BookmarksAction> actions
     ) {
         this.bookmark = bookmark;
-        this.productName = UiStyles.productName(bookmark.nativeName(), false);
+        this.productName = UiTokens.readableOnDark(UiStyles.productName(bookmark.nativeName(), false));
         this.interactive = interactive;
         this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
@@ -94,7 +95,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
 
     @Override
     public boolean canFocus() {
-        return this.interactive;
+        return false;
     }
 
     @Override
@@ -142,10 +143,12 @@ final class BazaarBookmarkRowComponent extends UiNode {
         int textX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + ICON_SIZE + 3;
 
         int indicatorCount = (this.bookmark.buyOrder() ? 1 : 0) + (this.bookmark.sellOrder() ? 1 : 0);
-        int indicatorWidth = indicatorCount == 0 ? 0 : indicatorCount * DOT_SIZE + (indicatorCount - 1) * 3;
+        int indicatorWidth = indicatorCount == 0
+            ? 0
+            : indicatorCount * DOT_SIZE + (indicatorCount - 1) * DOT_GAP;
 
         int trailingInset = WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
-        int available = Math.max(0, this.x + this.width - trailingInset - indicatorWidth - 4 - textX);
+        int available = Math.max(0, this.x + this.width - trailingInset - indicatorWidth - 6 - textX);
 
         long revision = TextRenderRevision.current();
         if (this.drawName == null || this.drawNameWidth != this.width || this.drawNameRevision != revision) {
@@ -154,20 +157,24 @@ final class BazaarBookmarkRowComponent extends UiNode {
             this.drawNameRevision = revision;
         }
 
+        int textY = this.y + (this.height - font.lineHeight) / 2;
         this.retainedText.begin();
-        this.retainedText.draw(graphics, font, this.drawName, textX,
-            this.y + (this.height - font.lineHeight) / 2, UiTokens.colors().textPrimary(), false);
+        this.retainedText.draw(graphics, font, this.drawName, textX, textY, UiTokens.colors().textPrimary(), false);
 
         int dotX = this.x + this.width - trailingInset - indicatorWidth;
         int dotY = this.y + (this.height - DOT_SIZE) / 2;
 
         if (this.bookmark.buyOrder()) {
-            graphics.fill(dotX, dotY, dotX + DOT_SIZE, dotY + DOT_SIZE, UiTokens.colors().buyOrder());
-            dotX += DOT_SIZE + 3;
+            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().buyOrder());
+            dotX += DOT_SIZE + DOT_GAP;
         }
-
         if (this.bookmark.sellOrder()) {
-            graphics.fill(dotX, dotY, dotX + DOT_SIZE, dotY + DOT_SIZE, UiTokens.colors().sellOffer());
+            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().sellOffer());
         }
+    }
+
+    private static void drawCircleDot(GuiGraphicsExtractor graphics, int x, int y, int color) {
+        graphics.fill(x + 1, y, x + DOT_SIZE - 1, y + DOT_SIZE, color);
+        graphics.fill(x, y + 1, x + DOT_SIZE, y + DOT_SIZE - 1, color);
     }
 }
