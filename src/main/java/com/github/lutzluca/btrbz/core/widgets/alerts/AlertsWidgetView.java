@@ -1,25 +1,24 @@
 package com.github.lutzluca.btrbz.core.widgets.alerts;
 
-import com.github.lutzluca.btrbz.core.ui.RetainedText;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.Assets;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.alert.AlertNotice;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.alerts.AlertsWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -28,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -37,10 +37,10 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     private static final int MAX_ROWS = 3;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd MMM, HH:mm", Locale.ENGLISH)
         .withZone(ZoneId.systemDefault());
-    private final FlowLayout root = BazaarUi.panel(1);
+    private final UiFlow root = BazaarUi.panel(1);
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -51,63 +51,75 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         WidgetSession session,
         Consumer<Action> actions
     ) {
-        this.root.clearChildren();
         var font = Minecraft.getInstance().font;
-        var label = Component.literal("Alerts " + data.entries().size()).withStyle(UiStyles.primary());
-        int headerWidth = 12 + 3 + 7 + 4 + font.width(label) + 6;
+        var label = Component.literal("Alerts " + data.entries().size()).withStyle(UiStyles.heading());
+        int headerWidth = 14 + 3 + 7 + 4 + font.width(label) + 10;
         int width = headerWidth;
         if (!config.collapsed) {
             for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
                 width = Math.max(width, Math.min(Math.max(80, config.contentWidth),
-                    font.width(UiStyles.productName(entry.nativeName(), false)) + 32));
+                    font.width(UiStyles.productName(entry.nativeName(), false)) + 36));
             }
         }
-        this.root.horizontalSizing(Sizing.fixed(width));
+        this.root.horizontalSizing(UiSizing.fixed(width));
+
+        var children = new ArrayList<UiNode>();
         var header = BazaarUi.line();
-        header.child(UiButton.compactIcon(config.collapsed ? Assets.ALERT_EXPAND : Assets.ALERT_COLLAPSE,
+        header.child(UiKitButton.compactIcon(
+            config.collapsed ? UiIcons.CHEVRON_RIGHT : UiIcons.CHEVRON_DOWN,
+            7,
             Component.literal(config.collapsed ? "Expand alerts" : "Collapse alerts"),
             () -> actions.accept(new Action.Toggle())));
-        var inbox = UiButton.compactIcon(Assets.ALERT_BELL, label, Component.literal("Open Inbox"),
-            () -> actions.accept(new Action.Inbox()));
-        header.child(inbox);
-        this.root.child(header);
-        if (config.collapsed) {
-            return;
+        header.child(UiKitButton.compactIcon(
+            UiIcons.BELL,
+            7,
+            label,
+            Component.literal("Open Inbox"),
+            () -> actions.accept(new Action.Inbox())));
+        children.add(header);
+
+        if (!config.collapsed) {
+            for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
+                var name = UiStyles.productName(entry.nativeName(), false);
+                var condition = AlertNotice.conditionText(entry.condition());
+                var line = BazaarUi.line();
+                var item = new Link(width - 17, () -> actions.accept(new Action.Open(entry.id())));
+                item.gap(3);
+                item.child(new UiItem(entry.stack(), 12));
+                item.child(new Text(name, width - 32));
+                item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition)));
+                boolean current = session.product().map(product -> product.productId().equals(entry.productId()))
+                    .orElse(false);
+                if (current) {
+                    item.surface((graphics, node) -> graphics.fill(
+                        node.x(), node.y(), node.x() + node.width(), node.y() + node.height(),
+                        UiTokens.colors().rowSelected()));
+                }
+                line.child(item);
+
+                var dismiss = UiKitButton.compactIcon(
+                    UiIcons.ARCHIVE,
+                    7,
+                    Component.literal("Dismiss alert. Move to History and stop reminders."),
+                    () -> actions.accept(new Action.Dismiss(entry.id())));
+                dismiss.tooltip(WidgetTooltips.wrapped(List.of(
+                    Component.literal("Dismiss alert for ").append(name),
+                    condition,
+                    Component.literal("Move to History and stop reminders"))));
+                line.child(dismiss);
+                children.add(line);
+            }
+
+            if (data.entries().size() > MAX_ROWS) {
+                var more = new Link(width, () -> actions.accept(new Action.Inbox()));
+                more.child(new Text(Component.literal("+" + (data.entries().size() - MAX_ROWS) + " more")
+                    .withStyle(UiStyles.muted()), width));
+                more.tooltip(Component.literal("Open all pending alerts in Inbox"));
+                children.add(more);
+            }
         }
 
-        for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
-            var name = UiStyles.productName(entry.nativeName(), false);
-            var condition = AlertNotice.conditionText(entry.condition());
-            var line = BazaarUi.line();
-            var item = new Link(width - 15, () -> actions.accept(new Action.Open(entry.id())));
-            item.gap(3);
-            item.child(UiComponents.item(entry.stack(), 12));
-            item.child(new Text(name, width - 30));
-            item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition)));
-            boolean current = session.product().map(product -> product.productId().equals(entry.productId()))
-                .orElse(false);
-            if (current) {
-                item.surface((graphics, component) -> graphics.fill(component.x(), component.y(),
-                    component.x() + component.width(), component.y() + component.height(),
-                    UiStyles.palette().rowHover()));
-            }
-            line.child(item);
-            var dismiss = UiButton.compactIcon(Assets.ALERT_ARCHIVE,
-                Component.literal("Dismiss alert. Move to History and stop reminders."),
-                () -> actions.accept(new Action.Dismiss(entry.id())));
-            dismiss.tooltip(WidgetTooltips.wrapped(List.of(Component.literal("Dismiss alert for ")
-                .append(name), condition,
-                Component.literal("Move to History and stop reminders"))));
-            line.child(dismiss);
-            this.root.child(line);
-        }
-        if (data.entries().size() > MAX_ROWS) {
-            var more = new Link(width, () -> actions.accept(new Action.Inbox()));
-            more.child(new Text(Component.literal("+" + (data.entries().size() - MAX_ROWS) + " more")
-                .withStyle(UiStyles.muted()), width));
-            more.tooltip(Component.literal("Open all pending alerts in Inbox"));
-            this.root.child(more);
-        }
+        this.root.setChildren(children);
     }
 
     private static List<Component> tooltip(AlertsWidgetData.Entry entry, Component name, Component condition) {
@@ -123,67 +135,63 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         return lines;
     }
 
-    private static class Link extends FlowLayout {
+    private static final class Link extends UiFlow {
         private final Runnable action;
 
-        Link(int width, Runnable action) {
-            super(Sizing.fixed(width), Sizing.fixed(12), Algorithm.HORIZONTAL);
+        private Link(int width, Runnable action) {
+            super(Axis.HORIZONTAL, UiSizing.fixed(Math.max(1, width)), UiSizing.fixed(14));
             this.action = action;
-            this.verticalAlignment(VerticalAlignment.CENTER);
-            this.cursorStyle(CursorStyle.HAND);
-            this.allowOverflow(true);
+            this.verticalAlignment(UiAlign.Vertical.CENTER);
+            this.cursor(CursorTypes.POINTING_HAND);
         }
 
         @Override
-        public boolean canFocus(FocusSource source) {
+        public boolean canFocus() {
             return true;
         }
 
         @Override
         public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
-            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            if (InputCompat.isPrimaryClick(event)) {
                 this.action.run();
                 return true;
             }
-            return super.onMouseDown(event, doubled);
+            return false;
         }
 
         @Override
         public boolean onKeyPress(KeyEvent event) {
-            if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE
-                || event.key() == InputConstants.KEY_NUMPADENTER) {
+            if (InputCompat.isConfirmKey(event)) {
                 this.action.run();
                 return true;
             }
-            return super.onKeyPress(event);
+            return false;
         }
 
         @Override
-        public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-            if (this.isInBoundingBox(mouseX, mouseY) || this.focusHandler().focused() == this) {
-                graphics.fill(this.x(), this.y(), this.x() + this.width(), this.y() + this.height(),
-                    UiStyles.palette().rowHover());
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (this.isInBoundingBox(mouseX, mouseY) || this.isFocused()) {
+                graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
             }
-            super.draw(graphics, mouseX, mouseY, partialTicks, delta);
+            super.draw(graphics, mouseX, mouseY, partialTick, delta);
         }
     }
 
-    private static final class Text extends BaseUIComponent {
+    private static final class Text extends UiNode {
         private final FormattedCharSequence text;
-        private final RetainedText retained = new RetainedText();
+        private final TextCompat.RetainedLine retained = new TextCompat.RetainedLine();
 
-        Text(Component text, int width) {
+        private Text(Component text, int width) {
             this.text = UiText.ellipsize(text, Math.max(1, width));
-            this.sizing(Sizing.fixed(Math.max(1, width)), Sizing.fixed(12));
+            this.sizing(UiSizing.fixed(Math.max(1, width)), UiSizing.fixed(14));
         }
 
         @Override
-        public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
             var font = Minecraft.getInstance().font;
             this.retained.draw(graphics, font, this.text,
-                this.x(), this.y() + (this.height() - font.lineHeight) / 2,
-                UiStyles.palette().textPrimary(), false);
+                this.x, this.y + (this.height - font.lineHeight) / 2,
+                UiTokens.colors().textPrimary(), false);
         }
     }
-
 }

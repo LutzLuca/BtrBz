@@ -3,9 +3,16 @@ package com.github.lutzluca.btrbz.uipreview;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
@@ -18,12 +25,8 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.UIComponent;
 import java.util.List;
 import java.util.Map;
@@ -326,7 +329,7 @@ final class StorySurfaces {
     private static final class SettingsSurfaceScreen extends Screen implements UiStory.Surface {
         private final WidgetDefinition<?, ?, ?> definition;
         private final @Nullable Screen parent;
-        private @Nullable OwoUIAdapter<FlowLayout> adapter;
+        private @Nullable UiHost<UiFlow> host;
         private WidgetBounds bounds = new WidgetBounds(0, 0, 1, 1);
         private int frames;
 
@@ -338,38 +341,44 @@ final class StorySurfaces {
 
         @Override
         protected void init() {
-            if (this.adapter != null) {
-                this.adapter.dispose();
+            if (this.host != null) {
+                this.host.dispose();
             }
             int panelWidth = Math.min(360, Math.max(120, this.width - 32));
             int maxHeight = Math.max(100, this.height - 32);
-            this.adapter = OwoUIAdapter.createWithoutScreen(
-                (this.width - panelWidth) / 2, 16, panelWidth, maxHeight, UIContainers::verticalFlow);
-            var root = this.adapter.rootComponent;
-            root.padding(Insets.of(12));
-            root.gap(8);
-            root.surface(UiSurfaces.roundedPanel(UiStyles.palette().panelBackground(), 6));
 
-            var title = UiComponents.boldLabel(this.definition.getDisplayName(), UiStyles.palette().textPrimary());
+            var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100))
+                .padding(UiInsets.of(12))
+                .gap(8);
+            root.surface(UiKitSurfaces.defaultPanel());
+
+            var title = new UiLabel(
+                Component.literal(this.definition.getDisplayName()).withStyle(UiStyles.heading()),
+                UiTokens.colors().textPrimary());
             root.child(title);
             var panel = this.definition.settingsPanel(() -> {});
             var content = panel == null
-                ? UiComponents.label("No content settings", UiStyles.palette().textSecondary()) : panel;
-            root.child(UIContainers.verticalScroll(Sizing.fill(100), Sizing.expand(100), content));
-            this.adapter.inflateAndMount();
+                ? new UiLabel(Component.literal("No content settings"), UiTokens.colors().textSecondary()) : panel;
+            root.child(new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), content));
 
-            int fittedHeight = Math.min(maxHeight, 32 + title.fullSize().height() + content.fullSize().height());
+            int innerWidth = Math.max(80, panelWidth - 24);
+            int titleHeight = title.measure(UiSize.of(innerWidth, maxHeight)).height();
+            int contentHeight = content.measure(UiSize.of(innerWidth, Integer.MAX_VALUE / 4)).height();
+            int fittedHeight = Math.min(maxHeight, 32 + titleHeight + contentHeight);
             this.bounds = new WidgetBounds(
                 (this.width - panelWidth) / 2, (this.height - fittedHeight) / 2, panelWidth, fittedHeight);
-            this.adapter.moveAndResize(this.bounds.x(), this.bounds.y(), panelWidth, fittedHeight);
+
+            this.host = new UiHost<>(root, this.bounds.x(), this.bounds.y(), panelWidth, fittedHeight);
+            this.host.ensureLayout();
             this.frames = 0;
         }
 
         @Override
         public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             graphics.fill(0, 0, this.width, this.height, BACKDROP);
-            if (this.adapter != null) {
-                this.adapter.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            if (this.host != null) {
+                this.host.render(graphics, mouseX, mouseY, partialTick);
+                this.host.renderTooltip(graphics, mouseX, mouseY);
             }
             this.frames++;
         }
@@ -381,9 +390,9 @@ final class StorySurfaces {
 
         @Override
         public void removed() {
-            if (this.adapter != null) {
-                this.adapter.dispose();
-                this.adapter = null;
+            if (this.host != null) {
+                this.host.dispose();
+                this.host = null;
             }
         }
 
@@ -394,7 +403,7 @@ final class StorySurfaces {
 
         @Override
         public boolean ready() {
-            return this.adapter != null && this.frames >= 2;
+            return this.host != null && this.frames >= 2;
         }
 
         @Override

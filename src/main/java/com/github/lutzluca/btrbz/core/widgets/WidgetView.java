@@ -1,17 +1,17 @@
 package com.github.lutzluca.btrbz.core.widgets;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.Size;
 import java.util.function.Consumer;
 
 public interface WidgetView<D, C, A> {
-    UIComponent root();
+    UiNode root();
 
     void update(D data, C config, WidgetSession session, Consumer<A> actions);
 
-    /** Arrange responsive content in the host's available logical space before inflation. */
-    default void updateLayout(Size availableSpace) {}
+    /** Arrange responsive content in the host's available logical space before measurement. */
+    default void updateLayout(UiSize availableSpace) {}
 
     default void close() {}
 }

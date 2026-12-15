@@ -1,35 +1,33 @@
 package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
 import com.github.lutzluca.btrbz.core.widgets.ui.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import com.github.lutzluca.btrbz.core.widgets.ui.WidgetScrollListComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
-import io.wispforest.owo.ui.base.BaseParentUIComponent;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 
 /** Mirrored native depth geometry reused by Item Info's Order Book tab. */
-public final class OrderBookDepthTable extends BaseParentUIComponent {
+public final class OrderBookDepthTable extends UiNode {
     public enum DepthMode {
         Hidden, Relative, Cumulative
     }
@@ -42,27 +40,28 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
 
     private final Side buy = new Side(OrderSide.Buy);
     private final Side sell = new Side(OrderSide.Sell);
-    private final List<UIComponent> children = List.of(this.buy, this.sell);
+    private final List<UiNode> children = List.of(this.buy, this.sell);
     private final Consumer<OrderBookAction> actions;
     private boolean stacked;
     private boolean synchronizing;
     private Side scrollLeader = this.buy;
 
     public OrderBookDepthTable(DoubleConsumer onSelectPrice) {
-        super(Sizing.fixed(1), Sizing.fixed(1));
         this.actions = action -> {
             if (action instanceof OrderBookAction.SelectPrice select) {
                 onSelectPrice.accept(select.price());
             }
         };
-        this.allowOverflow(true);
-        this.buy.list.onScroll((offset, instant) -> this.synchronizeScroll(this.buy, this.sell, offset, instant));
-        this.sell.list.onScroll((offset, instant) -> this.synchronizeScroll(this.sell, this.buy, offset, instant));
+        this.attachChild(this.buy);
+        this.attachChild(this.sell);
+        this.sizing(UiSizing.fixed(1), UiSizing.fixed(1));
+        this.buy.scroller.onScroll((offset, instant) -> this.synchronizeScroll(this.buy, this.sell, offset, instant));
+        this.sell.scroller.onScroll((offset, instant) -> this.synchronizeScroll(this.sell, this.buy, offset, instant));
     }
 
     public void resetScroll() {
-        this.buy.list.scrollToOffset(0, true);
-        this.sell.list.scrollToOffset(0, true);
+        this.buy.scroller.scrollToOffset(0, true);
+        this.sell.scroller.scrollToOffset(0, true);
     }
 
     public void update(
@@ -131,36 +130,29 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
         this.sell.update(book.sell(), columns, book.maximum(), rowHeight, viewportHeight, headerHeight,
             levelCount, this.actions);
         int tableHeight = this.stacked ? height * 2 + SIDE_GAP : height;
-        this.sizing(Sizing.fixed(contentWidth), Sizing.fixed(tableHeight));
-        this.dirty = true;
-        this.updateLayout();
+        this.sizing(UiSizing.fixed(contentWidth), UiSizing.fixed(tableHeight));
     }
 
     @Override
-    public List<UIComponent> children() {
+    public List<UiNode> children() {
         return this.children;
     }
 
     @Override
-    public ParentUIComponent removeChild(UIComponent child) {
-        throw new UnsupportedOperationException("Order book owns its sides");
-    }
-
-    @Override
-    public void layout(Size space) {
-        int x = this.x;
-        int y = this.y;
+    protected void onLayout() {
+        int cursorX = this.x;
+        int cursorY = this.y;
         for (var child : this.children) {
-            child.inflate(this.calculateChildSpace(space));
-            child.mount(this, x, y);
+            var size = child.measure(UiSize.of(this.width, this.height));
+            child.layout(cursorX, cursorY, size.width(), size.height());
             if (this.stacked) {
-                y += child.height() + SIDE_GAP;
+                cursorY += size.height() + SIDE_GAP;
             } else {
-                x += child.width() + SIDE_GAP;
+                cursorX += size.width() + SIDE_GAP;
             }
         }
         var follower = this.scrollLeader == this.buy ? this.sell : this.buy;
-        this.synchronizeScroll(this.scrollLeader, follower, this.scrollLeader.list.scrollOffset(), true);
+        this.synchronizeScroll(this.scrollLeader, follower, this.scrollLeader.scroller.scrollOffset(), true);
     }
 
     private void synchronizeScroll(Side source, Side follower, double offset, boolean instant) {
@@ -170,41 +162,50 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
         this.scrollLeader = source;
         this.synchronizing = true;
         try {
-            follower.list.scrollToOffset(offset, instant);
+            follower.scroller.scrollToOffset(offset, instant);
         } finally {
             this.synchronizing = false;
         }
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-        this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.children);
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
+        }
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        this.buy.draw(graphics, mouseX, mouseY, partialTick, delta);
+        this.sell.draw(graphics, mouseX, mouseY, partialTick, delta);
     }
 
     private record LevelKey(OrderSide side, long priceBits) {}
 
-    private static final class Side extends BaseParentUIComponent {
+    private static final class Side extends UiNode {
         private final OrderSide side;
         private final Headers headers;
-        private final WidgetScrollListComponent list = new WidgetScrollListComponent(
-            1, WidgetLayoutTokens.LIST_GAP, true, ARGB.multiplyAlpha(UiStyles.palette().scrollbar(), 0.55F));
+        private final UiFlow rowFlow = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .gap(WidgetLayoutTokens.LIST_GAP);
+        private final UiScrollView scroller;
         private final RetainedRows<LevelKey, OrderBookRow> retainedRows = new RetainedRows<>();
         private List<OrderBookRow> rows = List.of();
-        private final UIComponent empty;
-        private final UIComponent scrollPadding = UIContainers.verticalFlow(Sizing.fill(100), Sizing.fixed(1));
-        private final List<UIComponent> children;
+        private final UiLabel empty;
+        private final UiNode scrollPadding = UiFlow.vertical(UiSizing.fill(100), UiSizing.fixed(1));
+        private final List<UiNode> children;
 
         private Side(OrderSide side) {
-            super(Sizing.fixed(1), Sizing.fixed(1));
             this.side = side;
             this.headers = new Headers(side);
-            this.empty = UiComponents.label(side == OrderSide.Buy ? "No buy orders" : "No sell offers",
-                UiStyles.palette().textMuted());
-            this.empty.margins(Insets.left(INSET));
-            this.children = List.of(this.headers, this.list);
-            this.list.scrollbarThickness(SCROLLBAR_THICKNESS);
-            this.allowOverflow(true);
+            this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.fixed(1), this.rowFlow)
+                .scrollbarThickness(SCROLLBAR_THICKNESS)
+                .scrollbarColor(ARGB.multiplyAlpha(UiTokens.colors().scrollbar(), 0.55F));
+            this.empty = new UiLabel(
+                Component.literal(side == OrderSide.Buy ? "No buy orders" : "No sell offers"),
+                UiTokens.colors().textMuted());
+            this.empty.margins(UiInsets.of(0, 0, INSET, 0));
+            this.children = List.of(this.headers, this.scroller);
+            this.attachChild(this.headers);
+            this.attachChild(this.scroller);
+            this.sizing(UiSizing.fixed(1), UiSizing.fixed(1));
         }
 
         private void update(
@@ -219,63 +220,60 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
         ) {
             this.rows = this.retainedRows.reconcile(levels,
                 level -> new LevelKey(this.side, Double.doubleToLongBits(level.entry().price())),
-                (level, _) -> new OrderBookRow(level, this.list, false),
+                (level, _) -> new OrderBookRow(level, this.scroller, false),
                 (row, level, index) -> row.update(level, columns, maximum, rowHeight,
                     OrderBookRow.priceTooltip(level, columns.hasTotal()),
                     actions, index == 0));
-            var listRows = new ArrayList<UIComponent>(this.rows);
+
+            var listRows = new ArrayList<UiNode>(this.rows);
             if (levels.isEmpty()) {
-                this.empty.verticalSizing(Sizing.fixed(rowHeight));
+                this.empty.verticalSizing(UiSizing.fixed(rowHeight));
                 listRows.add(this.empty);
             }
             int paddingRows = scrollLevelCount - Math.max(1, levels.size());
             if (paddingRows > 0) {
-                this.scrollPadding.verticalSizing(Sizing.fixed(
+                this.scrollPadding.verticalSizing(UiSizing.fixed(
                     paddingRows * (rowHeight + WidgetLayoutTokens.LIST_GAP) - WidgetLayoutTokens.LIST_GAP));
                 listRows.add(this.scrollPadding);
             }
-            this.list.updateRows(listRows, viewportHeight, true);
+
+            this.rowFlow.setChildren(listRows);
+            this.scroller.verticalSizing(UiSizing.fixed(viewportHeight));
             this.headers.update(columns, headerHeight);
-            this.sizing(Sizing.fixed(columns.width()), Sizing.fixed(headerHeight + viewportHeight));
-            this.dirty = true;
-            this.updateLayout();
+            this.sizing(UiSizing.fixed(columns.width()), UiSizing.fixed(headerHeight + viewportHeight));
         }
 
         @Override
-        public List<UIComponent> children() {
+        public List<UiNode> children() {
             return this.children;
         }
 
         @Override
-        public ParentUIComponent removeChild(UIComponent child) {
-            throw new UnsupportedOperationException("Order book side owns its rows");
+        protected void onLayout() {
+            int headerH = this.headers.measure(UiSize.of(this.width, this.height)).height();
+            this.headers.layout(this.x, this.y, this.width, headerH);
+            this.scroller.layout(this.x, this.y + headerH, this.width, Math.max(0, this.height - headerH));
         }
 
         @Override
-        public void layout(Size space) {
-            var childSpace = this.calculateChildSpace(space);
-            this.headers.inflate(childSpace);
-            this.headers.mount(this, this.x, this.y);
-            UIComponent body = this.children.getLast();
-            body.inflate(childSpace);
-            body.mount(this, this.x, this.y + this.headers.height());
-        }
-
-        @Override
-        public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-            super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-            boolean suppress = !this.list.isPointerInsideViewport(mouseX, mouseY)
-                || this.list.scrollbarOwnsMouseCapture();
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
+            super.draw(graphics, mouseX, mouseY, partialTick, delta);
+            boolean suppress = !this.scroller.isPointerInsideViewport(mouseX, mouseY)
+                || this.scroller.thumbCaptured();
             for (var row : this.rows) {
                 row.suppressHover(suppress);
             }
-            this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.children);
+            this.headers.draw(graphics, mouseX, mouseY, partialTick, delta);
+            this.scroller.draw(graphics, mouseX, mouseY, partialTick, delta);
         }
     }
 
-    private static final class Headers extends BaseUIComponent {
+    private static final class Headers extends UiNode {
         private final OrderSide side;
-        private final RetainedTextRow text = new RetainedTextRow();
+        private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
         private final FormattedCharSequence title;
         private final FormattedCharSequence price = Component.literal("Price").getVisualOrderText();
         private final FormattedCharSequence quantity = Component.literal("Quantity").getVisualOrderText();
@@ -291,7 +289,7 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
 
         private void update(OrderBookColumns columns, int height) {
             this.columns = columns;
-            this.sizing(Sizing.fill(100), Sizing.fixed(height));
+            this.sizing(UiSizing.fill(100), UiSizing.fixed(height));
             this.tooltip(WidgetTooltips.wrapped(columns.quantityBar()
                 ? "Quantity counts items at this exact price. Bars share one scale across all supplied levels."
                 : this.side == OrderSide.Buy
@@ -310,7 +308,10 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
         }
 
         @Override
-        public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
             var font = Minecraft.getInstance().font;
             int titleX = this.side == OrderSide.Buy ? INSET : this.width - INSET - font.width(this.title);
             int headerY = this.y + font.lineHeight + 5;
@@ -323,19 +324,17 @@ public final class OrderBookDepthTable extends BaseParentUIComponent {
             this.text.begin();
             this.text.draw(graphics, font, this.title, this.x + titleX, this.y,
                 UiStyles.argb(this.side.role()), false);
-            this.text.draw(graphics, font, this.price, this.x + priceX, headerY, UiStyles.palette().textSecondary(),
-                false);
+            this.text.draw(graphics, font, this.price, this.x + priceX, headerY,
+                UiTokens.colors().textSecondary(), false);
             this.text.draw(graphics, font, this.quantity, this.x + quantityX, headerY,
-                UiStyles.palette().textSecondary(),
-                false);
+                UiTokens.colors().textSecondary(), false);
             if (this.columns.hasOrders()) {
                 this.text.draw(graphics, font, this.orders, this.x + ordersX, headerY,
-                    UiStyles.palette().textSecondary(),
-                    false);
+                    UiTokens.colors().textSecondary(), false);
             }
             if (this.columns.hasTotal()) {
-                this.text.draw(graphics, font, this.total, this.x + totalX, headerY, UiStyles.palette().textSecondary(),
-                    false);
+                this.text.draw(graphics, font, this.total, this.x + totalX, headerY,
+                    UiTokens.colors().textSecondary(), false);
             }
         }
     }

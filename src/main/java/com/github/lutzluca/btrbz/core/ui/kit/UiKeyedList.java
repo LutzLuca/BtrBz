@@ -37,6 +37,7 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
     private boolean interactive;
     private boolean reorderEnabled;
     private @Nullable BiConsumer<K, Integer> onReorder;
+    private @Nullable BiConsumer<K, MouseButtonEvent> onItemClick;
 
     private @Nullable DragState<K> drag;
 
@@ -62,6 +63,29 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
             this.drag = null;
         }
         return this;
+    }
+
+    public UiKeyedList<K, T, R> onItemClick(@Nullable BiConsumer<K, MouseButtonEvent> onItemClick) {
+        this.onItemClick = onItemClick;
+        return this;
+    }
+
+    public UiKeyedList<K, T, R> scrollbarThickness(int thickness) {
+        this.scroller.scrollbarThickness(thickness);
+        return this;
+    }
+
+    public UiKeyedList<K, T, R> scrollbarColor(int argb) {
+        this.scroller.scrollbarColor(argb);
+        return this;
+    }
+
+    public void flashScrollbar() {
+        this.scroller.flashScrollbar();
+    }
+
+    public void scrollToOffset(double offset, boolean instant) {
+        this.scroller.scrollToOffset(offset, instant);
     }
 
     public void reconcile(
@@ -201,6 +225,11 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
             if (sourceIndex >= 0 && target != sourceIndex) {
                 this.onReorder.accept(finished.key, target);
             }
+            return true;
+        }
+        if (!finished.dragging && this.onItemClick != null
+            && this.scroller.isPointerInsideViewport(event.x(), event.y())) {
+            this.onItemClick.accept(finished.key, event);
             return true;
         }
         return false;

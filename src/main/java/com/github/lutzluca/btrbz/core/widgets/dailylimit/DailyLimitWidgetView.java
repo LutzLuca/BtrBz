@@ -1,41 +1,42 @@
 package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiProgressBar;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.ui.RetainedFlowLayout;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetDisplayOptions;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
-import com.github.lutzluca.btrbz.core.widgets.ui.WidgetDisplayOptions;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snapshot, DailyLimitWidgetConfig, Void> {
-    private final RetainedFlowLayout root = RetainedFlowLayout.vertical(
-        Sizing.fixed(DailyLimitWidgetDefinition.MINIMUM_CONTENT_WIDTH),
-        Sizing.content());
+    private final UiFlow root = UiFlow.vertical(
+        UiSizing.fixed(DailyLimitWidgetDefinition.MINIMUM_CONTENT_WIDTH),
+        UiSizing.content());
 
-    private final LabelComponent header = UiComponents.label("Daily Limit", UiStyles.palette().textPrimary());
-    private final LabelComponent value = UiComponents.label("", UiStyles.palette().textPrimary());
+    private final UiLabel header = new UiLabel(Component.literal("Daily Limit"), UiTokens.colors().textPrimary());
+    private final UiLabel value = new UiLabel(Component.empty(), UiTokens.colors().money());
+    private final UiProgressBar progress = new UiProgressBar(3);
 
     private String displayedValue = "";
 
     DailyLimitWidgetView() {
-        this.root.allowOverflow(true);
         this.root.gap(WidgetLayoutTokens.LINE_GAP);
-        this.root.horizontalAlignment(HorizontalAlignment.CENTER);
+        this.root.horizontalAlignment(UiAlign.Horizontal.CENTER);
 
         this.root.child(this.header);
         this.root.child(this.value);
+        this.root.child(this.progress);
 
         this.root.tooltip(WidgetTooltips.wrapped(
             "Estimated from Bazaar transactions observed by the mod. Activity missed while data is unavailable "
@@ -43,7 +44,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
     }
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -54,31 +55,28 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
         WidgetSession session,
         Consumer<Void> actions
     ) {
-        int percent = (int) Math.round(data.used() * 100.0 / data.limit());
+        double fraction = data.limit() > 0 ? data.used() / (double) data.limit() : 0.0;
+        int percent = (int) Math.round(fraction * 100.0);
         int color = percent >= 90
-            ? UiStyles.palette().error()
-            : percent >= 75 ? UiStyles.palette().warning() : UiStyles.palette().success();
+            ? UiTokens.colors().error()
+            : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().success();
         String display = formattedValue(data, config.numberStyle);
 
-        var value = Component.literal(display).withStyle(UiStyles.money());
-        var header = Component.literal("● ").withStyle(UiStyles.color(color))
+        var valueText = Component.literal(display).withStyle(UiStyles.money());
+        var headerText = Component.literal(UiGlyphs.DOT + " ").withStyle(UiStyles.color(color))
             .append(Component.literal("Daily Limit").withStyle(UiStyles.heading()));
-        this.header.text(header);
-        this.value.text(value);
+        this.header.text(headerText);
+        this.value.text(valueText);
+        this.progress.progress(fraction).fillColor(color);
 
         if (!display.equals(this.displayedValue)) {
             this.displayedValue = display;
 
             var font = Minecraft.getInstance().font;
-
-            this.root.horizontalSizing(Sizing.fixed(Math.max(
+            this.root.horizontalSizing(UiSizing.fixed(Math.max(
                 DailyLimitWidgetDefinition.MINIMUM_CONTENT_WIDTH,
-                Math.max(font.width(header), font.width(value)))));
+                Math.max(font.width(headerText), font.width(valueText)))));
         }
-
-        this.root.clearChildren();
-        this.root.child(this.header);
-        this.root.child(this.value);
     }
 
     static String formattedValue(

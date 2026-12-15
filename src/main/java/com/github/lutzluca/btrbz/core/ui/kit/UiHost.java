@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.TooltipDelayState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -28,6 +29,7 @@ public final class UiHost<R extends UiNode> {
     private @Nullable UiNode mouseCapture;
     private int capturedButton = -1;
     private long lastFrameNanos;
+    private @Nullable TooltipDelayState<UiNode> tooltipDelay;
 
     public UiHost(R root, int x, int y, int width, int height) {
         this.root = Objects.requireNonNull(root, "root");
@@ -40,6 +42,11 @@ public final class UiHost<R extends UiNode> {
 
     public R root() {
         return this.root;
+    }
+
+    public UiHost<R> tooltipDelayMillis(long delayMillis) {
+        this.tooltipDelay = delayMillis > 0 ? new TooltipDelayState<>(delayMillis) : null;
+        return this;
     }
 
     public @Nullable UiNode focused() {
@@ -171,6 +178,9 @@ public final class UiHost<R extends UiNode> {
     public void renderTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         this.ensureLayout();
         if (this.mouseCapture != null) {
+            if (this.tooltipDelay != null) {
+                this.tooltipDelay.reset();
+            }
             return;
         }
         var layer = this.activeLayer();
@@ -179,10 +189,16 @@ public final class UiHost<R extends UiNode> {
             double localX = target.rootToLocalX(mouseX);
             double localY = target.rootToLocalY(mouseY);
             if (target.shouldDrawTooltip(localX, localY)) {
+                if (this.tooltipDelay != null && !this.tooltipDelay.ready(target, System.nanoTime())) {
+                    return;
+                }
                 target.drawTooltip(graphics, mouseX, mouseY);
                 return;
             }
             target = target.parent();
+        }
+        if (this.tooltipDelay != null) {
+            this.tooltipDelay.ready(null, System.nanoTime());
         }
     }
 
@@ -270,6 +286,9 @@ public final class UiHost<R extends UiNode> {
             double localX = candidate.rootToLocalX(mouseX);
             double localY = candidate.rootToLocalY(mouseY);
             if (candidate.onMouseScroll(localX, localY, verticalAmount)) {
+                if (this.tooltipDelay != null) {
+                    this.tooltipDelay.reset();
+                }
                 return true;
             }
             candidate = candidate.parent();

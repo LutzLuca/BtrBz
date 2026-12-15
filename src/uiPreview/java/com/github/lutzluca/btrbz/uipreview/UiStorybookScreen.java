@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiComponents;
+import com.github.lutzluca.btrbz.core.ui.UiHostOwoBridge;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
@@ -250,7 +251,8 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
                     card.child(UiComponents.boldLabel(widget.getDisplayName(), UiStyles.palette().textPrimary()));
                     var panel = widget.settingsPanel(() -> {});
                     card.child(panel == null
-                        ? UiComponents.label("No content settings", UiStyles.palette().textSecondary()) : panel);
+                        ? UiComponents.label("No content settings", UiStyles.palette().textSecondary())
+                        : new UiHostOwoBridge(panel));
                     this.stage.child(UIContainers.verticalScroll(Sizing.fixed(scrollerWidth), Sizing.fill(90), card));
                 }
             }
@@ -301,7 +303,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     @Override
     public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
         if (this.stageHost != null && this.isOverStage(click.x(), click.y())
-            && this.stageHost.mouseClicked(this.toStageLocal(click), doubled)) {
+            && this.stageHost.mouseClicked(click, doubled)) {
             this.stageMouseCaptured = true;
             return true;
         }
@@ -312,7 +314,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     public boolean mouseReleased(MouseButtonEvent click) {
         if (this.stageMouseCaptured) {
             this.stageMouseCaptured = false;
-            if (this.stageHost != null && this.stageHost.mouseReleased(this.toStageLocal(click))) {
+            if (this.stageHost != null && this.stageHost.mouseReleased(click)) {
                 return true;
             }
         }
@@ -322,7 +324,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     @Override
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         if (this.stageMouseCaptured && this.stageHost != null
-            && this.stageHost.mouseDragged(this.toStageLocal(click), deltaX, deltaY)) {
+            && this.stageHost.mouseDragged(click, deltaX, deltaY)) {
             return true;
         }
         return super.mouseDragged(click, deltaX, deltaY);
@@ -332,18 +334,10 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (this.stageHost != null && this.stage != null
             && this.isOverStage(mouseX, mouseY)
-            && this.stageHost.mouseScrolled(
-                mouseX - this.stage.x(), mouseY - this.stage.y(), horizontalAmount, verticalAmount)) {
+            && this.stageHost.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
-    }
-
-    private MouseButtonEvent toStageLocal(MouseButtonEvent click) {
-        if (this.stage == null) {
-            return click;
-        }
-        return new MouseButtonEvent(click.x() - this.stage.x(), click.y() - this.stage.y(), click.buttonInfo());
     }
 
     private boolean isOverStage(double mouseX, double mouseY) {

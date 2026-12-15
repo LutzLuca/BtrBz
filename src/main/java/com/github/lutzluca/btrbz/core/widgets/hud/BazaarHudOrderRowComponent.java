@@ -1,54 +1,48 @@
 package com.github.lutzluca.btrbz.core.widgets.hud;
 
-import com.github.lutzluca.btrbz.core.ui.UiText;
-
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
-import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import io.wispforest.owo.ui.base.BaseParentUIComponent;
-import io.wispforest.owo.ui.component.ItemComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
+import java.util.List;
+import java.util.Objects;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Objects;
-
 /** Two-line HUD row with categorical state above order identity and market position. */
-final class BazaarHudOrderRowComponent extends BaseParentUIComponent {
+final class BazaarHudOrderRowComponent extends UiNode {
     static final int ICON_SIZE = 16;
     static final int LEFT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
     static final int RIGHT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
     static final int HEIGHT = 20;
 
-    private final RetainedTextRow retainedText = new RetainedTextRow();
+    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
     private BazaarWidgetViewData.Order order;
     private Component productName;
     private Component identity;
     private List<Component> marketCandidates;
 
-    private @Nullable ItemComponent item;
+    private @Nullable UiItem item;
     private @Nullable LayoutKey lastLayoutKey;
     private @Nullable DrawLayout drawLayout;
     private int drawLayoutWidth = -1;
     private long drawLayoutRevision = -1;
 
     BazaarHudOrderRowComponent(BazaarWidgetViewData.Order order, BazaarOrdersWidgetConfig options) {
-        super(Sizing.fill(100), Sizing.fixed(HEIGHT));
-        this.allowOverflow(true);
+        this.sizing(UiSizing.fill(100), UiSizing.fixed(HEIGHT));
         this.update(order, options);
     }
 
@@ -69,44 +63,47 @@ final class BazaarHudOrderRowComponent extends BaseParentUIComponent {
         this.productName = productName;
         this.identity = identity;
         this.marketCandidates = marketCandidates;
+
+        var previousItem = this.item;
         this.item = BazaarUi.reconcileItem(this.item, itemStack, ICON_SIZE);
+        if (this.item != previousItem) {
+            if (this.item != null) {
+                this.attachChild(this.item);
+            }
+            this.invalidateLayout();
+        }
 
         if (layoutChanged) {
             this.lastLayoutKey = layoutKey;
             this.drawLayout = null;
         }
-
-        this.updateLayout();
     }
 
     @Override
-    public void layout(Size space) {
+    protected void onLayout() {
         if (this.item == null) {
             return;
         }
 
-        this.itemComponent().inflate(Size.of(ICON_SIZE, ICON_SIZE));
         int iconX = this.x + LEFT_PADDING;
         int iconY = this.y + (HEIGHT - ICON_SIZE) / 2;
-        this.itemComponent().mount(this, iconX, iconY);
+        this.itemComponent().layout(iconX, iconY, ICON_SIZE, ICON_SIZE);
     }
 
     @Override
-    public List<UIComponent> children() {
+    public List<UiNode> children() {
         return this.item == null ? List.of() : List.of(this.itemComponent());
     }
 
     @Override
-    public ParentUIComponent removeChild(UIComponent child) {
-        throw new UnsupportedOperationException("HUD order row owns its item component");
-    }
-
-    @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
+        }
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         if (this.item != null) {
-            this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, List.of(this.itemComponent()));
+            this.itemComponent().draw(graphics, mouseX, mouseY, partialTick, delta);
         }
 
         long revision = TextRenderRevision.current();
@@ -125,7 +122,7 @@ final class BazaarHudOrderRowComponent extends BaseParentUIComponent {
         this.retainedText.begin();
 
         this.retainedText.draw(graphics, font, layout.productName(),
-            this.x + layout.productX(), firstY, UiStyles.palette().textPrimary(), false);
+            this.x + layout.productX(), firstY, UiTokens.colors().textPrimary(), false);
         this.retainedText.draw(graphics, font, layout.status(),
             this.x + layout.statusX(), firstY, UiStyles.argb(this.order.status().role()), false);
         this.retainedText.draw(graphics, font, layout.side(),
@@ -133,19 +130,18 @@ final class BazaarHudOrderRowComponent extends BaseParentUIComponent {
 
         if (layout.identity() != null) {
             this.retainedText.draw(graphics, font, layout.identity(),
-                this.x + layout.identityX(), secondY, UiStyles.palette().textSecondary(), false);
+                this.x + layout.identityX(), secondY, UiTokens.colors().textSecondary(), false);
         }
 
         if (layout.market() != null) {
             this.retainedText.draw(graphics, font, layout.market(),
-                this.x + layout.marketX(), secondY, UiStyles.palette().textSecondary(), false);
+                this.x + layout.marketX(), secondY, UiTokens.colors().textSecondary(), false);
         }
     }
 
     private DrawLayout computeDrawLayout() {
         var font = Minecraft.getInstance().font;
         int x = LEFT_PADDING;
-
         if (this.item != null) {
             x += ICON_SIZE + WidgetLayoutTokens.ORDER_TEXT_GAP;
         }
@@ -175,7 +171,7 @@ final class BazaarHudOrderRowComponent extends BaseParentUIComponent {
             marketText.getString().isBlank() ? null : marketText.getVisualOrderText(), marketX);
     }
 
-    private ItemComponent itemComponent() {
+    private UiItem itemComponent() {
         return Objects.requireNonNull(this.item, "item");
     }
 
