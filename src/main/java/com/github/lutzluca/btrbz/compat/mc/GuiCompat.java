@@ -1,6 +1,10 @@
 package com.github.lutzluca.btrbz.compat.mc;
 
+//? if >= 26.3 {
+/*import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+*///?} else {
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+//?}
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.List;
@@ -9,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -30,16 +35,37 @@ public final class GuiCompat {
         int x,
         int y
     ) {
+        drawTooltip(graphics, components, x, y, DefaultTooltipPositioner.INSTANCE);
+    }
+
+    public static void drawTooltip(
+        GuiGraphicsExtractor graphics,
+        List<ClientTooltipComponent> components,
+        int x,
+        int y,
+        ClientTooltipPositioner positioner
+    ) {
         if (components.isEmpty()) {
             return;
         }
+        //? if >= 26.3 {
+        /*graphics.tooltip(
+            Minecraft.getInstance().font,
+            components,
+            x,
+            y,
+            positioner,
+            null,
+            true);
+        *///?} else {
         graphics.tooltip(
             Minecraft.getInstance().font,
             components,
             x,
             y,
-            DefaultTooltipPositioner.INSTANCE,
+            positioner,
             null);
+        //?}
     }
 
     public static void drawTexture(

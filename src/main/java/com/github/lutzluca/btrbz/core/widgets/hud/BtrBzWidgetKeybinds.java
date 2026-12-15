@@ -1,7 +1,8 @@
 package com.github.lutzluca.btrbz.core.widgets.hud;
 
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.utils.GameUtils;
@@ -23,7 +24,7 @@ public final class BtrBzWidgetKeybinds {
     public static KeyMapping registerMapping() {
         return KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.btrbz.toggle_bazaar_orders_hud",
-            InputConstants.Type.KEYSYM,
+            InputCompat.keyboardInputType(),
             InputConstants.KEY_H,
             CATEGORY));
     }

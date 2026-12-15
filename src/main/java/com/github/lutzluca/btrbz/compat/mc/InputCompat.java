@@ -8,6 +8,14 @@ import net.minecraft.client.input.MouseButtonEvent;
 public final class InputCompat {
     private InputCompat() {}
 
+    public static InputConstants.Type keyboardInputType() {
+        //? if >= 26.3 {
+        /*return InputConstants.Type.KEYBOARD;
+        *///?} else {
+        return InputConstants.Type.KEYSYM;
+        //?}
+    }
+
     public static MouseButtonEvent at(MouseButtonEvent event, double x, double y) {
         return new MouseButtonEvent(x, y, event.buttonInfo());
     }

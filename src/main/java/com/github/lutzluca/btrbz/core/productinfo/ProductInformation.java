@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.compat.mc.PlatformCompat;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
@@ -27,10 +28,8 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -231,11 +230,20 @@ public final class ProductInformation {
     }
 
     private void confirmAndOpen(String link) {
-        GameUtils.setScreen(new ConfirmLinkScreen(
+        var parsedUri = Try.of(() -> new URI(link));
+        if (parsedUri.isFailure()) {
+            Notifier.notifyPlayer(Component
+                .literal("Failed to open link: ")
+                .withStyle(UiStyles.color(UiColor.Error))
+                .append(Component.literal(link).withStyle(UiStyles.action())));
+            return;
+        }
+        var uri = parsedUri.get();
+        GameUtils.setScreen(PlatformCompat.confirmLinkScreen(
             confirmed -> {
                 if (confirmed) {
                     Try
-                        .run(() -> Util.getPlatform().openUri(new URI(link)))
+                        .run(() -> PlatformCompat.openUri(uri))
                         .onFailure(err -> Notifier.notifyPlayer(Component
                             .literal("Failed to open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
@@ -246,7 +254,7 @@ public final class ProductInformation {
 
                 var prev = ScreenTracker.get().getPrevInfo();
                 GameUtils.setScreen(prev != null ? prev.getScreen() : null);
-            }, link, true));
+            }, uri, true));
     }
 
     private record ProductLookup(

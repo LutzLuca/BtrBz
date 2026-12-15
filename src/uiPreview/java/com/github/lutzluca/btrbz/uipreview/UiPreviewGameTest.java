@@ -13,8 +13,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponentInitializers;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.registries.VanillaRegistries;
 
 /** Batch Fabric client GameTest runner over UiStoryRegistry. */
 @Slf4j
@@ -31,7 +29,7 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
         context.waitFor(_ -> GameUtils.screen() != null && !hasOverlay());
 
         // Client-only GameTests have no server to bind vanilla item component defaults.
-        var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createLookup());
+        var pending = PreviewRegistries.buildPendingComponents();
         context.runOnClient(_ -> pending.forEach(DataComponentInitializers.PendingComponents::apply));
         context.getInput().resizeWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
 
