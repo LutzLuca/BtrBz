@@ -1,9 +1,7 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import io.vavr.control.Try;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.core.Sizing;
 import java.text.NumberFormat;
 import java.util.Locale;
 
@@ -11,20 +9,11 @@ import java.util.Locale;
 final class AlertFields {
     private AlertFields() {}
 
-    static TextBoxComponent quantity() {
-        var field = new TextBoxComponent(Sizing.fill(100)) {
-            @Override
-            public void setFocused(boolean focused) {
-                boolean wasFocused = this.isFocused();
-                super.setFocused(focused);
-                if (wasFocused && !focused) {
-                    Try.of(() -> Long.parseLong(this.getValue().trim().replace(",", "")))
-                        .filter(value -> value > 0)
-                        .onSuccess(value -> this.setValue(NumberFormat.getIntegerInstance(Locale.US).format(value)));
-                }
-            }
-        };
-        UiComponents.configureTextBox(field, "e.g. 1,250");
+    static UiTextBox quantity() {
+        var field = new UiTextBox("e.g. 1,250");
+        field.onBlur(() -> Try.of(() -> Long.parseLong(field.value().trim().replace(",", "")))
+            .filter(value -> value > 0)
+            .onSuccess(value -> field.value(NumberFormat.getIntegerInstance(Locale.US).format(value))));
         return field;
     }
 }

@@ -135,17 +135,18 @@ public final class GuiCompat {
         float nx = -dy / length * (thickness / 2f);
         float ny = dx / length * (thickness / 2f);
 
+        // Front-facing winding in screen coordinates (+Y down): top-left -> bottom-left -> bottom-right -> top-right.
         graphics.guiRenderState.addGuiElement(new LineQuadRenderState(
             new Matrix3x2f(graphics.pose()),
             graphics.scissorStack.peek(),
-            x1 + nx,
-            y1 + ny,
             x1 - nx,
             y1 - ny,
-            x2 - nx,
-            y2 - ny,
+            x1 + nx,
+            y1 + ny,
             x2 + nx,
             y2 + ny,
+            x2 - nx,
+            y2 - ny,
             color));
     }
 

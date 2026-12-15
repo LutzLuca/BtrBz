@@ -1,16 +1,16 @@
 package com.github.lutzluca.btrbz.core.iteminfo.charts;
 
+import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.VolumeMetric;
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.core.Color;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -19,13 +19,14 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /** Clean line-chart renderer backed by {@link ChartScale} and {@link ChartSeriesLayout}. */
-public final class LineChartComponent extends BaseUIComponent {
+public final class LineChartComponent extends UiNode {
     private static final int RIGHT_MARGIN = 4;
     private static final int TOP_MARGIN = 3;
     private static final int PLOT_PAD_X = 4;
@@ -37,7 +38,7 @@ public final class LineChartComponent extends BaseUIComponent {
 
     private final boolean volume;
     private final HoverState hover;
-    private final RetainedTextRow text = new RetainedTextRow();
+    private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
 
     private List<HistoryPoint> points = List.of();
     private Instant windowStart = Instant.EPOCH;
@@ -78,8 +79,8 @@ public final class LineChartComponent extends BaseUIComponent {
     public LineChartComponent(boolean volume, HoverState hover) {
         this.volume = volume;
         this.hover = Objects.requireNonNull(hover, "hover");
-        this.sizing(Sizing.fill(100), Sizing.fixed(160));
-        this.cursorStyle(CursorStyle.POINTER);
+        this.sizing(UiSizing.fill(), UiSizing.fixed(160));
+        this.cursor(CursorTypes.POINTING_HAND);
     }
 
     public void setData(
@@ -146,7 +147,14 @@ public final class LineChartComponent extends BaseUIComponent {
 
     @Override
     public void update(float delta, int mouseX, int mouseY) {
-        super.update(delta, mouseX, mouseY);
+        if (this.layoutDirty
+            || this.cachedWidth != this.width
+            || this.cachedHeight != this.height
+            || this.cachedTextRevision != TextRenderRevision.current()
+            || this.cachedAppearanceRevision != UiStyles.appearanceRevision()) {
+            this.rebuildGeometry();
+        }
+
         if (this.isInsidePlot(mouseX, mouseY) && this.hasData) {
             Instant cursorTime = this.timeAtLocalX(mouseX - this.x);
             var picked = ChartSeriesLayout.pickVisible(
@@ -166,16 +174,12 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (this.layoutDirty
-            || this.cachedWidth != this.width
-            || this.cachedHeight != this.height
-            || this.cachedTextRevision != TextRenderRevision.current()
-            || this.cachedAppearanceRevision != UiStyles.appearanceRevision()) {
-            this.rebuildGeometry();
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
         }
-
-        var palette = UiStyles.palette();
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        var palette = UiTokens.colors();
         var font = Minecraft.getInstance().font;
         int plotLeft = this.x + this.leftGutter;
         int plotTop = this.y + TOP_MARGIN;
@@ -186,7 +190,7 @@ public final class LineChartComponent extends BaseUIComponent {
         graphics.fill(plotLeft, plotTop, plotRight, plotBottom, plotFill);
 
         // Lightly shade wide shared missing intervals so breaks are self-explanatory.
-        int gapFill = UiPalette.alpha(palette.surface(), 0.45);
+        int gapFill = UiTokens.withAlpha(palette.surface(), 0.45);
         for (var gap : this.gaps) {
             int gx1 = Math.max(plotLeft + 1, this.x + gap.left());
             int gx2 = Math.min(plotRight - 1, this.x + gap.right());
@@ -196,15 +200,15 @@ public final class LineChartComponent extends BaseUIComponent {
         }
 
         // Open L-axis framing: crisp left/bottom axes, soft top/right hairline.
-        int axisColor = UiPalette.alpha(palette.outline(), 0.55);
-        int softEdge = UiPalette.alpha(palette.outline(), 0.16);
+        int axisColor = UiTokens.withAlpha(palette.border(), 0.55);
+        int softEdge = UiTokens.withAlpha(palette.border(), 0.16);
         graphics.fill(plotLeft, plotTop, plotLeft + 1, plotBottom, axisColor);
         graphics.fill(plotLeft, plotBottom - 1, plotRight, plotBottom, axisColor);
         graphics.fill(plotLeft, plotTop, plotRight, plotTop + 1, softEdge);
         graphics.fill(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
 
         this.text.begin();
-        int hGridColor = UiPalette.alpha(palette.outline(), 0.28);
+        int hGridColor = UiTokens.withAlpha(palette.border(), 0.28);
         for (var tick : this.yTicks) {
             int lineY = this.y + tick.y();
             graphics.fill(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
@@ -214,7 +218,7 @@ public final class LineChartComponent extends BaseUIComponent {
                 palette.textSecondary(), false);
         }
 
-        int vGridColor = UiPalette.alpha(palette.outline(), 0.12);
+        int vGridColor = UiTokens.withAlpha(palette.border(), 0.12);
         for (var tick : this.timeTicks) {
             int lineX = this.x + tick.x();
             graphics.fill(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
@@ -232,16 +236,16 @@ public final class LineChartComponent extends BaseUIComponent {
                 int gx2 = Math.min(plotRight - 2, this.x + gap.right());
                 int labelX = gx1 + Math.max(0, (gx2 - gx1 - gap.labelWidth()) / 2);
                 this.text.draw(graphics, font, gap.label(), labelX, plotTop + 6,
-                    UiPalette.alpha(palette.textMuted(), 0.85), false);
+                    UiTokens.withAlpha(palette.textMuted(), 0.85), false);
             }
         }
 
-        double stroke = this.volume ? 1.0 : 1.75;
+        float stroke = this.volume ? 1.0f : 1.75f;
         for (var segment : this.segments) {
-            graphics.drawLine(
+            GuiCompat.drawLineSegment(graphics,
                 this.x + segment.x1(), this.y + segment.y1(),
                 this.x + segment.x2(), this.y + segment.y2(),
-                stroke, Color.ofArgb(segment.color()));
+                stroke, segment.color());
         }
         for (var dot : this.dots) {
             graphics.fill(this.x + dot.x() - 1, this.y + dot.y() - 1,
@@ -252,9 +256,9 @@ public final class LineChartComponent extends BaseUIComponent {
         if (hoveredPoint != null && this.hasData && this.isWithinWindow(hoveredPoint.timestamp())) {
             int crossX = this.x + this.localX(hoveredPoint.timestamp());
             graphics.fill(crossX, plotTop + 1, crossX + 1, plotBottom - 1,
-                UiPalette.alpha(palette.textSecondary(), 0.55));
-            this.drawHoverMarker(graphics, hoveredPoint, true, palette.buy(), plotFill);
-            this.drawHoverMarker(graphics, hoveredPoint, false, palette.sell(), plotFill);
+                UiTokens.withAlpha(palette.textSecondary(), 0.55));
+            this.drawHoverMarker(graphics, hoveredPoint, true, palette.buyOrder(), plotFill);
+            this.drawHoverMarker(graphics, hoveredPoint, false, palette.sellOffer(), plotFill);
         }
 
         if (!this.hasData) {
@@ -268,14 +272,6 @@ public final class LineChartComponent extends BaseUIComponent {
             int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
             this.text.draw(graphics, font, seq, textX, textY, palette.textMuted(), false);
         }
-
-        if (this.isInsidePlot(mouseX, mouseY)) {
-            if (hoveredPoint != null) {
-                this.ensurePointTooltip(hoveredPoint);
-            } else if (this.hoveredGap != null) {
-                this.ensureGapTooltip(this.hoveredGap);
-            }
-        }
     }
 
     @Override
@@ -286,10 +282,7 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     @Override
-    public void drawTooltip(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (!this.shouldDrawTooltip(mouseX, mouseY)) {
-            return;
-        }
+    public void drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         var hoveredPoint = this.hover.point();
         if (hoveredPoint != null) {
             this.ensurePointTooltip(hoveredPoint);
@@ -297,13 +290,14 @@ public final class LineChartComponent extends BaseUIComponent {
             this.ensureGapTooltip(this.hoveredGap);
         }
         if (!this.hoverTooltip.isEmpty()) {
+            // The history tooltip needs its own positioner to stay on screen near the plot edges.
             graphics.tooltip(Minecraft.getInstance().font, this.hoverTooltip, mouseX, mouseY,
                 HistoryHoverTooltip.POSITIONER, null);
         }
     }
 
     private void drawHoverMarker(
-        OwoUIGraphics graphics,
+        GuiGraphicsExtractor graphics,
         HistoryPoint point,
         boolean buyOrders,
         int color,
@@ -331,7 +325,7 @@ public final class LineChartComponent extends BaseUIComponent {
         this.cachedMaxGapMillis = ChartSeriesLayout.maxConnectedGapMillis(this.points, this.expectedCadence);
 
         var font = Minecraft.getInstance().font;
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
 
         this.yAxis = this.computeAxis(this.height);
         int maxLabelWidth = 0;
@@ -347,11 +341,12 @@ public final class LineChartComponent extends BaseUIComponent {
         int pointCount = 0;
 
         if (this.showBuyOrders) {
-            pointCount += this.buildSeries(true, palette.buy(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
+            pointCount += this.buildSeries(
+                true, palette.buyOrder(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
         }
         if (this.showSellOffers) {
-            pointCount += this.buildSeries(false, palette.sell(), this.cachedMaxGapMillis, dataWidth, lines,
-                singleDots);
+            pointCount += this.buildSeries(
+                false, palette.sellOffer(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
         }
 
         this.hasData = pointCount > 0;
@@ -521,7 +516,7 @@ public final class LineChartComponent extends BaseUIComponent {
         this.tooltipAppearance = appearance;
         this.tooltipTextRevision = textRevision;
         var zone = ZoneId.systemDefault();
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
         var title = Component.literal("No samples in this interval").withStyle(UiStyles.color(palette.textPrimary()));
         var span = Component.literal(
             ChartScale.formatDetailTime(gap.start(), zone) + " to " + ChartScale.formatDetailTime(gap.end(), zone))
@@ -552,8 +547,8 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     private boolean isInsidePlot(double mouseX, double mouseY) {
-        var root = this.root();
-        return root != null && root.childAt((int) mouseX, (int) mouseY) == this
+        return this.host != null && !this.host.hasOverlays()
+            && this.host.root().childAt(mouseX, mouseY) == this
             && mouseX >= this.x + this.leftGutter
             && mouseX < this.x + this.width - RIGHT_MARGIN
             && mouseY >= this.y + TOP_MARGIN

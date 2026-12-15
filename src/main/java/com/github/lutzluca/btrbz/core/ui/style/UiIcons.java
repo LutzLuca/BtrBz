@@ -12,6 +12,8 @@ public final class UiIcons {
     public static final UiDrawableIcon BOOKMARK = texture("textures/bookmark.png", 16);
     public static final UiDrawableIcon BOOKMARK_STAR = texture("textures/bookmark-star.png", 16);
     public static final UiDrawableIcon CLAIMABLE = texture("textures/claimable.png", 8);
+    public static final UiDrawableIcon GREEN_CHECK = texture("textures/green-check.png", 16);
+    public static final UiDrawableIcon RED_CROSS = texture("textures/red-cross.png", 16);
     public static final UiDrawableIcon TRASH = texture("textures/trashcan.png", 32);
     public static final UiDrawableIcon REFRESH = texture("textures/redo.png", 64);
     public static final UiDrawableIcon HELP = texture("textures/info-icon.png", 64);
