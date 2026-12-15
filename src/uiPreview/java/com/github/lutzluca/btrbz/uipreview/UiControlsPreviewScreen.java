@@ -1,32 +1,36 @@
 package com.github.lutzluca.btrbz.uipreview;
 
-import com.github.lutzluca.btrbz.Assets;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-import com.github.lutzluca.btrbz.core.ui.UiLegendToggle;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiCheckbox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitLegendToggle;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiProgressBar;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import java.util.List;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Interactive gallery of shared UI controls for Storybook and visual regression captures. */
-final class UiControlsPreviewScreen extends BaseOwoScreen<FlowLayout> {
+/** Interactive gallery of shared UI kit controls for Storybook and visual captures. */
+final class UiControlsPreviewScreen extends UiScreen {
     private final @Nullable Screen parent;
     private String activeTab = "History";
     private String activeRange = "1W";
@@ -34,6 +38,8 @@ final class UiControlsPreviewScreen extends BaseOwoScreen<FlowLayout> {
     private boolean showBuy = true;
     private boolean showSell = true;
     private boolean showVolume;
+    private boolean checkboxEnabled = true;
+    private double sliderValue = 75.0;
 
     UiControlsPreviewScreen(@Nullable Screen parent) {
         super(Component.literal("UI Controls"));
@@ -41,39 +47,35 @@ final class UiControlsPreviewScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
-    protected @NotNull OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, UIContainers::verticalFlow);
-    }
+    protected void build(UiFlow root) {
+        var colors = UiTokens.colors();
+        root.alignment(UiAlign.Horizontal.CENTER, UiAlign.Vertical.CENTER);
+        root.surface(UiSurface.flat(colors.scrim()));
 
-    @Override
-    protected void build(FlowLayout root) {
-        var palette = UiStyles.palette();
-        root.surface(Surface.flat(palette.screenBackdrop()));
-        root.alignment(HorizontalAlignment.CENTER, VerticalAlignment.CENTER);
+        var panel = UiFlow.vertical(UiSizing.fixed(480), UiSizing.content())
+            .padding(UiInsets.of(14))
+            .gap(10);
+        panel.surface(UiKitSurfaces.defaultPanel());
 
-        var panel = UIContainers.verticalFlow(Sizing.fixed(480), Sizing.content());
-        panel.padding(Insets.of(14));
-        panel.gap(12);
-        panel.surface(UiSurfaces.roundedPanel(palette.panelBackground(), 6));
-
-        var heading = UiComponents.row(
-            UiComponents.boldLabel("Shared UI Controls", palette.textPrimary()),
-            UiComponents.spacer(),
-            UiButton.subtle("Search", () -> {}),
-            UiButton.subtle("×", this::onClose));
+        var heading = row(
+            new UiLabel(Component.literal("Shared UI Controls").withStyle(UiStyles.heading()), colors.textPrimary()),
+            BazaarUi.spacer(),
+            UiKitButton.subtle("Search", () -> {}),
+            UiKitButton.subtleIcon(UiIcons.CLOSE, 9, Component.literal("Close"), this::onClose));
         panel.child(heading);
+        panel.child(new UiDivider());
 
         panel.child(section("Navigation and toolbar hierarchy",
-            UiComponents.row(
-                UiSegmentedControl.tabs(
+            row(
+                UiKitSegmentedControl.tabs(
                     List.of(Segment.of("Order book", "Order book"), Segment.of("History", "History")),
                     this.activeTab,
                     value -> this.activeTab = value),
-                UiComponents.spacer(),
-                UiButton.subtle("Options", () -> {}),
-                UiButton.subtleIcon(Assets.REDO_ICON, Component.literal("Refresh"), () -> {})),
-            UiComponents.row(
-                UiSegmentedControl.content(
+                BazaarUi.spacer(),
+                UiKitButton.subtle("Options", () -> {}),
+                UiKitButton.subtleIcon(UiIcons.REFRESH, 10, Component.literal("Refresh"), () -> {})),
+            row(
+                UiKitSegmentedControl.content(
                     List.of(
                         Segment.of("1H", "1H"),
                         Segment.of("1D", "1D"),
@@ -81,40 +83,62 @@ final class UiControlsPreviewScreen extends BaseOwoScreen<FlowLayout> {
                         Segment.of("1M", "1M")),
                     this.activeRange,
                     value -> this.activeRange = value),
-                UiComponents.spacer(),
-                new UiLegendToggle("Buy orders", () -> UiStyles.palette().buy(), this.showBuy,
+                BazaarUi.spacer(),
+                new UiKitLegendToggle("Buy orders", colors::buyOrder, this.showBuy,
                     value -> this.showBuy = value),
-                new UiLegendToggle("Sell offers", () -> UiStyles.palette().sell(), this.showSell,
+                new UiKitLegendToggle("Sell offers", colors::sellOffer, this.showSell,
                     value -> this.showSell = value),
-                new UiLegendToggle("Volume", () -> UiStyles.palette().accent(), this.showVolume,
+                new UiKitLegendToggle("Volume", colors::accent, this.showVolume,
                     value -> this.showVolume = value))));
 
         panel.child(section("Full-width segmented control",
-            UiSegmentedControl.fill(
+            UiKitSegmentedControl.fill(
                 List.of(
                     Segment.of("Buy orders", "Buy orders", Component.literal("Highest bids (instant sell)")),
                     Segment.of("Sell offers", "Sell offers", Component.literal("Lowest asks (instant buy)"))),
                 this.activeSide,
                 value -> this.activeSide = value)));
 
-        panel.child(section("Button emphasis levels",
-            UiComponents.row(
-                UiButton.text("Primary", () -> {}).primary(true),
-                UiButton.text("Standard", () -> {}),
-                UiButton.text("Selected", () -> {}).selected(true),
-                UiButton.subtle("Subtle action", () -> {}),
-                UiButton.subtleIcon(Assets.REDO_ICON, Component.literal("Subtle icon"), () -> {}))));
+        panel.child(section("Button emphasis levels & icons",
+            row(
+                UiKitButton.primary("Primary", () -> {}),
+                UiKitButton.text("Standard", () -> {}),
+                UiKitButton.text("Selected", () -> {}).selected(true),
+                UiKitButton.subtle("Subtle", () -> {}),
+                UiKitButton.subtleIcon(UiIcons.EDIT, 10, Component.literal("Edit"), () -> {}),
+                UiIconView.tinted(UiIcons.INSTANT, 9, 16, colors::textSecondary),
+                UiIconView.of(UiIcons.STATUS_BEST, 9),
+                UiIconView.of(UiIcons.STATUS_MATCHED, 9),
+                UiIconView.of(UiIcons.STATUS_UNDERCUT, 9))));
 
-        var field = UiComponents.textBox("Search items by name");
-        panel.child(section("Themed input field", UiComponents.field(field)));
+        var slider = new UiSlider(0, 100, 5, this.sliderValue,
+            value -> Component.literal("Threshold " + Math.round(value) + "%"),
+            value -> this.sliderValue = value);
+        var checkbox = new UiCheckbox(Component.literal("Show instant action markers"), this.checkboxEnabled,
+            value -> this.checkboxEnabled = value);
+        var bar = new UiProgressBar(4).progress(0.75).fillColor(colors.warning());
+        panel.child(section("Form controls & progress",
+            checkbox,
+            slider,
+            bar,
+            new UiTextBox("Search items by name")));
 
         root.child(panel);
     }
 
-    private static FlowLayout section(String title, UIComponent... children) {
-        var box = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        box.gap(6);
-        box.child(UiComponents.label(title, UiStyles.palette().textMuted()));
+    private static UiFlow row(UiNode... children) {
+        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(6);
+        for (var child : children) {
+            row.child(child);
+        }
+        return row;
+    }
+
+    private static UiFlow section(String title, UiNode... children) {
+        var box = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
+        box.child(new UiLabel(Component.literal(title), UiTokens.colors().textMuted()));
         for (var child : children) {
             box.child(child);
         }

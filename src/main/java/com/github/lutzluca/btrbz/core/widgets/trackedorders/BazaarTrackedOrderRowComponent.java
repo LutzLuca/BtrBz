@@ -316,11 +316,12 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         }
 
         var progress = this.order.liveProgress().orElseThrow();
-        int progressHeight = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact
-            ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
-        int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        boolean compact = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact;
+        int progressHeight = compact ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
+        int iconOffset = this.item == null ? 0 : (compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE) + TEXT_GAP;
+        int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + iconOffset;
         int right = this.x + this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        int top = this.y + this.height - progressHeight;
+        int top = this.y + this.height - progressHeight - 1;
 
         graphics.fill(left, top, right, top + progressHeight, UiTokens.colors().progressTrack());
         graphics.fill(left, top, left + progressFillWidth(right - left, progress.fraction()),

@@ -171,7 +171,7 @@ public final class UiStoryRegistry {
                 () -> new WidgetManagementScreen(
                     parent,
                     BtrBz.widgetRuntime().registry(),
-                    new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {}),
+                    WidgetStateStore.isolated(new WidgetsConfig()),
                     PREVIEW_RUNTIME),
                 _ -> {})));
 

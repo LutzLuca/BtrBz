@@ -78,7 +78,7 @@ public final class UiIcons {
     }
 
     private static void drawChevronDown(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
-        int half = Math.max(2, (size - 2) / 2);
+        int half = Math.max(3, (size + 1) / 2);
         int midX = x + size / 2;
         int startY = y + (size - half) / 2;
         for (int row = 0; row < half; row++) {
@@ -89,7 +89,7 @@ public final class UiIcons {
     }
 
     private static void drawChevronRight(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
-        int half = Math.max(2, (size - 2) / 2);
+        int half = Math.max(3, (size + 1) / 2);
         int startX = x + (size - half) / 2;
         int midY = y + size / 2;
         for (int col = 0; col < half; col++) {

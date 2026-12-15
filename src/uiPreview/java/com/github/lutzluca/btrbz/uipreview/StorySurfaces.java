@@ -1,14 +1,16 @@
 package com.github.lutzluca.btrbz.uipreview;
 
-import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
@@ -16,6 +18,7 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
@@ -43,7 +46,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Surface implementations for widgets, widget settings panels, and full native screens. */
 final class StorySurfaces {
-    static final int BACKDROP = 0xFF20252B;
+    static final int BACKDROP = 0xFF151C26;
 
     private StorySurfaces() {}
 
@@ -74,13 +77,10 @@ final class StorySurfaces {
         }
         int left = canvasX + (width - boxW) / 2;
         int top = canvasY + (height - boxH) / 2;
-        int fill = (UiStyles.palette().surface() & 0xFFFFFF) | 0x48000000;
-        int border = (UiStyles.palette().outline() & 0xFFFFFF) | 0x80000000;
+        int fill = (UiTokens.colors().surface() & 0xFFFFFF) | 0x48000000;
+        int border = (UiTokens.colors().border() & 0xFFFFFF) | 0x80000000;
         graphics.fill(left, top, left + boxW, top + boxH, fill);
-        graphics.fill(left, top, left + boxW, top + 1, border);
-        graphics.fill(left, top + boxH - 1, left + boxW, top + boxH, border);
-        graphics.fill(left, top, left + 1, top + boxH, border);
-        graphics.fill(left + boxW - 1, top, left + boxW, top + boxH, border);
+        graphics.outline(left, top, boxW, boxH, border);
     }
 
     static UiStory.Surface settings(WidgetDefinition<?, ?, ?> definition, @Nullable Screen parent) {
@@ -92,11 +92,34 @@ final class StorySurfaces {
     }
 
     static void pressButton(Screen screen, String label) {
+        if (screen instanceof UiScreen uiScreen && uiScreen.uiHost() != null) {
+            if (pressInUiTree(uiScreen.uiHost().root(), label)) {
+                uiScreen.uiHost().ensureLayout();
+                return;
+            }
+            throw new IllegalArgumentException("Missing UI button: " + label);
+        }
         var root = owoRoot(screen);
         if (root == null || !pressInTree(root, label)) {
             throw new IllegalArgumentException("Missing UI button: " + label);
         }
         root.update(0, -1000, -1000);
+    }
+
+    private static boolean pressInUiTree(UiNode node, String label) {
+        if (node instanceof UiKitButton button) {
+            String text = button.message().getString();
+            if (text.equals(label) || text.startsWith(label + " (")) {
+                button.onKeyPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
+                return true;
+            }
+        }
+        for (var child : List.copyOf(node.children())) {
+            if (pressInUiTree(child, label)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static @Nullable UIComponent owoRoot(Screen screen) {
@@ -122,7 +145,6 @@ final class StorySurfaces {
     }
 
     private static final class WidgetSurfaceScreen extends Screen implements UiStory.Surface {
-        private final WidgetDefinition<?, ?, ?> definition;
         private final @Nullable Screen parent;
         private final WidgetStateStore state;
         private final WidgetHost host;
@@ -137,9 +159,8 @@ final class StorySurfaces {
             @Nullable Screen parent
         ) {
             super(Component.literal(definition.getDisplayName()));
-            this.definition = definition;
             this.parent = parent;
-            this.state = new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {});
+            this.state = WidgetStateStore.isolated(new WidgetsConfig());
             this.host = WidgetHost.preview(List.of(definition), this.state, features);
             this.options = new WidgetHostOptions(null, false, false, Set.of(definition.getId()), Map.of());
         }
@@ -236,7 +257,7 @@ final class StorySurfaces {
             super(Component.literal(title));
             this.parent = parent;
             this.showContainerGuide = showContainerGuide;
-            var state = new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {});
+            var state = WidgetStateStore.isolated(new WidgetsConfig());
             this.host = WidgetHost.preview(widgets, state, features);
             var ids = widgets.stream().map(WidgetDefinition::getId).collect(Collectors.toSet());
             this.options = new WidgetHostOptions(null, false, false, ids, profileOverrides);
@@ -416,6 +437,7 @@ final class StorySurfaces {
         private final Consumer<Screen> pose;
         private Screen target;
         private boolean posed;
+        private int ticks;
 
         private NativeSurface(Screen target, Consumer<Screen> pose) {
             this.target = target;
@@ -429,6 +451,7 @@ final class StorySurfaces {
 
         @Override
         public void afterTick() {
+            this.ticks++;
             if (!this.posed) {
                 this.pose.accept(this.target);
                 var current = GameUtils.screen();
@@ -441,11 +464,27 @@ final class StorySurfaces {
 
         @Override
         public boolean ready() {
-            return this.posed && this.target.getFocused() != null;
+            if (!this.posed) {
+                return false;
+            }
+            if (this.target instanceof BaseOwoScreen<?>) {
+                return this.target.getFocused() != null;
+            }
+            return true;
         }
 
         @Override
         public WidgetBounds bounds() {
+            if (this.target instanceof UiScreen uiScreen && uiScreen.uiHost() != null) {
+                var root = uiScreen.uiHost().root();
+                if (!root.children().isEmpty()) {
+                    var first = root.children().getFirst();
+                    if (first.width() > 0 && first.height() > 0
+                        && (first.width() < this.target.width || first.height() < this.target.height)) {
+                        return new WidgetBounds(first.x(), first.y(), first.width(), first.height());
+                    }
+                }
+            }
             var root = owoRoot(this.target);
             if (root instanceof ParentUIComponent parent && !parent.children().isEmpty()) {
                 var first = parent.children().getFirst();

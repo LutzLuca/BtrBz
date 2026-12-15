@@ -86,7 +86,7 @@ public final class UiKitLegendToggle extends UiNode {
 
         int lineX = this.x + PAD_X;
         int lineY = this.y + (this.height - SWATCH_HEIGHT) / 2;
-        int lineColor = this.active ? swatch : hovered ? colors.borderHover() : colors.border();
+        int lineColor = this.active ? swatch : hovered ? colors.textSecondary() : colors.textMuted();
         graphics.fill(lineX, lineY, lineX + SWATCH_WIDTH, lineY + SWATCH_HEIGHT, lineColor);
 
         int maxTextWidth = Math.max(0, this.width - PAD_X * 2 - SWATCH_WIDTH - SWATCH_GAP);

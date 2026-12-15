@@ -26,23 +26,23 @@ public final class UiTokens {
     public static Theme createDefault() {
         var colors = new Colors(
             // Surfaces (deep slate, explicit interactive states instead of muddy runtime blends)
-            0xE6111823, // panelBackground (90% opaque)
+            0xF0111823, // panelBackground (94% opaque)
             0xFF111823, // surface
             0xFF1B2635, // surfaceRaised
             0xFF233246, // surfaceHover
-            0xFF253E58, // surfaceSelected
+            0xFF22476B, // surfaceSelected
             0xFF151E2C, // surfaceDisabled
             0xB0090E16, // scrim
 
-            // Borders & dividers
-            0x9940536B, // border
+            // Borders & dividers (opaque tokens so controls read cleanly over any backdrop)
+            0xFF34465C, // border
             0xFF567091, // borderHover
-            0x5536475C, // divider
+            0xFF222F40, // divider
             0xFF79C4FF, // focusRing
 
             // Text tiers (crisp readable contrast against dark slate)
             0xFFF4F7FC, // textPrimary
-            0xFFD5DFEC, // textSecondary
+            0xFFC3CFDE, // textSecondary
             0xFFA6B7CD, // textMuted
             0xFF6B7C93, // textDisabled
 
@@ -56,8 +56,8 @@ public final class UiTokens {
             0xFFFFD078, // sellOffer
             0xFFF7E4A6, // money (bright readable warm-neutral gold)
 
-            // Status semantics (paired with distinct icons)
-            0xFF70E3A0, // success (Best / Filled)
+            // Status semantics (distinct from Buy Order green & paired with distinct icons)
+            0xFF5CF2C2, // success (Best / Filled - fresh mint)
             0xFFFFD078, // warning (Undercut / Near limit)
             0xFFFF7A85, // error (Expired / Over limit)
             0xFF79C4FF, // matched (Matched order)
@@ -67,7 +67,7 @@ public final class UiTokens {
             0x1AFFFFFF, // rowHover
             0x2E79C4FF, // rowSelected / drag
             0x14FF7A85, // undercutRowTint
-            0x4440536B, // progressTrack
+            0xFF233043, // progressTrack
             0xCC8FA4BD  // scrollbar
         );
 
