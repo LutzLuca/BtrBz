@@ -54,8 +54,6 @@ import com.github.lutzluca.btrbz.core.widgets.cache.MemoizedWidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.UtcDayTracker;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceManager;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceScreen;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage;
@@ -217,7 +215,6 @@ public class BtrBz implements ClientModInitializer {
         instance = this;
         var configStore = ConfigStore.get();
         configStore.load();
-        var appearance = new AppearanceManager(() -> configStore.config().appearance, configStore::save);
         this.activation = new Activation(
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
@@ -340,8 +337,7 @@ public class BtrBz implements ClientModInitializer {
             productContextWidgetDefinition,
             alertsWidgetDefinition);
         var widgetStateStore = new WidgetStateStore(() -> configStore.config().widgets, configStore::save);
-        this.widgetRuntime = new WidgetRuntime(widgetRegistry, widgetStateStore, sessionProvider, this.runtime,
-            parent -> new AppearanceScreen(parent, appearance, null, widgetRegistry));
+        this.widgetRuntime = new WidgetRuntime(widgetRegistry, widgetStateStore, sessionProvider, this.runtime);
 
         this.coflnetClient = new CoflnetHistoryClient();
         this.itemInfoController = new ItemInfoController(
@@ -362,7 +358,6 @@ public class BtrBz implements ClientModInitializer {
 
         this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
-            (parent, highlightOpacity) -> new AppearanceScreen(parent, appearance, highlightOpacity, widgetRegistry),
             parent -> new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
                 this.itemInfoController::open));
         var hudHint = new BazaarHudHintController(
@@ -380,8 +375,6 @@ public class BtrBz implements ClientModInitializer {
                     this.itemInfoController::open))),
             this.itemInfoController::openFromCommand,
             this.configScreen::open,
-            () -> Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
-                new AppearanceScreen(GameUtils.screen(), appearance, null, widgetRegistry))),
             this::setEnabled);
         BtrBzWidgetKeybinds.registerHandler(
             toggleHudKey, bazaarOrdersWidgetDefinition, widgetStateStore, hudHint::dismiss);

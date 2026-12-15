@@ -3,15 +3,9 @@ package com.github.lutzluca.btrbz.uipreview;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
 import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceConfig;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceManager;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceScreen;
-import com.github.lutzluca.btrbz.core.appearance.ThemePreset;
-import com.github.lutzluca.btrbz.core.appearance.UiTheme;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
@@ -23,7 +17,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
 /** Single code-first registry of all UI preview stories. */
@@ -171,30 +164,6 @@ public final class UiStoryRegistry {
             }, _ -> {})));
 
         stories.add(new UiStory(
-            "screen/appearance-basics",
-            UiStory.Category.Screens,
-            "Appearance: Basics",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, false),
-                _ -> {})));
-
-        stories.add(new UiStory(
-            "screen/appearance-colors",
-            UiStory.Category.Screens,
-            "Appearance: Colors",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, false),
-                screen -> StorySurfaces.pressButton(screen, "Colors"))));
-
-        stories.add(new UiStory(
-            "screen/appearance-library",
-            UiStory.Category.Screens,
-            "Appearance: Library",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, true),
-                screen -> StorySurfaces.pressButton(screen, "Theme 3"))));
-
-        stories.add(new UiStory(
             "screen/widget-manager",
             UiStory.Category.Screens,
             "Widget Manager",
@@ -203,8 +172,7 @@ public final class UiStoryRegistry {
                     parent,
                     BtrBz.widgetRuntime().registry(),
                     new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {}),
-                    PREVIEW_RUNTIME,
-                    owner -> createAppearanceScreen(owner, false)),
+                    PREVIEW_RUNTIME),
                 _ -> {})));
 
         stories.add(new UiStory(
@@ -261,53 +229,19 @@ public final class UiStoryRegistry {
             .toList();
     }
 
-    public static ThemePreset resolveTheme(@Nullable String name) {
-        if (name == null || name.isBlank()) {
-            return ThemePreset.BtrBzDark;
-        }
-        String needle = name.trim().toLowerCase(Locale.ROOT);
-        for (var preset : ThemePreset.values()) {
-            if (preset.name().toLowerCase(Locale.ROOT).equals(needle)
-                || preset.theme().name().toLowerCase(Locale.ROOT).equals(needle)) {
-                return preset;
-            }
-        }
-        throw new IllegalArgumentException("Unknown theme preset: " + name);
-    }
-
-    public static ConfigBackup applyPreviewConfig(UiTheme theme, boolean resetWidgets) {
+    public static ConfigBackup applyPreviewConfig(boolean resetWidgets) {
         var config = ConfigStore.get().config();
-        var backup = new ConfigBackup(config.widgets, config.appearance);
+        var backup = new ConfigBackup(config.widgets);
         if (resetWidgets) {
             config.widgets = new WidgetsConfig();
         }
-        config.appearance = new AppearanceConfig();
-        config.appearance.theme = theme;
-        UiStyles.configure(theme);
         return backup;
     }
 
     public static void restoreConfig(ConfigBackup backup) {
         var config = ConfigStore.get().config();
         config.widgets = backup.widgets();
-        config.appearance = backup.appearance();
-        UiStyles.configure(backup.appearance().theme);
     }
 
-    public record ConfigBackup(WidgetsConfig widgets, AppearanceConfig appearance) {}
-
-    private static Screen createAppearanceScreen(@Nullable Screen parent, boolean populateLibrary) {
-        var appearance = new AppearanceConfig();
-        appearance.theme = ConfigStore.get().config().appearance.theme;
-        if (populateLibrary) {
-            for (int index = 1; index <= 4; index++) {
-                appearance.savedThemes.add(appearance.theme.withName("Theme " + index));
-            }
-        }
-        return new AppearanceScreen(
-            parent,
-            new AppearanceManager(() -> appearance, () -> {}),
-            null,
-            BtrBz.widgetRuntime().registry());
-    }
+    public record ConfigBackup(WidgetsConfig widgets) {}
 }

@@ -18,7 +18,6 @@ import dev.isxander.yacl3.api.YetAnotherConfigLib.Builder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -31,21 +30,18 @@ public class ConfigScreen {
     private final Activation activation;
     private final OrderTooltipProvider tooltipProvider;
     private final Function<Screen, Screen> alertScreenFactory;
-    private final BiFunction<Screen, Option<Integer>, Screen> appearanceScreenFactory;
 
     public ConfigScreen(
         WidgetRuntime widgetRuntime,
         Activation activation,
         OrderTooltipProvider tooltipProvider,
         Runnable orderBookHintsChanged,
-        BiFunction<Screen, Option<Integer>, Screen> appearanceScreenFactory,
         Function<Screen, Screen> alertScreenFactory
     ) {
         this.widgetRuntime = Objects.requireNonNull(widgetRuntime, "widgetRuntime cannot be null");
         this.orderBookHintsChanged = Objects.requireNonNull(orderBookHintsChanged, "orderBookHintsChanged");
         this.activation = Objects.requireNonNull(activation, "activation cannot be null");
         this.tooltipProvider = Objects.requireNonNull(tooltipProvider, "tooltipProvider cannot be null");
-        this.appearanceScreenFactory = Objects.requireNonNull(appearanceScreenFactory, "appearanceScreenFactory");
         this.alertScreenFactory = Objects.requireNonNull(alertScreenFactory, "alertScreenFactory cannot be null");
     }
 
@@ -66,7 +62,6 @@ public class ConfigScreen {
     }
 
     private void buildCategories(Builder builder, Config config) {
-        var highlightOpacity = config.appearance.createHighlightOpacityOption();
         var general = ConfigCategory
             .createBuilder()
             .name(Component.literal("General"))
@@ -75,14 +70,8 @@ public class ConfigScreen {
             .build();
 
         var widgetBuilder = ConfigCategory.createBuilder()
-            .name(Component.literal("Widget & Appearance"))
-            .tooltip(Component.literal("Configure BtrBz widgets, appearance and the Widget Manager."))
-            .option(ButtonOption.createBuilder()
-                .name(Component.literal("Appearance"))
-                .text(Component.literal("Edit"))
-                .action(
-                    (screen, _) -> GameUtils.setScreen(this.appearanceScreenFactory.apply(screen, highlightOpacity)))
-                .build())
+            .name(Component.literal("Widgets"))
+            .tooltip(Component.literal("Configure BtrBz widgets and the Widget Manager."))
             .options(this.widgetManagerOptions())
             .options(widgetOptions(
                 this.widgetRuntime.registry(),
@@ -96,7 +85,7 @@ public class ConfigScreen {
             .tooltip(Component.literal(
                 "Configure order-status notifications, highlighting, and alerts."))
             .groups(config.trackedOrders.createGroups(this.tooltipProvider::onQueueDisplayModeChanged))
-            .group(config.orderHighlight.createGroup(highlightOpacity))
+            .group(config.orderHighlight.createGroup())
             .group(config.alert.createGroup(screen -> GameUtils.setScreen(this.alertScreenFactory.apply(screen))))
             .build();
 

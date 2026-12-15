@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.uipreview;
 
-import com.github.lutzluca.btrbz.core.appearance.UiTheme;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.io.IOException;
@@ -26,7 +25,6 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         String filter = System.getProperty("uiPreview.filter", "");
-        var preset = UiStoryRegistry.resolveTheme(System.getProperty("uiPreview.theme", ""));
         int scale = Math.clamp(Integer.parseInt(System.getProperty("uiPreview.scale", "2")), 1, 8);
         Path outputDir = Path.of(System.getProperty("uiPreview.output", "build/ui-preview"));
 
@@ -48,14 +46,14 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
             throw new IllegalStateException("Could not create preview output directory: " + outputDir, err);
         }
 
-        log.info("Rendering {} UI preview stories (theme={}, scale={}) to {}",
-            stories.size(), preset.theme().name(), scale, outputDir);
+        log.info("Rendering {} UI preview stories (scale={}) to {}",
+            stories.size(), scale, outputDir);
 
         int originalScale = context.computeOnClient(client -> client.options.guiScale().get());
         var entries = new ArrayList<StoryImages.Entry>();
         try {
             for (var story : stories) {
-                entries.add(this.renderStory(context, story, preset.theme(), scale, outputDir));
+                entries.add(this.renderStory(context, story, scale, outputDir));
             }
         } finally {
             context.setScreen(() -> null);
@@ -78,12 +76,11 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
     private StoryImages.Entry renderStory(
         ClientGameTestContext context,
         UiStory story,
-        UiTheme theme,
         int scale,
         Path outputDir
     ) {
         var prepared = context.computeOnClient(client -> {
-            var backup = UiStoryRegistry.applyPreviewConfig(theme, true);
+            var backup = UiStoryRegistry.applyPreviewConfig(true);
             client.options.guiScale().set(scale);
             client.resizeGui();
             return new PreparedStory(story.factory().apply(null), backup);

@@ -2,8 +2,6 @@ package com.github.lutzluca.btrbz.core.widgets.ui;
 
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipData;
-import com.github.lutzluca.btrbz.core.appearance.ThemePreset;
-import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.hud.BazaarHudWidget;
@@ -35,18 +33,11 @@ class BazaarPresentationTest {
             order("best", BazaarWidgetViewData.OrderStatus.Top),
             order("undercut", BazaarWidgetViewData.OrderStatus.Undercut)));
 
-        var applied = ThemePreset.BtrBzDark.theme();
-        UiStyles.configure(applied.withPalette(applied.palette()
-            .withColor(UiColor.Undercut, 0xFF123456).withColor(UiColor.Best, 0xFF654321)));
-        try {
-            var entries = BazaarHudWidget.visibleStatusEntries(data);
-            Assertions.assertEquals(List.of("Undercut", "Best"),
-                entries.stream().map(BazaarHudWidget.StatusEntry::label).toList());
-            Assertions.assertEquals(List.of(0xFF123456, 0xFF654321),
-                entries.stream().map(BazaarHudWidget.StatusEntry::color).toList());
-        } finally {
-            UiStyles.configure(applied);
-        }
+        var entries = BazaarHudWidget.visibleStatusEntries(data);
+        Assertions.assertEquals(List.of("Undercut", "Best"),
+            entries.stream().map(BazaarHudWidget.StatusEntry::label).toList());
+        Assertions.assertEquals(List.of(UiStyles.palette().undercut(), UiStyles.palette().best()),
+            entries.stream().map(BazaarHudWidget.StatusEntry::color).toList());
     }
 
     @Test

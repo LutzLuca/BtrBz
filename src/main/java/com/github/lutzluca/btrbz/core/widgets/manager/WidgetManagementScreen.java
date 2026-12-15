@@ -76,7 +76,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
 
     private final WidgetRegistry registry;
     private final WidgetStateStore stateStore;
-    private final Function<Screen, Screen> appearanceScreen;
     private long appearanceRevision = UiStyles.appearanceRevision();
 
     private WidgetManagerEditSession editSession;
@@ -107,11 +106,9 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         @Nullable Screen previousScreen,
         WidgetRegistry registry,
         WidgetStateStore stateStore,
-        FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen
+        FeatureRuntime runtime
     ) {
-        this(previousScreen, registry, stateStore, runtime, appearanceScreen, WidgetManagementLaunchState.empty(),
-            null);
+        this(previousScreen, registry, stateStore, runtime, WidgetManagementLaunchState.empty(), null);
     }
 
     public WidgetManagementScreen(
@@ -119,7 +116,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         WidgetRegistry registry,
         WidgetStateStore stateStore,
         FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen,
         WidgetId initiallySelectedWidget
     ) {
         this(
@@ -127,7 +123,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
             registry,
             stateStore,
             runtime,
-            appearanceScreen,
             WidgetManagementLaunchState.configure(initiallySelectedWidget),
             null);
     }
@@ -137,7 +132,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         WidgetRegistry registry,
         WidgetStateStore stateStore,
         FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen,
         WidgetManagementContext context
     ) {
         this(
@@ -145,7 +139,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
             registry,
             stateStore,
             runtime,
-            appearanceScreen,
             WidgetManagementLaunchState.contextual(context.initiallyRendered()),
             context);
     }
@@ -155,7 +148,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         WidgetRegistry registry,
         WidgetStateStore stateStore,
         FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen,
         WidgetId initiallySelectedWidget,
         WidgetManagementContext context
     ) {
@@ -164,7 +156,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
             registry,
             stateStore,
             runtime,
-            appearanceScreen,
             WidgetManagementLaunchState.contextual(context.initiallyRendered(), initiallySelectedWidget),
             context);
     }
@@ -174,7 +165,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         WidgetRegistry registry,
         WidgetStateStore stateStore,
         FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen,
         WidgetManagementLaunchState launchState,
         @Nullable WidgetManagementContext context
     ) {
@@ -187,7 +177,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
 
         this.registry = registry;
         this.stateStore = stateStore;
-        this.appearanceScreen = Objects.requireNonNull(appearanceScreen, "appearanceScreen");
 
         this.editSession = new WidgetManagerEditSession(stateStore::save);
         this.previewHost = context == null
@@ -836,7 +825,6 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void addGlobalAppearanceControls() {
-        this.sidebarContent.child(button("Edit theme", _ -> GameUtils.setScreen(this.appearanceScreen.apply(this))));
 
         var slider = new ScrollSafeDiscreteSliderComponent(
             Sizing.fill(100), WidgetScaleResolver.MIN_SCALE, WidgetScaleResolver.MAX_SCALE, SCALE_STEP);
