@@ -211,7 +211,7 @@ public final class UiKitButton extends UiNode {
         var colors = UiTokens.colors();
         int radius = UiTokens.density().controlRadius();
         boolean hovered = this.active && this.isInBoundingBox(mouseX, mouseY);
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         switch (this.variant) {
             case COMPACT -> {

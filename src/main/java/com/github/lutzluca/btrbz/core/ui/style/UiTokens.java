@@ -1,9 +1,5 @@
 package com.github.lutzluca.btrbz.core.ui.style;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.TextColor;
-
 /**
  * Clean v1 semantic design tokens: surfaces, high-contrast text tiers, Hypixel market roles,
  * explicit interactive states, and layout density.
@@ -55,16 +51,16 @@ public final class UiTokens {
             0xFFFFC145, // accentHover
             0xFF161618, // onAccent
 
-            // Hypixel Bazaar semantics (Buy Order = green, Sell Offer = gold, neutral bright coins)
-            0xFF5FE884, // buyOrder
-            0xFFFFB84D, // sellOffer
-            0xFFFFE28A, // money (bright readable coin gold)
+            // Hypixel Bazaar semantics, harmonized with classic Minecraft formatting colors
+            0xFF55E86A, // buyOrder (vivid green next to MC green 0x55FF55)
+            0xFFFFAA00, // sellOffer (MC gold 0xFFAA00)
+            0xFFFFD147, // money (vivid coin gold between MC gold and MC yellow)
 
-            // Status semantics (distinct from Buy Order green and Sell Offer gold)
-            0xFF4ADE80, // success (Best / Filled - clean emerald)
-            0xFFFF8A4C, // warning (Undercut / Near limit - vivid orange)
-            0xFFFF6B72, // error (Expired / Over limit)
-            0xFF6BB7FF, // matched (Matched order)
+            // Status semantics
+            0xFF55E86A, // success (Best / Filled)
+            0xFFFF5A5A, // warning (Undercut / Near limit, matches the MC red Undercut tooltip)
+            0xFFFF4752, // error (Expired / Over limit)
+            0xFF55B8FF, // matched (Matched order)
             0xFF9E9EA8, // unknown
 
             // Row & track states
@@ -98,29 +94,6 @@ public final class UiTokens {
     public static int withAlpha(int argb, double opacity) {
         int alpha = (int) Math.round(Math.clamp(opacity, 0.0, 1.0) * 255.0);
         return (alpha << 24) | (argb & 0x00FFFFFF);
-    }
-
-    /** Lifts low-contrast vanilla Rare blue (0x5555FF) for dark panel surfaces. */
-    public static Component readableOnDark(Component component) {
-        var style = component.getStyle();
-        var color = style.getColor();
-        boolean lift = color != null && color.getValue() == 0x5555FF;
-        boolean anySiblingLifted = false;
-        for (var sibling : component.getSiblings()) {
-            if (readableOnDark(sibling) != sibling) {
-                anySiblingLifted = true;
-                break;
-            }
-        }
-        if (!lift && !anySiblingLifted) {
-            return component;
-        }
-        MutableComponent copy = component.plainCopy()
-            .withStyle(lift ? style.withColor(TextColor.fromRgb(0x8A8AFF)) : style);
-        for (var sibling : component.getSiblings()) {
-            copy.append(readableOnDark(sibling));
-        }
-        return copy;
     }
 
     public record Colors(

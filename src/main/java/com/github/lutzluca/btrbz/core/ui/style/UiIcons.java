@@ -32,6 +32,32 @@ public final class UiIcons {
     public static final UiDrawableIcon DRAG_GRIP = UiIcons::drawDragGrip;
     public static final UiDrawableIcon INSTANT = UiIcons::drawBolt;
     public static final UiDrawableIcon EDIT = UiIcons::drawSliders;
+    public static final UiDrawableIcon EYE = UiIcons::drawEye;
+    public static final UiDrawableIcon EYE_OFF = UiIcons::drawEyeOff;
+
+    private static final String[] EYE_MASK = {
+        ".........",
+        ".........",
+        "..#####..",
+        ".#.###.#.",
+        "#..###..#",
+        ".#.###.#.",
+        "..#####..",
+        ".........",
+        ".........",
+    };
+
+    private static final String[] EYE_OFF_MASK = {
+        "#........",
+        ".#.......",
+        "..#.###..",
+        ".#.#...#.",
+        "#...#...#",
+        ".#...#.#.",
+        "..###.#..",
+        ".......#.",
+        "........#",
+    };
 
     private UiIcons() {}
 
@@ -214,6 +240,33 @@ public final class UiIcons {
         graphics.fill(ox + 5, oy + 3, ox + 6, oy + 4, ink);
         graphics.fill(ox + 4, oy + 4, ox + 5, oy + 5, ink);
         graphics.fill(ox + 4, oy + 6, ox + 5, oy + 7, ink);
+    }
+
+    private static void drawEye(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
+        drawMask(graphics, x + (size - 9) / 2, y + (size - 9) / 2, EYE_MASK, color);
+    }
+
+    private static void drawEyeOff(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
+        drawMask(graphics, x + (size - 9) / 2, y + (size - 9) / 2, EYE_OFF_MASK, color);
+    }
+
+    /** Draws a pixel mask where '#' marks a filled pixel, merging horizontal runs into single fills. */
+    private static void drawMask(GuiGraphicsExtractor graphics, int ox, int oy, String[] mask, int color) {
+        for (int row = 0; row < mask.length; row++) {
+            String line = mask[row];
+            int col = 0;
+            while (col < line.length()) {
+                if (line.charAt(col) != '#') {
+                    col++;
+                    continue;
+                }
+                int start = col;
+                while (col < line.length() && line.charAt(col) == '#') {
+                    col++;
+                }
+                graphics.fill(ox + start, oy + row, ox + col, oy + row + 1, color);
+            }
+        }
     }
 
     private static void drawSliders(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {

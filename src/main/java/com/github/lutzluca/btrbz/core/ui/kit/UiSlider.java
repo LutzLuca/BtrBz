@@ -144,7 +144,7 @@ public final class UiSlider extends UiNode {
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         var colors = UiTokens.colors();
         boolean hovered = this.active && (this.dragging || this.isInBoundingBox(mouseX, mouseY));
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         int bg = !this.active
             ? colors.surfaceDisabled()

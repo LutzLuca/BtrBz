@@ -417,7 +417,7 @@ public final class ItemInfoScreen extends UiScreen {
         }
         var name = product == null
             ? Component.literal("Item Info")
-            : UiTokens.readableOnDark(UiStyles.productName(product.visualName()));
+            : UiStyles.productName(product.visualName());
         var title = new UiLabel(
             name.copy().withStyle(style -> style.withBold(true)), UiTokens.colors().textPrimary());
         this.headerTitleSlot.child(title.horizontalSizing(UiSizing.expand()));

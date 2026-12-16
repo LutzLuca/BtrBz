@@ -103,6 +103,55 @@ final class UiHostTest {
         Assertions.assertFalse(host.isCapturingMouse());
     }
 
+    @Test
+    void mouseFocusHidesFocusRingWhileTabNavigationShowsIt() {
+        var button = clickableFocusableBox();
+        var other = clickableFocusableBox();
+        var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        root.child(button).child(other);
+        var host = new UiHost<>(root, 0, 0, 100, 100);
+        host.ensureLayout();
+
+        var click = new MouseButtonEvent(10.0, 10.0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(host.mouseClicked(click, false));
+        host.mouseReleased(click);
+        Assertions.assertTrue(button.isFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+
+        var tab = new KeyEvent(InputConstants.KEY_TAB, 0, 0);
+        Assertions.assertTrue(host.keyPressed(tab));
+        Assertions.assertTrue(other.isFocused());
+        Assertions.assertTrue(other.isKeyboardFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+
+        Assertions.assertTrue(host.mouseClicked(click, false));
+        host.mouseReleased(click);
+        Assertions.assertTrue(button.isFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+        Assertions.assertFalse(other.isKeyboardFocused());
+    }
+
+    private static UiNode clickableFocusableBox() {
+        var node = new UiNode() {
+            @Override
+            public boolean canFocus() {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseUp(MouseButtonEvent event) {
+                return true;
+            }
+        };
+        node.sizing(UiSizing.fixed(40), UiSizing.fixed(20));
+        return node;
+    }
+
     private static UiNode focusableBox() {
         var node = new UiNode() {
             @Override

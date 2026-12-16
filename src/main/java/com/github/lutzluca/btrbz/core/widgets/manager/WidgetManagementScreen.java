@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 public final class WidgetManagementScreen extends Screen {
     private static final int TOP_BAR_HEIGHT = 34;
 
-    private static final List<Scenario> SCENARIOS = List.of(
+    private static final List<Scenario> SPECIFIC_SCENARIOS = List.of(
         new Scenario("main", "Main", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
             DailyLimitWidgetDefinition.ID, AlertsWidgetDefinition.ID), Map.of(), true),
         new Scenario("item", "Item", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
@@ -58,6 +58,7 @@ public final class WidgetManagementScreen extends Screen {
             Map.of(OrderPresetsWidgetDefinition.ID, "sign"), false),
         new Scenario("hud", "HUD", List.of(BazaarOrdersWidgetDefinition.ID), Map.of(), false));
 
+    private final List<Scenario> scenarios;
     private final @Nullable Screen parent;
     private final WidgetRegistry registry;
     private final WidgetHost previewHost;
@@ -85,7 +86,9 @@ public final class WidgetManagementScreen extends Screen {
         super(Component.literal("BtrBz Widgets"));
         this.parent = parent;
         this.registry = Objects.requireNonNull(registry, "registry");
-        this.previewHost = WidgetHost.preview(registry.all(), stateStore, runtime);
+        var definitions = this.registry.all();
+        this.scenarios = scenarios(definitions.stream().map(WidgetDefinition::getId).toList());
+        this.previewHost = WidgetHost.preview(definitions, stateStore, runtime);
         this.editor = new WidgetEditor(registry, stateStore, false, this::closeScreen);
         this.activeScenario = resolveInitialScenario(initialWidget);
         this.applyScenario(this.activeScenario, initialWidget);
@@ -193,11 +196,11 @@ public final class WidgetManagementScreen extends Screen {
             .verticalAlignment(UiAlign.Vertical.CENTER);
         bar.surface(UiKitSurfaces.defaultPanel());
 
-        var segments = SCENARIOS.stream()
+        var segments = this.scenarios.stream()
             .map(scenario -> Segment.of(scenario.id(), scenario.label()))
             .toList();
         bar.child(UiKitSegmentedControl.tabs(segments, this.activeScenario.id(), id -> {
-            for (var scenario : SCENARIOS) {
+            for (var scenario : this.scenarios) {
                 if (scenario.id().equals(id)) {
                     this.activeScenario = scenario;
                     this.applyScenario(scenario, null);
@@ -216,22 +219,24 @@ public final class WidgetManagementScreen extends Screen {
         for (var id : scenario.widgetIds()) {
             this.registry.find(id).ifPresent(widgets::add);
         }
-        if (this.editor.isOpen()) {
-            this.editor.setScope(widgets, scenario.profiles(), initialSelection);
-        } else {
-            this.editor.open(widgets, scenario.profiles(), initialSelection);
-        }
+        this.editor.open(widgets, scenario.profiles(), initialSelection, scenario.initiallyVisible());
+    }
+
+    static List<Scenario> scenarios(List<WidgetId> registeredIds) {
+        var scenarios = new ArrayList<>(SPECIFIC_SCENARIOS);
+        scenarios.add(new Scenario("all", "All", List.copyOf(registeredIds), Map.of(), false, true));
+        return List.copyOf(scenarios);
     }
 
     static Scenario resolveInitialScenario(@Nullable WidgetId initialWidget) {
         if (initialWidget != null) {
-            for (var scenario : SCENARIOS) {
+            for (var scenario : SPECIFIC_SCENARIOS) {
                 if (scenario.widgetIds().contains(initialWidget)) {
                     return scenario;
                 }
             }
         }
-        return SCENARIOS.getFirst();
+        return SPECIFIC_SCENARIOS.getFirst();
     }
 
     private static void drawContainerGuide(GuiGraphicsExtractor graphics, WidgetCanvas canvas) {
@@ -253,6 +258,21 @@ public final class WidgetManagementScreen extends Screen {
         String label,
         List<WidgetId> widgetIds,
         Map<WidgetId, String> profiles,
-        boolean containerGuide
-    ) {}
+        boolean containerGuide,
+        boolean startHidden
+    ) {
+        List<WidgetId> initiallyVisible() {
+            return this.startHidden ? List.of() : this.widgetIds;
+        }
+
+        private Scenario(
+            String id,
+            String label,
+            List<WidgetId> widgetIds,
+            Map<WidgetId, String> profiles,
+            boolean containerGuide
+        ) {
+            this(id, label, widgetIds, profiles, containerGuide, false);
+        }
+    }
 }

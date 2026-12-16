@@ -53,7 +53,7 @@ public final class UiIconView extends UiNode {
         int drawX = this.x + (this.width - this.iconSize) / 2;
         int drawY = this.y + (this.height - this.iconSize) / 2;
         this.icon.draw(graphics, drawX, drawY, this.iconSize, this.color.getAsInt());
-        if (this.isFocused()) {
+        if (this.isKeyboardFocused()) {
             graphics.outline(this.x, this.y, this.width, this.height, UiTokens.colors().focusRing());
         }
     }

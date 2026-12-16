@@ -97,7 +97,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         this.drawLayout = null;
         boolean layoutChanged = this.lastOptions == null || this.lastOptions.layout() != optionsSnapshot.layout();
 
-        this.productName = UiTokens.readableOnDark(UiStyles.productName(order.nativeName(), false));
+        this.productName = UiStyles.productName(order.nativeName(), false);
         this.interactive = interactive;
 
         int iconSize = options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact

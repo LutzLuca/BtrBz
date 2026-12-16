@@ -86,7 +86,7 @@ final class EmbeddedOrderBookWidgetView
         this.config = config;
         this.workflowSide = session.side().orElseThrow();
         this.actions = actions;
-        this.itemName.text(UiTokens.readableOnDark(UiStyles.productName(data.nativeName(), false)));
+        this.itemName.text(UiStyles.productName(data.nativeName(), false));
 
         var headerChildren = new ArrayList<UiNode>(3);
         var itemStack = data.itemStack();

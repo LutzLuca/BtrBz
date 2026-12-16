@@ -81,7 +81,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
 
         if (!config.collapsed) {
             for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
-                var name = UiTokens.readableOnDark(UiStyles.productName(entry.nativeName(), false));
+                var name = UiStyles.productName(entry.nativeName(), false);
                 var condition = AlertNotice.conditionText(entry.condition());
                 var line = BazaarUi.line();
                 var item = new Link(width - 17, () -> actions.accept(new Action.Open(entry.id())));

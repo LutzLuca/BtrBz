@@ -14,6 +14,7 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetDisplayOptions;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -36,7 +37,6 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
 
         this.root.child(this.header);
         this.root.child(this.value);
-        this.root.child(this.progress);
 
         this.root.tooltip(WidgetTooltips.wrapped(
             "Estimated from Bazaar transactions observed by the mod. Activity missed while data is unavailable "
@@ -69,6 +69,9 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
         this.header.text(headerText);
         this.value.text(valueText);
         this.progress.progress(fraction).fillColor(barColor);
+        this.root.setChildren(config.showProgressBar
+            ? List.of(this.header, this.value, this.progress)
+            : List.of(this.header, this.value));
 
         if (!display.equals(this.displayedValue)) {
             this.displayedValue = display;

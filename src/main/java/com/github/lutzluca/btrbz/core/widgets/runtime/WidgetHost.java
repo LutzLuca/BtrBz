@@ -151,11 +151,16 @@ public final class WidgetHost {
             boolean enabled = this.stateStore.isActive(definition);
             boolean requested = options.shouldRender(definition.getId(), enabled);
 
-            if (!requested || this.runtime && !definition.supports(runtimeSession)) {
+            if (!requested) {
                 continue;
             }
 
-            var prepared = this.prepare(definition, canvas, options, runtimeSession);
+            boolean useLiveData = this.runtime && definition.supports(runtimeSession);
+            if (this.runtime && !useLiveData && !options.drawManagementOverlay()) {
+                continue;
+            }
+
+            var prepared = this.prepare(definition, canvas, options, useLiveData ? runtimeSession : null);
 
             if (prepared == null) {
                 continue;
@@ -299,7 +304,7 @@ public final class WidgetHost {
 
             WidgetPreview preview = null;
 
-            if (!this.runtime) {
+            if (runtimeSession == null) {
                 var cachedPreview = mountedWidget.previewCache;
 
                 if (cachedPreview != null
@@ -312,9 +317,9 @@ public final class WidgetHost {
                 }
             }
 
-            WidgetSession session = this.runtime ? runtimeSession : preview.session();
+            WidgetSession session = preview == null ? runtimeSession : preview.session();
 
-            String initialProfile = this.runtime
+            String initialProfile = preview == null
                 ? definition.placementProfile(session)
                 : preview.placementProfile();
             String profile = options.placementProfile(definition, initialProfile);
@@ -334,20 +339,17 @@ public final class WidgetHost {
                     : cached.stamp().missCauses(session, screenCanvas, options, profile, mountedWidget.dependencies));
             }
 
-            Object data = this.runtime ? definition.getDataSource().snapshot(session) : preview.data();
+            Object data = preview == null ? definition.getDataSource().snapshot(session) : preview.data();
             Object config = definition.config();
             long generation = mountedWidget.generation + 1;
 
-            boolean enabled = this.stateStore.isActive(definition);
-            boolean visible = !this.runtime || definition.getVisibility().test(data, config, session);
-            boolean usedSampleFallback = false;
+            boolean visible = preview != null || data != null && definition.getVisibility().test(data, config, session);
 
-            if (this.runtime && options.drawManagementOverlay() && !visible) {
+            if (options.drawManagementOverlay() && !visible) {
                 var sample = this.preview(definition);
                 data = sample.data();
                 session = sample.session();
                 visible = true;
-                usedSampleFallback = true;
             }
 
             Consumer actions = this.runtime && !options.drawManagementOverlay()
@@ -362,7 +364,7 @@ public final class WidgetHost {
                 boolean changed = mountedWidget.slot().update(
                     this.stateStore.backgroundColor(definition),
                     mountedWidget.slot().localBounds(), 1, 1, 1,
-                    options.isSelected(definition), options.drawManagementOverlay(), false, null);
+                    options.isSelected(definition), options.drawManagementOverlay(), false);
 
                 var prepared = new PreparedWidget(mountedWidget, null, anchorCanvas, changed);
 
@@ -410,19 +412,10 @@ public final class WidgetHost {
                 anchorCanvas.y() - screenCanvas.y() + resolved.y(),
                 resolved.width(), resolved.height());
 
-            String badge = null;
-            if (options.drawManagementOverlay()) {
-                if (!enabled) {
-                    badge = "Disabled";
-                } else if (usedSampleFallback) {
-                    badge = "Sample";
-                }
-            }
-
             boolean changed = mountedWidget.slot().update(
                 this.stateStore.backgroundColor(definition),
                 localBounds, logicalWidth, logicalHeight, scale,
-                options.isSelected(definition), options.drawManagementOverlay(), true, badge);
+                options.isSelected(definition), options.drawManagementOverlay(), true);
 
             var result = new WidgetRenderResult(
                 definition, profile,

@@ -69,7 +69,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         Consumer<BookmarksAction> actions
     ) {
         this.bookmark = bookmark;
-        this.productName = UiTokens.readableOnDark(UiStyles.productName(bookmark.nativeName(), false));
+        this.productName = UiStyles.productName(bookmark.nativeName(), false);
         this.interactive = interactive;
         this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         this.reserveScrollbarSpace = reserveScrollbarSpace;

@@ -47,8 +47,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
     }
 
     void update(BazaarWidgetViewData.Order order, BazaarOrdersWidgetConfig options) {
-        var productName = UiTokens.readableOnDark(
-            UiStyles.productName(order.nativeName(), options.abbreviateEnchanted));
+        var productName = UiStyles.productName(order.nativeName(), options.abbreviateEnchanted);
         var itemStack = order.itemStack();
         var identity = BazaarOrderText.orderIdentity(order);
         var marketCandidates = BazaarOrderText.marketPositionCandidates(

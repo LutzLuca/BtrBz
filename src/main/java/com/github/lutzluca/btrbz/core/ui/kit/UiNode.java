@@ -213,6 +213,11 @@ public abstract class UiNode {
         return this.host != null && this.host.focused() == this;
     }
 
+    /** Focused and reached through keyboard navigation, so a focus ring should be drawn. */
+    public boolean isKeyboardFocused() {
+        return this.isFocused() && this.host != null && this.host.isKeyboardFocusVisible();
+    }
+
     public boolean isInBoundingBox(double px, double py) {
         return this.visible && px >= this.x && px < this.x + this.width && py >= this.y && py < this.y + this.height;
     }
