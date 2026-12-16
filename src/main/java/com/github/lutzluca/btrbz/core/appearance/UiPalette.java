@@ -45,7 +45,7 @@ public record UiPalette(
             colors.success(),
             colors.matched(),
             colors.warning(),
-            colors.success(),
+            colors.accent(),
             colors.error(),
             colors.unknown(),
             colors.panelBackground(),
