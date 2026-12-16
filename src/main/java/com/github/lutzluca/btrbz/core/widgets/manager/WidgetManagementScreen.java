@@ -42,7 +42,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Standalone widget management shell with deterministic scenarios sharing {@link WidgetEditor}. */
 public final class WidgetManagementScreen extends Screen {
-    private static final int TOP_BAR_HEIGHT = 34;
+    private static final int TOP_BAR_HEIGHT = 28;
 
     private static final List<Scenario> SPECIFIC_SCENARIOS = List.of(
         new Scenario("main", "Main", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
@@ -191,7 +191,7 @@ public final class WidgetManagementScreen extends Screen {
             this.topBarHost.dispose();
         }
         var bar = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fill(100))
-            .padding(UiInsets.both(8, 4))
+            .padding(UiInsets.both(6, 2))
             .gap(6)
             .verticalAlignment(UiAlign.Vertical.CENTER);
         bar.surface(UiKitSurfaces.defaultPanel());
@@ -209,9 +209,11 @@ public final class WidgetManagementScreen extends Screen {
             }
         }));
         bar.child(BazaarUi.spacer());
-        bar.child(UiKitButton.primary("Done", this::onClose));
+        var doneButton = UiKitButton.primary("Done", this::onClose);
+        doneButton.verticalSizing(UiSizing.fixed(18));
+        bar.child(doneButton);
 
-        this.topBarHost = new UiHost<>(bar, 8, 6, Math.max(120, this.width - 16), TOP_BAR_HEIGHT - 4);
+        this.topBarHost = new UiHost<>(bar, 8, 4, Math.max(120, this.width - 16), TOP_BAR_HEIGHT - 4);
     }
 
     private void applyScenario(Scenario scenario, @Nullable WidgetId initialSelection) {

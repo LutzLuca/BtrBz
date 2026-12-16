@@ -36,7 +36,7 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
 
     OrderValueWidgetView() {
         this.root.gap(4);
-        this.divider.margins(UiInsets.of(1, 0, 1, 0));
+        this.divider.margins(UiInsets.both(0, 1));
     }
 
     @Override

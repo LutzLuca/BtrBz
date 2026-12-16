@@ -27,8 +27,8 @@ import org.jetbrains.annotations.Nullable;
 
 /** Full-name tracked-order row with an optional, layout-stable live fill bar. */
 final class BazaarTrackedOrderRowComponent extends UiNode {
-    static final int STANDARD_HEIGHT = 28;
-    static final int COMPACT_HEIGHT = 18;
+    static final int STANDARD_HEIGHT = 26;
+    static final int COMPACT_HEIGHT = 17;
     private static final int STANDARD_ICON_SIZE = 16;
     private static final int COMPACT_ICON_SIZE = 12;
     private static final int TEXT_GAP = WidgetLayoutTokens.ORDER_TEXT_GAP;

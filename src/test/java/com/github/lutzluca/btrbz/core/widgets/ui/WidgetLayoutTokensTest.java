@@ -7,17 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class WidgetLayoutTokensTest {
     @Test
     void panelWidthIncludesSharedLogicalPaddingOnce() {
-        assertEquals(346, WidgetLayoutTokens.panelWidth(330));
-        assertEquals(214, WidgetLayoutTokens.panelWidth(198));
+        assertEquals(342, WidgetLayoutTokens.panelWidth(330));
+        assertEquals(210, WidgetLayoutTokens.panelWidth(198));
     }
 
     @Test
     void configuredViewportCanFitContentOrReserveTheMaximumHeight() {
         assertEquals(1, WidgetLayoutTokens.configuredListViewportHeight(21, 0, 5, true));
-        assertEquals(45, WidgetLayoutTokens.configuredListViewportHeight(21, 2, 5, true));
-        assertEquals(117, WidgetLayoutTokens.configuredListViewportHeight(21, 5, 5, true));
-        assertEquals(117, WidgetLayoutTokens.configuredListViewportHeight(21, 8, 5, true));
-        assertEquals(117, WidgetLayoutTokens.configuredListViewportHeight(21, 0, 5, false));
-        assertEquals(117, WidgetLayoutTokens.configuredListViewportHeight(21, 2, 5, false));
+        assertEquals(44, WidgetLayoutTokens.configuredListViewportHeight(21, 2, 5, true));
+        assertEquals(113, WidgetLayoutTokens.configuredListViewportHeight(21, 5, 5, true));
+        assertEquals(113, WidgetLayoutTokens.configuredListViewportHeight(21, 8, 5, true));
+        assertEquals(113, WidgetLayoutTokens.configuredListViewportHeight(21, 0, 5, false));
+        assertEquals(113, WidgetLayoutTokens.configuredListViewportHeight(21, 2, 5, false));
     }
 }

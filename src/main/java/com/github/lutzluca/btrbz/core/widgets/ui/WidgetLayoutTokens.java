@@ -1,17 +1,17 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
 public final class WidgetLayoutTokens {
-    public static final int PANEL_HORIZONTAL_PADDING = 8;
-    public static final int PANEL_VERTICAL_PADDING = 7;
+    public static final int PANEL_HORIZONTAL_PADDING = 6;
+    public static final int PANEL_VERTICAL_PADDING = 5;
 
-    public static final int HEADER_GAP = 8;
-    public static final int SECTION_GAP = 6;
-    public static final int LIST_GAP = 3;
-    public static final int LINE_GAP = 3;
+    public static final int HEADER_GAP = 6;
+    public static final int SECTION_GAP = 4;
+    public static final int LIST_GAP = 2;
+    public static final int LINE_GAP = 2;
     public static final int VALUE_GAP = 8;
 
-    public static final int ROW_HORIZONTAL_PADDING = 4;
-    public static final int ROW_VERTICAL_PADDING = 2;
+    public static final int ROW_HORIZONTAL_PADDING = 3;
+    public static final int ROW_VERTICAL_PADDING = 1;
     public static final int ORDER_TEXT_GAP = 3;
     public static final int ROW_ACCENT_WIDTH = 2;
     public static final int SCROLLBAR_THICKNESS = 6;

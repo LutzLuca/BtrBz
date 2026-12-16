@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
-import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiProgressBar;
@@ -31,8 +30,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
     private String displayedValue = "";
 
     DailyLimitWidgetView() {
-        this.root.padding(UiInsets.of(2, 4, 2, 4));
-        this.root.gap(5);
+        this.root.gap(3);
         this.root.horizontalAlignment(UiAlign.Horizontal.CENTER);
 
         this.root.child(this.header);
@@ -79,7 +77,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
             var font = Minecraft.getInstance().font;
             this.root.horizontalSizing(UiSizing.fixed(Math.max(
                 DailyLimitWidgetDefinition.MINIMUM_CONTENT_WIDTH,
-                Math.max(font.width(headerText), font.width(valueText)) + 16)));
+                Math.max(font.width(headerText), font.width(valueText)) + 4)));
         }
     }
 

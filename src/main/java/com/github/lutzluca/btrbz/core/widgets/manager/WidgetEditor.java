@@ -12,11 +12,12 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
-import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
@@ -32,6 +33,7 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,11 +41,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -480,8 +486,8 @@ public final class WidgetEditor {
 
         var colors = UiTokens.colors();
         var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100))
-            .padding(UiInsets.of(8))
-            .gap(6);
+            .padding(UiInsets.of(6))
+            .gap(4);
         root.surface(UiKitSurfaces.borderedCard(
             colors.surface(), colors.border(), UiTokens.density().panelRadius()));
 
@@ -492,7 +498,7 @@ public final class WidgetEditor {
             Component.literal("Widgets").withStyle(UiStyles.heading()),
             colors.textPrimary()));
         header.child(BazaarUi.spacer());
-        header.child(UiKitButton.subtleIcon(UiIcons.MINUS, 9, Component.literal("Collapse inspector"), () -> {
+        header.child(UiKitButton.compactIcon(UiIcons.MINUS, 8, Component.literal("Collapse inspector"), () -> {
             this.collapsed = true;
             this.rebuildInspector();
             this.rebuildStatusBar();
@@ -501,8 +507,8 @@ public final class WidgetEditor {
         root.child(new UiDivider());
 
         var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
-            .padding(UiInsets.of(0, 8, 0, 0))
-            .gap(6);
+            .padding(UiInsets.of(0, 8, 0, 10))
+            .gap(5);
 
         var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
         for (var widget : this.editableWidgets) {
@@ -563,9 +569,6 @@ public final class WidgetEditor {
         body.child(new UiLabel(
             Component.literal(selected.getDisplayName()).withStyle(UiStyles.heading()),
             colors.textPrimary()));
-        if (!selected.getDescription().isBlank()) {
-            body.child(new UiWrappedLabel(Component.literal(selected.getDescription()), colors.textMuted()));
-        }
 
         var enabledToggle = new UiCheckbox(
             Component.literal("Enabled"),
@@ -618,6 +621,21 @@ public final class WidgetEditor {
                 });
             body.child(scaleSlider);
         }
+
+        this.appendBackgroundControls(
+            body,
+            "Custom background",
+            this.stateStore.hasBackgroundOverride(selected),
+            () -> this.stateStore.backgroundColor(selected),
+            enabled -> {
+                this.stateStore.setBackgroundOverride(selected, enabled, false);
+                this.markDirty();
+                this.rebuildInspector();
+            },
+            argb -> {
+                this.stateStore.setBackgroundColor(selected, argb, false);
+                this.markDirty();
+            });
 
         var settingsPanel = this.stateStore.isIsolated() ? null : selected.settingsPanel(this::markDirty);
         if (settingsPanel != null) {
@@ -683,6 +701,172 @@ public final class WidgetEditor {
                 this.markDirty();
             });
         body.child(showLauncher);
+
+        this.appendBackgroundControls(
+            body,
+            "Global background",
+            this.stateStore.hasGlobalBackgroundOverride(),
+            this.stateStore::globalBackgroundColor,
+            enabled -> {
+                this.stateStore.setGlobalBackgroundOverride(enabled, false);
+                this.markDirty();
+                this.rebuildInspector();
+            },
+            argb -> {
+                this.stateStore.setGlobalBackgroundColor(argb, false);
+                this.markDirty();
+            });
+    }
+
+    private void appendBackgroundControls(
+        UiFlow body,
+        String label,
+        boolean customEnabled,
+        IntSupplier currentArgb,
+        Consumer<Boolean> onToggle,
+        IntConsumer onColorChanged
+    ) {
+        var toggle = new UiCheckbox(Component.literal(label), customEnabled, onToggle);
+        body.child(toggle);
+        if (!customEnabled) {
+            return;
+        }
+
+        int initial = currentArgb.getAsInt();
+        int initialOpacity = (int) Math.round(ARGB.alpha(initial) / 255.0 * 100.0);
+
+        var hexRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        var swatch = new ColorSwatch(currentArgb, 16, null);
+        var hexBox = new UiTextBox("#18181A")
+            .maxLength(7)
+            .value(formatHexRgb(initial));
+        hexBox.horizontalSizing(UiSizing.expand(100));
+        hexBox.onChanged(text -> {
+            int parsed = parseHexRgb(text);
+            if (parsed >= 0) {
+                int alpha = ARGB.alpha(currentArgb.getAsInt());
+                onColorChanged.accept((alpha << 24) | parsed);
+            }
+        });
+        hexRow.child(swatch);
+        hexRow.child(hexBox);
+        body.child(hexRow);
+
+        var opacitySlider = new UiSlider(
+            0.0,
+            100.0,
+            5.0,
+            initialOpacity,
+            value -> Component.literal("Opacity " + Math.round(value) + "%"),
+            value -> {
+                int rgb = currentArgb.getAsInt() & 0x00FFFFFF;
+                int alpha = (int) Math.round(Math.clamp(value, 0.0, 100.0) / 100.0 * 255.0);
+                onColorChanged.accept((alpha << 24) | rgb);
+            });
+        body.child(opacitySlider);
+
+        int[] presets = {
+            0x00000000,
+            0xF018181A,
+            0xE60C0C0E,
+            0xE61A1E28,
+            0xE6121622,
+            0xE61F1B18
+        };
+        String[] presetLabels = {
+            "Transparent",
+            "Charcoal",
+            "Black",
+            "Slate",
+            "Midnight",
+            "Warm dark"
+        };
+        var presetsRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        for (int index = 0; index < presets.length; index++) {
+            int preset = presets[index];
+            var chip = new ColorSwatch(() -> preset, 14, () -> {
+                onColorChanged.accept(preset);
+                hexBox.value(formatHexRgb(preset));
+                opacitySlider.value(Math.round(ARGB.alpha(preset) / 255.0 * 100.0));
+            });
+            chip.tooltip(Component.literal(presetLabels[index]));
+            presetsRow.child(chip);
+        }
+        body.child(presetsRow);
+    }
+
+    private static String formatHexRgb(int argb) {
+        return String.format(Locale.ROOT, "#%06X", argb & 0x00FFFFFF);
+    }
+
+    private static int parseHexRgb(String raw) {
+        if (raw == null) {
+            return -1;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("#")) {
+            trimmed = trimmed.substring(1);
+        }
+        if (trimmed.length() != 6) {
+            return -1;
+        }
+        int value = 0;
+        for (int index = 0; index < 6; index++) {
+            int digit = Character.digit(trimmed.charAt(index), 16);
+            if (digit < 0) {
+                return -1;
+            }
+            value = (value << 4) | digit;
+        }
+        return value;
+    }
+
+    private static final class ColorSwatch extends UiNode {
+        private final IntSupplier color;
+        private final @Nullable Runnable onClick;
+
+        private ColorSwatch(IntSupplier color, int size, @Nullable Runnable onClick) {
+            this.color = color;
+            this.onClick = onClick;
+            this.sizing(UiSizing.fixed(size), UiSizing.fixed(size));
+            if (onClick != null) {
+                this.cursor(CursorTypes.POINTING_HAND);
+            }
+        }
+
+        @Override
+        public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+            if (this.onClick != null && InputCompat.isPrimaryClick(event)) {
+                this.onClick.run();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
+            super.draw(graphics, mouseX, mouseY, partialTick, delta);
+            var colors = UiTokens.colors();
+            boolean hovered = this.onClick != null && this.isInBoundingBox(mouseX, mouseY);
+            int argb = this.color.getAsInt();
+            // Checkerboard backdrop for transparent/translucent previews.
+            int half = Math.max(1, this.width / 2);
+            graphics.fill(this.x + 1, this.y + 1, this.x + this.width - 1, this.y + this.height - 1, 0xFF2B2B30);
+            graphics.fill(this.x + 1, this.y + 1, this.x + half, this.y + half, 0xFF42424A);
+            graphics.fill(this.x + half, this.y + half, this.x + this.width - 1, this.y + this.height - 1, 0xFF42424A);
+            if (ARGB.alpha(argb) > 0) {
+                graphics.fill(this.x + 1, this.y + 1, this.x + this.width - 1, this.y + this.height - 1, argb);
+            }
+            graphics.outline(this.x, this.y, this.width, this.height,
+                hovered ? colors.borderHover() : colors.border());
+        }
     }
 
     private String currentProfile(WidgetDefinition<?, ?, ?> definition) {
