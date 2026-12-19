@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.PlatformCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
@@ -42,12 +43,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -550,7 +549,7 @@ public final class ItemInfoScreen extends UiScreen {
     }
 
     /** Confirmation dialog that closes the Item Info session if dismissed externally without returning. */
-    static final class ExternalLinkConfirmScreen extends ConfirmLinkScreen {
+    static final class ExternalLinkConfirmScreen extends PlatformCompat.CrossVersionConfirmLinkScreen {
         private final ItemInfoScreen owner;
         private final ItemInfoSession session;
         private boolean returningToOwner;
@@ -558,7 +557,7 @@ public final class ItemInfoScreen extends UiScreen {
         private ExternalLinkConfirmScreen(ItemInfoScreen owner, ItemInfoSession session, String url) {
             super(confirmed -> {
                 if (confirmed && session.isCurrent()) {
-                    Try.run(() -> Util.getPlatform().openUri(URI.create(url)))
+                    Try.run(() -> PlatformCompat.openUri(URI.create(url)))
                         .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link ")
                             .withStyle(UiStyles.color(UiTokens.colors().error()))
                             .append(Component.literal(url).withStyle(UiStyles.action()))));
@@ -572,7 +571,7 @@ public final class ItemInfoScreen extends UiScreen {
                 } else {
                     GameUtils.setScreen(null);
                 }
-            }, url, true);
+            }, URI.create(url), true);
             this.owner = owner;
             this.session = session;
         }

@@ -9,8 +9,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.component.DataComponentInitializers;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.network.chat.Component;
 
 /** Dev-only entrypoint for :runUiStorybook. */
@@ -24,7 +22,7 @@ public final class UiStorybookMod implements ClientModInitializer {
         }
 
         ClientLifecycleEvents.CLIENT_STARTED.register(_ -> {
-            var pending = BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(VanillaRegistries.createLookup());
+            var pending = PreviewRegistries.buildPendingComponents();
             pending.forEach(DataComponentInitializers.PendingComponents::apply);
         });
 

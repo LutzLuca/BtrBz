@@ -291,8 +291,7 @@ public final class LineChartComponent extends UiNode {
         }
         if (!this.hoverTooltip.isEmpty()) {
             // The history tooltip needs its own positioner to stay on screen near the plot edges.
-            graphics.tooltip(Minecraft.getInstance().font, this.hoverTooltip, mouseX, mouseY,
-                HistoryHoverTooltip.POSITIONER, null);
+            GuiCompat.drawTooltip(graphics, this.hoverTooltip, mouseX, mouseY, HistoryHoverTooltip.POSITIONER);
         }
     }
 
