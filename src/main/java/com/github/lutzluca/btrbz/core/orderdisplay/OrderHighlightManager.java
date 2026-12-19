@@ -9,6 +9,7 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
+import dev.isxander.yacl3.api.controller.IntegerSliderControllerBuilder;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +67,7 @@ public class OrderHighlightManager {
         var color = marketActive && tracked != null
             ? Optional.of(colorForStatus(tracked.status))
             : Optional.ofNullable(this.inactiveOrderSlots.get(idx)).map(role -> role.color(UiStyles.palette()));
-        return color.map(value -> UiPalette.alpha(value, config.appearance.theme.orderHighlightOpacity() / 100.0));
+        return color.map(value -> UiPalette.alpha(value, config.orderHighlight.opacity / 100.0));
     }
 
     public void clear() {
@@ -81,6 +82,7 @@ public class OrderHighlightManager {
     public static class HighlightConfig {
 
         public boolean enabled = true;
+        public int opacity = 65;
 
         public Option.Builder<Boolean> createEnabledOption() {
             return Option
@@ -92,8 +94,21 @@ public class OrderHighlightManager {
                 .controller(ConfigUi::createBooleanController);
         }
 
-        public OptionGroup createGroup(Option<Integer> opacityOption) {
-            var rootGroup = new OptionGrouping(this.createEnabledOption()).addOption(opacityOption);
+        public Option<Integer> createOpacityOption() {
+            return Option.<Integer>createBuilder()
+                .name(Component.literal("Highlight Opacity"))
+                .binding(65, () -> this.opacity, value -> this.opacity = value)
+                .description(ConfigUi.createDescription(
+                    "Set the opacity of order slot backgrounds. 0% is invisible and 100% is fully opaque."))
+                .controller(option -> IntegerSliderControllerBuilder.create(option)
+                    .range(0, 100)
+                    .step(1)
+                    .formatValue(value -> Component.literal(value + "%")))
+                .build();
+        }
+
+        public OptionGroup createGroup() {
+            var rootGroup = new OptionGrouping(this.createEnabledOption()).addOption(this.createOpacityOption());
 
             return OptionGroup
                 .createBuilder()

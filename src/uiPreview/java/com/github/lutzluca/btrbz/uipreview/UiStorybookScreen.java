@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.BtrBz;
-import com.github.lutzluca.btrbz.core.appearance.ThemePreset;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiComponents;
@@ -16,18 +15,15 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.LabelComponent;
 import io.wispforest.owo.ui.container.FlowLayout;
 import io.wispforest.owo.ui.container.ScrollContainer;
 import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Color;
 import io.wispforest.owo.ui.core.HorizontalAlignment;
 import io.wispforest.owo.ui.core.Insets;
 import io.wispforest.owo.ui.core.OwoUIAdapter;
 import io.wispforest.owo.ui.core.Sizing;
 import io.wispforest.owo.ui.core.Surface;
 import io.wispforest.owo.ui.core.VerticalAlignment;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,16 +47,12 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     private final int originalGuiScale;
     private final UiStoryRegistry.ConfigBackup configBackup;
     private final Map<String, UiButton> storyButtons = new LinkedHashMap<>();
-    private final List<LabelComponent> categoryHeadings = new ArrayList<>();
 
-    private ThemePreset theme = ThemePreset.BtrBzDark;
     private @Nullable String selectedStoryId;
     private boolean openingNativeStory;
     private boolean sessionClosed;
     private @Nullable UiStory.Surface activeNativeSurface;
 
-    private @Nullable LabelComponent titleLabel;
-    private @Nullable UiButton themeButton;
     private @Nullable UiButton scaleButton;
     private @Nullable FlowLayout stage;
     private @Nullable WidgetStateStore stageState;
@@ -75,7 +67,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         super(Component.literal("BtrBz UI Storybook"));
         this.parent = parent;
         this.originalGuiScale = currentGuiScale();
-        this.configBackup = UiStoryRegistry.applyPreviewConfig(this.theme.theme(), true);
+        this.configBackup = UiStoryRegistry.applyPreviewConfig(true);
     }
 
     @Override
@@ -100,8 +92,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     protected void build(FlowLayout root) {
         this.disposeStageHost();
         this.storyButtons.clear();
-        this.categoryHeadings.clear();
-        UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
+        UiStoryRegistry.applyPreviewConfig(false);
 
         var stories = UiStoryRegistry.all();
         if (this.selectedStoryId == null && !stories.isEmpty()) {
@@ -136,16 +127,8 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         header.padding(Insets.of(8, 8, 10, 10));
         header.surface(dynamicPanelSurface());
 
-        this.titleLabel = UiComponents.boldLabel("BtrBz UI Storybook", UiStyles.palette().textPrimary());
-        header.child(this.titleLabel);
+        header.child(UiComponents.boldLabel("BtrBz UI Storybook", UiStyles.palette().textPrimary()));
         header.child(UIContainers.horizontalFlow(Sizing.expand(100), Sizing.fixed(1)));
-
-        this.themeButton = UiButton.text("Theme: " + this.theme.theme().name(), () -> {
-            var values = ThemePreset.values();
-            this.theme = values[(this.theme.ordinal() + 1) % values.length];
-            this.applyCurrentTheme(stories);
-        });
-        header.child(this.themeButton);
 
         this.scaleButton = UiButton.text(scaleLabel(), () -> {
             int current = currentGuiScale();
@@ -178,7 +161,6 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
                 lastCategory = story.category();
                 var heading = UiComponents.boldLabel(lastCategory.label(), UiStyles.palette().accent());
                 heading.margins(Insets.of(list.children().isEmpty() ? 2 : 8, 2, 2, 2));
-                this.categoryHeadings.add(heading);
                 list.child(heading);
             }
             var button = UiButton.text(story.title(), () -> {
@@ -199,21 +181,6 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         var sidebar = UIContainers.verticalScroll(Sizing.fixed(SIDEBAR_WIDTH), Sizing.fill(100), list);
         sidebar.surface(dynamicPanelSurface());
         return sidebar;
-    }
-
-    private void applyCurrentTheme(List<UiStory> stories) {
-        UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
-        if (this.themeButton != null) {
-            this.themeButton.setMessage(Component.literal("Theme: " + this.theme.theme().name()));
-        }
-        if (this.titleLabel != null) {
-            this.titleLabel.color(Color.ofArgb(UiStyles.palette().textPrimary()));
-        }
-        var accent = Color.ofArgb(UiStyles.palette().accent());
-        for (var heading : this.categoryHeadings) {
-            heading.color(accent);
-        }
-        this.selectStoryInPlace(stories);
     }
 
     private void updateSelectedButtons() {
@@ -391,7 +358,7 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         this.disposeNativeSurface();
         this.openingNativeStory = true;
         try {
-            UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
+            UiStoryRegistry.applyPreviewConfig(false);
             var surface = story.factory().apply(this);
             this.activeNativeSurface = surface;
             var target = surface.screen();
