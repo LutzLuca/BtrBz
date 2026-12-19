@@ -1,45 +1,40 @@
 package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipFormatter;
-
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.ScrollOffsetView;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
-
 import java.util.function.Consumer;
-
-import static net.minecraft.network.chat.Component.literal;
+import net.minecraft.network.chat.Component;
 
 final class TrackedOrdersWidgetView implements
     WidgetView<BazaarWidgetViewData.OrdersData, TrackedOrdersWidgetConfig, TrackedOrdersAction>,
     ScrollOffsetView {
-    private final FlowLayout root = UIContainers.verticalFlow(Sizing.fixed(1), Sizing.content());
-    private final LabelComponent status = UiComponents.label("", UiStyles.palette().textMuted());
+    private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
+    private final UiLabel status = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
     private final BazaarTrackedOrderListComponent list = new BazaarTrackedOrderListComponent();
 
     TrackedOrdersWidgetView() {
-        this.root.allowOverflow(true);
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
 
-        var header = UIContainers.horizontalFlow(Sizing.fill(100), Sizing.content());
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER);
 
-        header.allowOverflow(true);
-        header.verticalAlignment(VerticalAlignment.CENTER);
-
-        header.child(UiComponents.label("Tracked Orders", UiStyles.palette().textPrimary()));
-        header.child(UiComponents.spacer());
+        header.child(new UiLabel(
+            Component.literal("Tracked Orders").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+        header.child(BazaarUi.spacer());
         header.child(this.status);
 
         this.root.child(header);
@@ -47,7 +42,7 @@ final class TrackedOrdersWidgetView implements
     }
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -70,12 +65,9 @@ final class TrackedOrdersWidgetView implements
     ) {
         var sorted = TrackedOrdersWidget.sortedOrders(data.orders(), config.sort);
 
-        this.root.horizontalSizing(Sizing.fixed(config.contentWidth));
+        this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
+        this.status.text(Component.literal(TrackedOrdersWidget.headerStatus(data, sorted.size())));
 
-        this.status.text(literal(
-            TrackedOrdersWidget.headerStatus(data, sorted.size())));
-
-        // WidgetHost retains the prepared tree, including these styled tooltips, between dependency changes.
         this.list.update(sorted, config, true, order -> OrderTooltipFormatter.format(order.tooltip()), actions);
     }
 }

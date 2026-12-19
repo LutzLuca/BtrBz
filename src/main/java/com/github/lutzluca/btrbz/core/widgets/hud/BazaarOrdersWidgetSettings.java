@@ -1,14 +1,14 @@
 package com.github.lutzluca.btrbz.core.widgets.hud;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.UIComponent;
 
 public final class BazaarOrdersWidgetSettings {
     private BazaarOrdersWidgetSettings() {}
 
-    public static UIComponent create(WidgetConfigBinding<BazaarOrdersWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigBinding<BazaarOrdersWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
         populate(panel, binding);
 
@@ -16,14 +16,14 @@ public final class BazaarOrdersWidgetSettings {
     }
 
     private static void populate(
-        FlowLayout panel,
+        UiFlow panel,
         WidgetConfigBinding<BazaarOrdersWidgetConfig> binding
     ) {
         panel.clearChildren();
 
         WidgetSettingsPanel.enumeration(panel, "Display mode", binding, c -> c.mode, (c, v) -> c.mode = v,
             "Detailed lists individual orders. Status counts shows how many orders have each status.",
-            () -> panel.queue(() -> populate(panel, binding)));
+            () -> populate(panel, binding));
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
             (c, v) -> c.contentWidth = v, 180, 320,

@@ -1,42 +1,44 @@
 package com.github.lutzluca.btrbz.core.widgets.ordervalue;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
-
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.ui.RetainedFlowLayout;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
+import java.util.ArrayList;
 import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
 final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snapshot, OrderValueWidgetConfig, Void> {
-    private final RetainedFlowLayout root = RetainedFlowLayout.vertical(Sizing.fixed(1), Sizing.content());
-    private final LabelComponent header = UiComponents.boldLabel("Bazaar Overview", UiStyles.palette().textPrimary());
+    private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
+    private final UiLabel header = new UiLabel(
+        Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
+        UiTokens.colors().textPrimary());
 
-    private final ValueLine buyLocked = new ValueLine("Buy Orders (Locked)", UiColor.Buy);
-    private final ValueLine buyItems = new ValueLine("Buy Orders (Items)", UiColor.Buy);
+    private final ValueLine buyLocked = new ValueLine("Buy Orders (Locked)", UiColor.Buy, false);
+    private final ValueLine buyItems = new ValueLine("Buy Orders (Items)", UiColor.Buy, false);
 
-    private final ValueLine sellClaimable = new ValueLine("Sell Offers (Claimable)", UiColor.Sell);
-    private final ValueLine sellPending = new ValueLine("Sell Offers (Pending)", UiColor.Sell);
+    private final ValueLine sellClaimable = new ValueLine("Sell Offers (Claimable)", UiColor.Sell, false);
+    private final ValueLine sellPending = new ValueLine("Sell Offers (Pending)", UiColor.Sell, false);
 
-    private final ValueLine total = new ValueLine("Estimated Worth", UiColor.TextSecondary);
+    private final UiDivider divider = new UiDivider();
+    private final ValueLine total = new ValueLine("Estimated Worth", UiColor.TextPrimary, true);
 
     OrderValueWidgetView() {
-        this.root.allowOverflow(true);
         this.root.gap(WidgetLayoutTokens.LINE_GAP);
     }
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -49,35 +51,41 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
     ) {
         this.buyLocked.update(data.buyLocked());
         this.buyItems.update(data.buyItems());
-
         this.sellClaimable.update(data.sellClaimable());
         this.sellPending.update(data.sellPending());
-
         this.total.update(data.total());
 
-        this.root.horizontalSizing(Sizing.fixed(config.contentWidth));
-        this.root.clearChildren();
-        this.root.child(this.header);
+        this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
+        var children = new ArrayList<UiNode>();
+        children.add(this.header);
+
+        boolean hasBreakdown = false;
         if (config.display == OrderValueWidgetConfig.ValueDisplay.Detailed) {
             if (data.buyLocked() != 0) {
-                this.root.child(this.buyLocked.root);
+                children.add(this.buyLocked.root);
+                hasBreakdown = true;
             }
-
             if (data.buyItems() != 0) {
-                this.root.child(this.buyItems.root);
+                children.add(this.buyItems.root);
+                hasBreakdown = true;
             }
-
             if (data.sellClaimable() != 0) {
-                this.root.child(this.sellClaimable.root);
+                children.add(this.sellClaimable.root);
+                hasBreakdown = true;
             }
-
             if (data.sellPending() != 0) {
-                this.root.child(this.sellPending.root);
+                children.add(this.sellPending.root);
+                hasBreakdown = true;
             }
         }
 
-        this.root.child(this.total.root);
+        if (hasBreakdown) {
+            children.add(this.divider);
+        }
+        children.add(this.total.root);
+
+        this.root.setChildren(children);
     }
 
     private static String number(long value) {
@@ -85,24 +93,29 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
     }
 
     private static final class ValueLine {
-        private final FlowLayout root = UIContainers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        private final LabelComponent value;
+        private final UiFlow root = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(6);
+        private final UiLabel value;
+        private final boolean emphasized;
 
-        private ValueLine(String name, UiColor role) {
-            this.root.allowOverflow(true);
+        private ValueLine(String name, UiColor role, boolean emphasized) {
+            this.emphasized = emphasized;
+            var title = Component.literal(name);
+            if (emphasized) {
+                title.withStyle(ChatFormatting.BOLD);
+            }
+            this.root.child(new UiLabel(title, role.color(UiStyles.palette())));
+            this.root.child(BazaarUi.spacer());
 
-            this.root.child(UiComponents.label(name, role.color(UiStyles.palette())));
-            this.root.child(UiComponents.spacer());
-
-            this.value = UiComponents.label("", UiStyles.palette().textPrimary());
-
+            this.value = new UiLabel(Component.empty(), UiTokens.colors().money());
             this.root.child(this.value);
         }
 
         private void update(long amount) {
-            String text = number(amount) + " coins";
-
-            this.value.text(Component.literal(text).withStyle(UiStyles.money()));
+            var text = Component.literal(number(amount) + " coins").withStyle(UiStyles.money());
+            if (this.emphasized) {
+                text.withStyle(ChatFormatting.BOLD);
+            }
+            this.value.text(text);
         }
     }
 }

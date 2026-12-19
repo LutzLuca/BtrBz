@@ -1,31 +1,27 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
-
-import com.github.lutzluca.btrbz.core.ui.UiText;
-
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
+import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.List;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.function.Consumer;
-
-public final class BazaarOrderRowComponent extends BaseUIComponent {
+public final class BazaarOrderRowComponent extends UiNode {
     private static final int MINIMUM_LEFT_WIDTH = 24;
 
     private BazaarRow row;
-    private final RetainedTextRow retainedText = new RetainedTextRow();
+    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
     private boolean hoverable;
     private boolean reserveScrollbarSpace;
@@ -43,11 +39,11 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
         boolean reserveScrollbarSpace
     ) {
         this.row = row;
-
         this.hoverable = hoverable;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
 
-        this.sizing(Sizing.fill(100), Sizing.fixed(height));
+        this.sizing(UiSizing.fill(100), UiSizing.fixed(height));
+        this.cursor(hoverable && row.clickAction() != null ? CursorTypes.POINTING_HAND : null);
 
         if (!row.tooltip().isEmpty()) {
             this.tooltip(WidgetTooltips.wrapped(row.tooltip()));
@@ -60,11 +56,11 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
             || this.reserveScrollbarSpace != reserveScrollbarSpace;
 
         this.row = row;
-
         this.hoverable = hoverable;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
 
-        this.verticalSizing(Sizing.fixed(height));
+        this.verticalSizing(UiSizing.fixed(height));
+        this.cursor(hoverable && row.clickAction() != null ? CursorTypes.POINTING_HAND : null);
 
         if (changed) {
             this.lastAppearance = appearance;
@@ -74,14 +70,14 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
     }
 
     @Override
-    public boolean canFocus(FocusSource source) {
-        return this.row.clickAction() != null && source == FocusSource.MOUSE_CLICK;
+    public boolean canFocus() {
+        return this.hoverable && this.row.clickAction() != null;
     }
 
     @Override
     public boolean onMouseDown(MouseButtonEvent click, boolean doubled) {
-        if (click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
-            return super.onMouseDown(click, doubled);
+        if (!InputCompat.isPrimaryClick(click)) {
+            return false;
         }
 
         if (this.hoverable && this.row.clickAction() != null) {
@@ -89,7 +85,7 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
             return true;
         }
 
-        return super.onMouseDown(click, doubled);
+        return false;
     }
 
     void suppressHover(boolean suppress) {
@@ -102,7 +98,10 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
+        }
         if (this.row.backgroundColor() != 0) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, this.row.backgroundColor());
         }
@@ -112,6 +111,8 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
         if (hovered) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowHover());
         }
+
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         long revision = TextRenderRevision.current();
 
@@ -228,7 +229,6 @@ public final class BazaarOrderRowComponent extends BaseUIComponent {
         boolean preservePrefix,
         int backgroundColor
     ) {
-
         public Appearance appearance() {
             return new Appearance(
                 this.id, this.prefix, this.text, this.rightText,

@@ -7,6 +7,7 @@ import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.RestorableVerticalScrollContainer;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiComponents;
+import com.github.lutzluca.btrbz.core.ui.UiHostOwoBridge;
 import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl;
 import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -303,7 +304,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
             var bookWrap = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
             bookWrap.padding(Insets.top(4));
             bookWrap.horizontalAlignment(HorizontalAlignment.CENTER);
-            bookWrap.child(this.bookTable);
+            bookWrap.child(new UiHostOwoBridge(this.bookTable, Sizing.content(), Sizing.content()));
             this.bookScroll = new RestorableVerticalScrollContainer<>(Sizing.fill(100), Sizing.fill(100), bookWrap);
             this.bookScroll.scrollbarThiccness(3);
             this.bodySlot.child(this.bookScroll);

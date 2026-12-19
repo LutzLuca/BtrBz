@@ -1,11 +1,11 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiCheckbox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import io.wispforest.owo.ui.component.UIComponents;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Sizing;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -14,16 +14,12 @@ import net.minecraft.network.chat.Component;
 public final class WidgetSettingsPanel {
     private WidgetSettingsPanel() {}
 
-    public static FlowLayout panel() {
-        var panel = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-
-        panel.gap(5);
-
-        return panel;
+    public static UiFlow panel() {
+        return UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
     }
 
     public static <C> void integer(
-        FlowLayout panel,
+        UiFlow panel,
         String label,
         WidgetConfigBinding<C> binding,
         ToIntFunction<C> getter,
@@ -32,34 +28,37 @@ public final class WidgetSettingsPanel {
         int maximum,
         String description
     ) {
-        var slider = new ScrollSafeDiscreteSliderComponent(Sizing.fill(100), minimum, maximum);
-        slider.decimalPlaces(0);
-        slider.setFromDiscreteValue(getter.applyAsInt(binding.current()));
-        slider.message(value -> Component.literal(label + " " + value));
-        slider.onChanged().subscribe(value -> binding.mutate(config -> setter.accept(config, (int) Math.round(value))));
+        var slider = new UiSlider(
+            minimum,
+            maximum,
+            1.0,
+            getter.applyAsInt(binding.current()),
+            value -> Component.literal(label + " " + Math.round(value)),
+            value -> binding.mutate(config -> setter.accept(config, (int) Math.round(value))));
         slider.tooltip(WidgetTooltips.wrapped(description));
 
         panel.child(slider);
     }
 
     public static <C> void bool(
-        FlowLayout panel,
+        UiFlow panel,
         String label,
         WidgetConfigBinding<C> binding,
         Function<C, Boolean> getter,
         BiConsumer<C, Boolean> setter,
         String description
     ) {
-        var checkbox = UIComponents.smallCheckbox(Component.literal(label));
-        checkbox.checked(getter.apply(binding.current()));
-        checkbox.onChanged().subscribe(value -> binding.mutate(config -> setter.accept(config, value)));
+        var checkbox = new UiCheckbox(
+            Component.literal(label),
+            Boolean.TRUE.equals(getter.apply(binding.current())),
+            value -> binding.mutate(config -> setter.accept(config, value)));
         checkbox.tooltip(WidgetTooltips.wrapped(description));
 
         panel.child(checkbox);
     }
 
     public static <C, E extends Enum<E>> void enumeration(
-        FlowLayout panel,
+        UiFlow panel,
         String label,
         WidgetConfigBinding<C> binding,
         Function<C, E> getter,
@@ -70,7 +69,7 @@ public final class WidgetSettingsPanel {
     }
 
     public static <C, E extends Enum<E>> void enumeration(
-        FlowLayout panel,
+        UiFlow panel,
         String label,
         WidgetConfigBinding<C> binding,
         Function<C, E> getter,
@@ -78,17 +77,17 @@ public final class WidgetSettingsPanel {
         String description,
         Runnable afterChange
     ) {
-        var control = UiButton.text(enumMessage(label, getter.apply(binding.current())), button -> {
+        var control = UiKitButton.text(enumMessage(label, getter.apply(binding.current())), button -> {
             var current = getter.apply(binding.current());
             var values = current.getDeclaringClass().getEnumConstants();
             var next = values[(current.ordinal() + 1) % values.length];
 
             binding.mutate(config -> setter.accept(config, next));
-            button.setMessage(enumMessage(label, next));
+            button.message(enumMessage(label, next));
             afterChange.run();
         });
 
-        control.sizing(Sizing.fill(100), Sizing.fixed(20));
+        control.sizing(UiSizing.fill(100), UiSizing.fixed(20));
         control.tooltip(WidgetTooltips.wrapped(description));
 
         panel.child(control);

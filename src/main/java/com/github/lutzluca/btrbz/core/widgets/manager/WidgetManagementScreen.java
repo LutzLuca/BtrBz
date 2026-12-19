@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.manager;
 
+import com.github.lutzluca.btrbz.core.ui.UiHostOwoBridge;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import net.minecraft.util.ARGB;
 import com.github.lutzluca.btrbz.core.ui.UiButton;
@@ -678,7 +679,7 @@ public class WidgetManagementScreen extends BaseOwoScreen<FlowLayout> {
         var configurationPanel = selected.settingsPanel(this::markDirty);
         if (configurationPanel != null) {
             this.sidebarContent.child(label("Content & behavior", UiStyles.palette().textSecondary()));
-            this.sidebarContent.child(configurationPanel);
+            this.sidebarContent.child(new UiHostOwoBridge(configurationPanel));
             var resetContent = UiButton.iconText(Assets.REDO_ICON, Component.literal("Reset content settings"),
                 () -> {
                     selected.binding(this::markDirty).resetPreferences();

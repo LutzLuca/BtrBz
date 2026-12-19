@@ -1,19 +1,21 @@
 package com.github.lutzluca.btrbz.core.widgets.productcontext;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.ui.RetainedFlowLayout;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -26,17 +28,10 @@ import net.minecraft.network.chat.Style;
 final class ProductContextWidgetView
     implements WidgetView<ProductContextWidgetData.Snapshot, ProductContextWidgetConfig, Void> {
     private static final int COLUMN_GAP = 12;
-    private final RetainedFlowLayout root = RetainedFlowLayout.vertical(Sizing.fixed(1), Sizing.content());
-
-    ProductContextWidgetView() {
-        this.root.gap(2);
-        // The widget frame clips with outward-rounded bounds. Nested layout scissors
-        // truncate fractional widget transforms and can remove the last glyph pixels.
-        this.root.allowOverflow(true);
-    }
+    private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content()).gap(2);
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -47,10 +42,11 @@ final class ProductContextWidgetView
         WidgetSession session,
         Consumer<Void> actions
     ) {
-        this.root.clearChildren();
         if (data.product().isEmpty()) {
+            this.root.clearChildren();
             return;
         }
+
         var metrics = metrics(data, config);
         var difference = signed(data.perItem(), false, config);
         int quantity = data.quantity().orElse(0);
@@ -63,6 +59,7 @@ final class ProductContextWidgetView
         if (showInventory) {
             resultWidth = Math.max(resultWidth, lineWidth(inventoryTitle, inventory));
         }
+
         int parallelWidth = 0;
         for (var metric : metrics) {
             String buyTitle = metric.quote() ? "Buy order" : metric.title();
@@ -71,50 +68,52 @@ final class ProductContextWidgetView
                 Math.max(textWidth(buyTitle) + textWidth(metric.buy()), textWidth(sellTitle) + textWidth(metric.sell()))
                     + 16);
         }
+
         int width = Math.max(Math.max(180, config.contentWidth), parallelWidth * 2 + COLUMN_GAP);
         width = Math.max(width, showInventory ? resultWidth * 2 + COLUMN_GAP : resultWidth);
-        this.root.horizontalSizing(Sizing.fixed(width));
-        this.addProduct(data, width);
+        this.root.horizontalSizing(UiSizing.fixed(width));
+
+        var children = new ArrayList<UiNode>();
+        children.add(buildProductHeader(data, width));
 
         boolean noMarket = data.prices().highestBuyOrderPrice().isEmpty()
             && data.prices().lowestSellOfferPrice().isEmpty()
             && data.activity().isEmpty();
         if (noMarket) {
-            this.root.child(label(Component.literal("Market unavailable").withStyle(UiStyles.muted())));
+            children.add(label(Component.literal("Market unavailable").withStyle(UiStyles.muted())));
         } else {
             for (var metric : metrics) {
                 var buyTitle = Component.literal(metric.quote() ? "Buy order" : metric.title())
-                    .withStyle(metric.quote() ? UiStyles.color(UiStyles.palette().buy()) : UiStyles.label());
+                    .withStyle(metric.quote() ? UiStyles.color(UiTokens.colors().buyOrder()) : UiStyles.label());
                 var sellTitle = Component.literal(metric.quote() ? "Sell offer" : metric.title())
-                    .withStyle(metric.quote() ? UiStyles.color(UiStyles.palette().sell()) : UiStyles.label());
-                this.root.child(pairedRow(buyTitle, metric.buy(), sellTitle, metric.sell(), width));
+                    .withStyle(metric.quote() ? UiStyles.color(UiTokens.colors().sellOffer()) : UiStyles.label());
+                children.add(pairedRow(buyTitle, metric.buy(), sellTitle, metric.sell(), width));
             }
         }
-        var results = RetainedFlowLayout.vertical(Sizing.fill(100), Sizing.content());
-        results.gap(2);
-        results.allowOverflow(true);
-        results.padding(Insets.top(4));
-        results.surface((graphics, component) -> graphics.fill(component.x(), component.y(),
-            component.x() + component.width(), component.y() + 1, UiStyles.palette().outline()));
+
+        var divider = new UiDivider();
+        divider.margins(UiInsets.both(0, 2));
+        children.add(divider);
+
         if (showInventory) {
-            results.child(pairedRow(differenceLabel, difference, inventoryTitle, inventory, width));
+            children.add(pairedRow(differenceLabel, difference, inventoryTitle, inventory, width));
         } else {
-            results.child(valueLine(differenceLabel, difference));
+            children.add(valueLine(differenceLabel, difference));
         }
-        this.root.child(results);
+
+        this.root.setChildren(children);
     }
 
-    private void addProduct(ProductContextWidgetData.Snapshot data, int width) {
+    private static UiFlow buildProductHeader(ProductContextWidgetData.Snapshot data, int width) {
         var product = data.product().orElseThrow();
-        var header = RetainedFlowLayout.horizontal(Sizing.fill(100), Sizing.fixed(16));
-        header.verticalAlignment(VerticalAlignment.CENTER);
-        header.gap(4);
-        header.allowOverflow(true);
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(16))
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
         var stack = product.itemStack();
-        stack.ifPresent(item -> header.child(UiComponents.icon(item)));
+        stack.ifPresent(item -> header.child(new UiItem(item, 16)));
         var text = UiStyles.productName(product.displayName(), false);
         var font = Minecraft.getInstance().font;
-        int nameWidth = width - (stack.isPresent() ? 20 : 0);
+        int nameWidth = Math.max(1, width - (stack.isPresent() ? 20 : 0));
         var fitted = text.copy();
         if (font.width(text) > nameWidth) {
             fitted = Component.empty();
@@ -128,7 +127,7 @@ final class ProductContextWidgetView
         var name = label(fitted);
         name.tooltip(WidgetTooltips.wrapped(List.of(text)));
         header.child(name);
-        this.root.child(header);
+        return header;
     }
 
     private static List<Metric> metrics(ProductContextWidgetData.Snapshot data, ProductContextWidgetConfig config) {
@@ -149,32 +148,28 @@ final class ProductContextWidgetView
         return metrics;
     }
 
-    private static FlowLayout pairedRow(
+    private static UiFlow pairedRow(
         Component firstTitle,
         Component first,
         Component secondTitle,
         Component second,
         int width
     ) {
-        var row = RetainedFlowLayout.horizontal(Sizing.fill(100), Sizing.content());
-        row.gap(COLUMN_GAP);
-        row.allowOverflow(true);
+        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(COLUMN_GAP);
         int half = (width - COLUMN_GAP) / 2;
         var left = valueLine(firstTitle, first);
-        left.horizontalSizing(Sizing.fixed(half));
+        left.horizontalSizing(UiSizing.fixed(half));
         var right = valueLine(secondTitle, second);
-        right.horizontalSizing(Sizing.fixed(width - COLUMN_GAP - half));
+        right.horizontalSizing(UiSizing.fixed(width - COLUMN_GAP - half));
         row.child(left);
         row.child(right);
         return row;
     }
 
-    private static FlowLayout valueLine(Component title, Component text) {
-        var row = RetainedFlowLayout.horizontal(Sizing.fill(100), Sizing.content());
-        row.gap(8);
-        row.allowOverflow(true);
+    private static UiFlow valueLine(Component title, Component text) {
+        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(8);
         row.child(label(title));
-        row.child(UiComponents.spacer());
+        row.child(BazaarUi.spacer());
         row.child(label(text));
         return row;
     }
@@ -212,10 +207,8 @@ final class ProductContextWidgetView
         return Component.literal("N/A").withStyle(UiStyles.muted());
     }
 
-    private static LabelComponent label(Component text) {
-        var label = UiComponents.label("", UiStyles.palette().textPrimary());
-        label.text(text);
-        return label;
+    private static UiLabel label(Component text) {
+        return new UiLabel(text, UiTokens.colors().textPrimary());
     }
 
     private static int lineWidth(Component title, Component value) {

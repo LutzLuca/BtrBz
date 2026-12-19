@@ -1,107 +1,94 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
-import io.wispforest.owo.ui.base.BaseParentUIComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
-import org.jetbrains.annotations.Nullable;
-
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
-public final class WidgetCanvasComponent extends BaseParentUIComponent {
+/** Positioned canvas reconciling mounted {@link WidgetSlotComponent} children with proper host ownership. */
+public final class WidgetCanvasComponent extends UiNode {
     private final List<WidgetSlotComponent> slots = new ArrayList<>();
-    private final List<WidgetSlotComponent> visibleSlots = new ArrayList<>();
+    private final List<UiNode> slotView = Collections.unmodifiableList(this.slots);
 
-    private final List<UIComponent> slotView = Collections.unmodifiableList(this.slots);
-
-    public WidgetCanvasComponent(Sizing horizontalSizing, Sizing verticalSizing) {
-        super(horizontalSizing, verticalSizing);
-        this.allowOverflow(false);
+    public WidgetCanvasComponent() {
+        this.sizing(UiSizing.fill(100), UiSizing.fill(100));
     }
 
-    public void synchronizeSlots(List<WidgetSlotComponent> newSlots) {
-        for (var slot : this.slots) {
-            if (!newSlots.contains(slot)) {
-                slot.dismount(DismountReason.REMOVED);
+    public void synchronizeSlots(List<WidgetSlotComponent> nextSlots, boolean geometryChanged) {
+        boolean orderChanged = !sameIdentityOrder(this.slots, nextSlots);
+        if (!orderChanged) {
+            if (geometryChanged) {
+                this.invalidateLayout();
+            }
+            return;
+        }
+
+        for (var existing : this.slots) {
+            if (!containsIdentity(nextSlots, existing)) {
+                this.detachChild(existing);
             }
         }
 
         this.slots.clear();
-        this.slots.addAll(newSlots);
-
-        this.visibleSlots.clear();
-
-        for (var slot : this.slots) {
-            if (slot.visible()) {
-                this.visibleSlots.add(slot);
+        for (var slot : nextSlots) {
+            this.slots.add(slot);
+            if (slot.parent() != this || slot.host() != this.host) {
+                this.attachChild(slot);
             }
         }
 
-        this.updateLayout();
+        this.invalidateLayout();
     }
 
     @Override
-    public void layout(Size space) {
-        for (var slot : this.slots) {
-            slot.inflate(space);
-            slot.mount(this, this.x + slot.localBounds().x(), this.y + slot.localBounds().y());
-        }
-    }
-
-    @Override
-    public List<UIComponent> children() {
+    public List<UiNode> children() {
         return this.slotView;
     }
 
     @Override
-    public ParentUIComponent removeChild(UIComponent child) {
-        if (this.slots.remove(child)) {
-            this.visibleSlots.remove(child);
-            child.dismount(DismountReason.REMOVED);
-            this.updateLayout();
-        }
-
-        return this;
-    }
-
-    @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-
-        this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.visibleSlots);
-    }
-
-    @Override
-    public void drawTooltip(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        var slot = topmostTooltipSlot(this.slots, mouseX, mouseY);
-        if (slot != null) {
-            slot.drawTooltip(graphics, mouseX, mouseY, partialTicks, delta);
+    protected void onLayout() {
+        for (var slot : this.slots) {
+            var bounds = slot.localBounds();
+            slot.layout(this.x + bounds.x(), this.y + bounds.y(), bounds.width(), bounds.height());
         }
     }
 
-    static @Nullable WidgetSlotComponent topmostTooltipSlot(
-        List<WidgetSlotComponent> slots,
-        int mouseX,
-        int mouseY
+    @Override
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
+        }
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        for (var slot : this.slots) {
+            if (slot.visible()) {
+                slot.draw(graphics, mouseX, mouseY, partialTick, delta);
+            }
+        }
+    }
+
+    private static boolean sameIdentityOrder(
+        List<WidgetSlotComponent> current,
+        List<WidgetSlotComponent> next
     ) {
-        for (var slot : slots) {
-            if (slot.ownsMouseCapture()) {
-                return null;
+        if (current.size() != next.size()) {
+            return false;
+        }
+        for (int i = 0; i < current.size(); i++) {
+            if (current.get(i) != next.get(i)) {
+                return false;
             }
         }
+        return true;
+    }
 
-        for (int index = slots.size() - 1; index >= 0; index--) {
-            var slot = slots.get(index);
-            if (slot.visible() && slot.isInBoundingBox(mouseX, mouseY)
-                && slot.shouldDrawTooltip(mouseX, mouseY)) {
-                return slot;
+    private static boolean containsIdentity(List<WidgetSlotComponent> list, WidgetSlotComponent target) {
+        for (var slot : list) {
+            if (slot == target) {
+                return true;
             }
         }
-
-        return null;
+        return false;
     }
 }

@@ -6,6 +6,7 @@ import net.minecraft.resources.Identifier;
 
 /** Centralized semantic UI icons combining crisp pixel artwork and procedural primitives. */
 public final class UiIcons {
+    public static final UiDrawableIcon MOD_ICON = texture("icon.png", 1024);
     public static final UiDrawableIcon BELL = texture("textures/gui/alerts/bell.png", 7);
     public static final UiDrawableIcon ARCHIVE = texture("textures/gui/alerts/archive.png", 7);
     public static final UiDrawableIcon BOOKMARK = texture("textures/bookmark.png", 16);

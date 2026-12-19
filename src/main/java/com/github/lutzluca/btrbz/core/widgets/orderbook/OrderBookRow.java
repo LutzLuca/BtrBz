@@ -1,32 +1,35 @@
 package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
-import com.github.lutzluca.btrbz.core.widgets.ui.WidgetScrollListComponent;
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
-import java.util.List;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 
 /** Retained price, quantity, optional order count and depth for one exact level. */
-final class OrderBookRow extends BaseUIComponent {
-    static final String MARKER = "►";
+final class OrderBookRow extends UiNode {
+    static final String MARKER = UiGlyphs.MARKER;
     static final int MARKER_GAP = 2;
 
-    private final RetainedTextRow text = new RetainedTextRow();
-    private final WidgetScrollListComponent viewport;
+    private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
+    private final UiScrollView viewport;
     private final boolean wholeRowClickable;
     private Level level;
     private OrderBookColumns columns = new OrderBookColumns(1, 1, 1, 0, 0, false, 0, 0);
@@ -40,10 +43,13 @@ final class OrderBookRow extends BaseUIComponent {
     private boolean hoverSuppressed;
     private boolean bestLevel;
 
-    OrderBookRow(Level level, WidgetScrollListComponent viewport, boolean wholeRowClickable) {
+    OrderBookRow(Level level, UiScrollView viewport, boolean wholeRowClickable) {
         this.level = level;
         this.viewport = viewport;
         this.wholeRowClickable = wholeRowClickable;
+        if (wholeRowClickable) {
+            this.cursor(CursorTypes.POINTING_HAND);
+        }
     }
 
     void update(
@@ -78,7 +84,7 @@ final class OrderBookRow extends BaseUIComponent {
 
         this.depth = Component.literal(level.depthText()).getVisualOrderText();
         this.tooltip(WidgetTooltips.wrapped(tooltip));
-        this.sizing(Sizing.fill(100), Sizing.fixed(height));
+        this.sizing(UiSizing.fill(100), UiSizing.fixed(height));
     }
 
     static List<Component> priceTooltip(Level level, boolean showTotal) {
@@ -120,32 +126,32 @@ final class OrderBookRow extends BaseUIComponent {
         this.hoverSuppressed = suppressed;
     }
 
-    private boolean overPrice(double x) {
+    private boolean overPrice(double localX) {
         int start = this.columns.priceX(this.level.entry().side());
-        return x >= start && x < start + this.columns.priceWidth();
+        return localX >= start && localX < start + this.columns.priceWidth();
     }
 
     private static int barFillColor(OrderSide side) {
-        return ARGB.srgbLerp(0.3F, ARGB.opaque(UiStyles.palette().panelBackground()), UiStyles.argb(side.role()));
+        return ARGB.srgbLerp(0.3F, ARGB.opaque(UiTokens.colors().panelBackground()), UiStyles.argb(side.role()));
     }
 
     @Override
-    public boolean canFocus(FocusSource source) {
-        return source == FocusSource.MOUSE_CLICK;
+    public boolean canFocus() {
+        return true;
     }
 
     @Override
     public boolean onMouseDown(MouseButtonEvent click, boolean doubled) {
-        if (click.button() == InputConstants.MOUSE_BUTTON_LEFT
-            && this.viewport.isPointerInsideViewport(this.x + click.x(), this.y + click.y())
-            && !this.viewport.scrollbarOwnsMouseCapture()
-            && click.y() >= 0
-            && click.y() < this.height
-            && (this.wholeRowClickable || this.overPrice(click.x()))) {
+        if (!InputCompat.isPrimaryClick(click) || this.viewport.thumbCaptured()) {
+            return false;
+        }
+        double localX = click.x() - this.x;
+        double localY = click.y() - this.y;
+        if (localY >= 0 && localY < this.height && (this.wholeRowClickable || this.overPrice(localX))) {
             this.actions.accept(new OrderBookAction.SelectPrice(this.level.entry().price(), click.hasControlDown()));
             return true;
         }
-        return super.onMouseDown(click, doubled);
+        return false;
     }
 
     @Override
@@ -154,17 +160,22 @@ final class OrderBookRow extends BaseUIComponent {
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (this.wholeRowClickable && !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY)) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowHover());
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
         }
+        if (this.wholeRowClickable && !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY)) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
+        }
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+
         var side = this.level.entry().side();
         int laneWidth = this.columns.barWidth();
         if (this.columns.hasDepth()) {
             int laneX = this.x + this.columns.barX(side);
             int barY = this.y + 4;
             int barBottom = this.y + this.height - 4;
-            graphics.fill(laneX, barY, laneX + laneWidth, barBottom, UiStyles.palette().progressTrack());
+            graphics.fill(laneX, barY, laneX + laneWidth, barBottom, UiTokens.colors().progressTrack());
             int fill = (int) Math.round(laneWidth * this.level.fillFraction(this.maximum));
             int fillX = side == OrderSide.Buy ? laneX + laneWidth - fill : laneX;
             graphics.fill(fillX, barY, fillX + fill, barBottom, barFillColor(side));
@@ -180,7 +191,7 @@ final class OrderBookRow extends BaseUIComponent {
         this.text.begin();
         if (this.level.hint().isPresent()) {
             this.text.draw(graphics, font, this.marker, this.x + priceX - font.width(this.marker) - MARKER_GAP,
-                middleY, UiStyles.palette().textPrimary(), false);
+                middleY, UiTokens.colors().textPrimary(), false);
         }
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {
@@ -189,23 +200,23 @@ final class OrderBookRow extends BaseUIComponent {
                 priceColor);
         }
         this.text.draw(graphics, font, this.quantity, this.x + quantityX, middleY,
-            UiStyles.palette().textPrimary(), this.columns.quantityBar());
+            UiTokens.colors().textPrimary(), this.columns.quantityBar());
         if (this.columns.hasOrders()) {
             this.text.draw(graphics, font, this.orders, this.x + ordersX, middleY,
-                UiStyles.palette().textMuted(), false);
+                UiTokens.colors().textMuted(), false);
         }
         if (this.columns.hasTotal()) {
-            this.text.draw(graphics, font, this.depth, this.x + depthX, middleY, UiStyles.palette().textPrimary(),
+            this.text.draw(graphics, font, this.depth, this.x + depthX, middleY, UiTokens.colors().textPrimary(),
                 true);
         }
     }
 
     private int priceColor(OrderSide side) {
-        var palette = UiStyles.palette();
-        int sideColor = side == OrderSide.Buy ? palette.buy() : palette.sell();
+        var colors = UiTokens.colors();
+        int sideColor = side == OrderSide.Buy ? colors.buyOrder() : colors.sellOffer();
         if (this.bestLevel) {
             return sideColor;
         }
-        return ARGB.srgbLerp(0.45F, ARGB.opaque(palette.textPrimary()), ARGB.opaque(sideColor));
+        return ARGB.srgbLerp(0.45F, ARGB.opaque(colors.textPrimary()), ARGB.opaque(sideColor));
     }
 }

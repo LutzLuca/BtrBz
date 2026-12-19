@@ -1,22 +1,19 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
-
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.appearance.UiPalette;
-
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderListComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderRowComponent;
-import com.github.lutzluca.btrbz.core.widgets.ui.RetainedFlowLayout;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -25,29 +22,26 @@ import net.minecraft.network.chat.Component;
 final class OrderPresetsWidgetView
     implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, OrderPresetsAction> {
     private static final int ROW_HEIGHT = 15;
-    private static final int HEADER_HEIGHT = 15;
+    private static final int HEADER_HEIGHT = 13;
 
-    private final FlowLayout root = BazaarUi.panel(1);
-    private final RetainedFlowLayout header = RetainedFlowLayout.horizontal(
-        Sizing.fill(100), Sizing.fixed(HEADER_HEIGHT));
-
-    private final BazaarOrderListComponent list = new BazaarOrderListComponent(
-        true,
-        ROW_HEIGHT,
-        ROW_HEIGHT);
+    private final UiFlow root = BazaarUi.panel(1);
+    private final UiFlow header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(HEADER_HEIGHT));
+    private final BazaarOrderListComponent list = new BazaarOrderListComponent(true, ROW_HEIGHT, ROW_HEIGHT);
 
     OrderPresetsWidgetView() {
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
 
-        this.header.verticalAlignment(VerticalAlignment.CENTER);
-        this.header.child(UiComponents.label("Presets", UiStyles.palette().textPrimary()));
+        this.header.verticalAlignment(UiAlign.Vertical.CENTER);
+        this.header.child(new UiLabel(
+            Component.literal("Presets").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
 
         this.root.child(this.header);
         this.root.child(this.list);
     }
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -58,7 +52,7 @@ final class OrderPresetsWidgetView
         WidgetSession session,
         Consumer<OrderPresetsAction> actions
     ) {
-        this.root.horizontalSizing(Sizing.fixed(config.contentWidth));
+        this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
         var rows = new ArrayList<BazaarOrderRowComponent.BazaarRow>();
 
@@ -80,8 +74,8 @@ final class OrderPresetsWidgetView
                 : null;
 
             int background = switch (preset.preset()) {
-                case OrderPreset.Maximum _ -> UiPalette.alpha(UiStyles.palette().warning(), 0.12);
-                case OrderPreset.Clipboard _ -> UiPalette.alpha(UiStyles.palette().accent(), 0.12);
+                case OrderPreset.Maximum _ -> UiPalette.alpha(UiTokens.colors().warning(), 0.14);
+                case OrderPreset.Clipboard _ -> UiPalette.alpha(UiTokens.colors().accent(), 0.14);
                 case OrderPreset.Fixed _ -> 0x00000000;
             };
 
@@ -91,7 +85,7 @@ final class OrderPresetsWidgetView
                     .withStyle(preset.available() ? UiStyles.quantity() : UiStyles.muted()),
                 "",
                 "",
-                UiStyles.palette().textMuted(),
+                UiTokens.colors().textMuted(),
                 0,
                 tooltip,
                 click,

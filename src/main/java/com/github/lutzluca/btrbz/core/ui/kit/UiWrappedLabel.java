@@ -40,6 +40,10 @@ public final class UiWrappedLabel extends UiNode {
         return this;
     }
 
+    public Component text() {
+        return this.text;
+    }
+
     public UiWrappedLabel color(int argb) {
         this.color = argb;
         return this;
