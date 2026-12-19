@@ -45,6 +45,34 @@ final class UiHostTest {
     }
 
     @Test
+    void tabTraversesHostsInBothDirectionsAndRevealsScrolledControls() {
+        var tabs = focusableBox();
+        var bar = new UiHost<>(tabs, 0, 0, 100, 20);
+        var first = focusableBox();
+        var second = focusableBox();
+        var body = UiFlow.vertical(UiSizing.fill(), UiSizing.content()).child(first).child(second);
+        var scroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), body);
+        var inspector = new UiHost<>(scroll, 0, 40, 100, 20);
+
+        Assertions.assertTrue(UiHost.cycleFocus(false, null, bar, inspector));
+        Assertions.assertTrue(tabs.isKeyboardFocused());
+        UiHost.cycleFocus(false, bar, inspector);
+        Assertions.assertNull(bar.focused());
+        Assertions.assertTrue(first.isKeyboardFocused());
+        UiHost.cycleFocus(false, bar, inspector);
+        Assertions.assertTrue(second.isKeyboardFocused());
+        Assertions.assertEquals(20, scroll.currentScrollPosition());
+        UiHost.cycleFocus(false, bar, inspector);
+        Assertions.assertTrue(tabs.isKeyboardFocused());
+        Assertions.assertNull(inspector.focused());
+        UiHost.cycleFocus(true, bar, inspector);
+        Assertions.assertTrue(second.isKeyboardFocused());
+        UiHost.cycleFocus(true, bar, inspector);
+        Assertions.assertTrue(first.isKeyboardFocused());
+        Assertions.assertEquals(0, scroll.currentScrollPosition());
+    }
+
+    @Test
     void detachingFocusedOrCapturedNodeClearsHostState() {
         var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
         var host = new UiHost<>(root, 0, 0, 100, 100);

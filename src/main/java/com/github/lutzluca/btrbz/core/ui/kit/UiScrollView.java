@@ -124,6 +124,17 @@ public class UiScrollView extends UiNode {
         this.scrollBy(distance, true, true);
     }
 
+    void reveal(UiNode target) {
+        int top = target.y() - this.child.y();
+        int bottom = top + target.height();
+        int viewport = this.height - this.padding.vertical();
+        if (top < this.scrollOffset) {
+            this.scrollToOffset(top, true);
+        } else if (bottom > this.scrollOffset + viewport) {
+            this.scrollToOffset(bottom - viewport, true);
+        }
+    }
+
     public void flashScrollbar() {
         if (this.interactive && this.maxScroll > 0) {
             this.scrollbarVisibleUntil = System.currentTimeMillis() + 1250L;

@@ -312,7 +312,7 @@ public final class UiHost<R extends UiNode> {
             return true;
         }
         if (InputCompat.isTabKey(event)) {
-            return this.cycleFocus(event.hasShiftDown()) || !this.overlays.isEmpty();
+            return cycleFocus(event.hasShiftDown(), this) || !this.overlays.isEmpty();
         }
         if (this.focused != null && this.focused.isAttached() && this.focused.visible()) {
             if (this.focused.onKeyPress(event)) {
@@ -331,22 +331,46 @@ public final class UiHost<R extends UiNode> {
         return !this.overlays.isEmpty();
     }
 
-    public boolean cycleFocus(boolean reverse) {
+    /** Traverse the visible hosts of a single screen in order, wrapping only at the screen boundary. */
+    public static boolean cycleFocus(boolean reverse, UiHost<?>... hosts) {
         var focusables = new ArrayList<UiNode>();
-        collectFocusables(this.activeLayer(), focusables);
+        UiNode current = null;
+        for (var host : hosts) {
+            if (host == null) {
+                continue;
+            }
+            if (host.focused != null) {
+                current = host.focused;
+            }
+            collectFocusables(host.activeLayer(), focusables);
+        }
         if (focusables.isEmpty()) {
-            this.focus(null);
+            if (current != null) {
+                current.host().focus(null);
+            }
             return false;
         }
-        int currentIndex = focusables.indexOf(this.focused);
+        int currentIndex = focusables.indexOf(current);
         int nextIndex;
         if (currentIndex < 0) {
             nextIndex = reverse ? focusables.size() - 1 : 0;
         } else {
             nextIndex = Math.floorMod(currentIndex + (reverse ? -1 : 1), focusables.size());
         }
-        this.focus(focusables.get(nextIndex));
-        this.keyboardFocusVisible = true;
+        var target = focusables.get(nextIndex);
+        var owner = target.host();
+        if (current != null && current.host() != owner) {
+            current.host().focus(null);
+        }
+        owner.focus(target);
+        owner.keyboardFocusVisible = true;
+        owner.ensureLayout();
+        for (var parent = target.parent(); parent != null; parent = parent.parent()) {
+            if (parent instanceof UiScrollView scroll) {
+                scroll.reveal(target);
+                break;
+            }
+        }
         return true;
     }
 

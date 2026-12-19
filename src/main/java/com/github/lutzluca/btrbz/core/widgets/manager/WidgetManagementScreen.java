@@ -125,9 +125,13 @@ public final class WidgetManagementScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (this.topBarHost != null && event.y() <= TOP_BAR_HEIGHT + 4
-            && this.topBarHost.mouseClicked(event, doubled)) {
-            return true;
+        if (this.topBarHost != null) {
+            if (this.topBarHost.root().isInBoundingBox(event.x(), event.y())) {
+                this.editor.clearFocus();
+                this.topBarHost.mouseClicked(event, doubled);
+                return true;
+            }
+            this.topBarHost.focus(null);
         }
         return this.editor.mouseClicked(event, doubled) || super.mouseClicked(event, doubled);
     }
@@ -156,7 +160,7 @@ public final class WidgetManagementScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        return this.editor.keyPressed(event) || super.keyPressed(event);
+        return this.editor.keyPressed(event, this.topBarHost) || super.keyPressed(event);
     }
 
     @Override

@@ -84,6 +84,8 @@ public final class WidgetEditor {
     private @Nullable UiScrollView inspectorScroll;
 
     private @Nullable UiHost<UiFlow> statusBarHost;
+    private @Nullable UiLabel statusBarHint;
+    private int statusBarPreferredWidth;
     private WidgetBounds statusBarBounds = new WidgetBounds(0, 0, 1, 1);
 
     private WidgetCanvas lastCanvas = new WidgetCanvas(0, 0, 1, 1);
@@ -229,16 +231,25 @@ public final class WidgetEditor {
         // A button action can close the editor before the matching release arrives.
         this.swallowedReleaseButtons.add(event.button());
         if (this.statusBarHost != null && this.statusBarBounds.contains(event.x(), event.y())) {
+            if (this.inspectorHost != null) {
+                this.inspectorHost.focus(null);
+            }
             this.statusBarHost.mouseClicked(event, doubled);
             return true;
         }
 
+        if (this.statusBarHost != null) {
+            this.statusBarHost.focus(null);
+        }
         if (!this.collapsed && this.inspectorHost != null
             && (this.inspectorHost.hasOverlays() || this.inspectorBounds.contains(event.x(), event.y()))) {
             this.inspectorHost.mouseClicked(event, doubled);
             return true;
         }
 
+        if (this.inspectorHost != null) {
+            this.inspectorHost.focus(null);
+        }
         if (InputCompat.isPrimaryClick(event)) {
             var hit = this.hitResult(event.x(), event.y());
             if (hit != null) {
@@ -326,25 +337,40 @@ public final class WidgetEditor {
         return this.modalInPlace;
     }
 
+    void clearFocus() {
+        if (this.inspectorHost != null) {
+            this.inspectorHost.focus(null);
+        }
+        if (this.statusBarHost != null) {
+            this.statusBarHost.focus(null);
+        }
+    }
+
     public boolean keyPressed(KeyEvent event) {
+        return this.keyPressed(event, null);
+    }
+
+    boolean keyPressed(KeyEvent event, @Nullable UiHost<?> topBar) {
         if (!this.open) {
             return false;
         }
 
+        if (this.inspectorHost != null && this.inspectorHost.hasOverlays()) {
+            return this.inspectorHost.keyPressed(event);
+        }
         if (InputCompat.isEscapeKey(event)) {
-            if (this.inspectorHost != null && this.inspectorHost.hasOverlays()) {
-                this.inspectorHost.popOverlay();
-                return true;
-            }
             this.close();
             return true;
         }
-
-        if (!this.collapsed && this.inspectorHost != null && this.inspectorHost.keyPressed(event)) {
-            return true;
+        if (InputCompat.isTabKey(event)) {
+            return UiHost.cycleFocus(event.hasShiftDown(), this.statusBarHost, topBar, this.inspectorHost)
+                || this.modalInPlace;
         }
 
-        return this.modalInPlace;
+        return (topBar != null && topBar.keyPressed(event))
+            || (this.statusBarHost != null && this.statusBarHost.keyPressed(event))
+            || (this.inspectorHost != null && this.inspectorHost.keyPressed(event))
+            || this.modalInPlace;
     }
 
     public boolean keyReleased(KeyEvent event) {
@@ -408,6 +434,7 @@ public final class WidgetEditor {
         if (this.statusBarHost != null) {
             this.statusBarHost.dispose();
             this.statusBarHost = null;
+            this.statusBarHint = null;
         }
         if (!this.open || (!this.modalInPlace && !this.collapsed)) {
             return;
@@ -423,9 +450,10 @@ public final class WidgetEditor {
             bar.child(new UiLabel(
                 Component.literal("Editing Widgets").withStyle(UiStyles.heading()),
                 UiTokens.colors().textPrimary()));
-            bar.child(new UiLabel(
+            this.statusBarHint = new UiLabel(
                 Component.literal("Drag to move, Esc to finish"),
-                UiTokens.colors().textMuted()));
+                UiTokens.colors().textMuted());
+            bar.child(this.statusBarHint);
         }
 
         var toggleInspector = UiKitButton.subtle(
@@ -433,9 +461,7 @@ public final class WidgetEditor {
             () -> {
                 this.collapsed = !this.collapsed;
                 this.rebuildStatusBar();
-                if (!this.collapsed) {
-                    this.rebuildInspector();
-                }
+                this.rebuildInspector();
             });
         bar.child(toggleInspector);
 
@@ -443,6 +469,7 @@ public final class WidgetEditor {
             bar.child(UiKitButton.primary("Done", this::close));
         }
 
+        this.statusBarPreferredWidth = bar.measure(UiSize.of(Integer.MAX_VALUE, 40)).width();
         this.statusBarHost = new UiHost<>(bar, 0, 0, 1, 1);
     }
 
@@ -457,7 +484,11 @@ public final class WidgetEditor {
         if (this.statusBarHost == null) {
             return;
         }
-        var measured = this.statusBarHost.root().measure(UiSize.of(Math.max(100, canvas.width() - 16), 40));
+        int available = Math.max(100, canvas.width() - MARGIN * 2);
+        if (this.statusBarHint != null) {
+            this.statusBarHint.visible(this.statusBarPreferredWidth <= available);
+        }
+        var measured = this.statusBarHost.root().measure(UiSize.of(available, 40));
         int barX = canvas.x() + Math.max(MARGIN, (canvas.width() - measured.width()) / 2);
         int barY = canvas.y() + Math.max(MARGIN, topInset);
         this.statusBarBounds = new WidgetBounds(barX, barY, measured.width(), measured.height());
@@ -947,6 +978,7 @@ public final class WidgetEditor {
         if (this.statusBarHost != null) {
             this.statusBarHost.dispose();
             this.statusBarHost = null;
+            this.statusBarHint = null;
         }
     }
 }
