@@ -25,50 +25,50 @@ public final class UiTokens {
 
     public static Theme createDefault() {
         var colors = new Colors(
-            // Surfaces (deep slate, explicit interactive states instead of muddy runtime blends)
-            0xF0111823, // panelBackground (94% opaque)
-            0xFF111823, // surface
-            0xFF1B2635, // surfaceRaised
-            0xFF233246, // surfaceHover
-            0xFF22476B, // surfaceSelected
-            0xFF151E2C, // surfaceDisabled
-            0xB0090E16, // scrim
+            // Surfaces (BtrBz Dark: neutral charcoal with zero blue tint)
+            0xF018181A, // panelBackground (94% opaque)
+            0xFF18181A, // surface
+            0xFF232326, // surfaceRaised
+            0xFF2D2D32, // surfaceHover
+            0xFF3A2E1A, // surfaceSelected (warm subtle amber selection)
+            0xFF1C1C1F, // surfaceDisabled
+            0xB00B0B0D, // scrim
 
-            // Borders & dividers (opaque tokens so controls read cleanly over any backdrop)
-            0xFF34465C, // border
-            0xFF567091, // borderHover
-            0xFF222F40, // divider
-            0xFF79C4FF, // focusRing
+            // Borders & dividers (opaque neutral graphite)
+            0xFF3A3A40, // border
+            0xFF56565F, // borderHover
+            0xFF2A2A2F, // divider
+            0xFFFFAA00, // focusRing (BtrBz amber accent)
 
-            // Text tiers (crisp readable contrast against dark slate)
-            0xFFF4F7FC, // textPrimary
-            0xFFC3CFDE, // textSecondary
-            0xFFA6B7CD, // textMuted
-            0xFF6B7C93, // textDisabled
+            // Text tiers (crisp neutral hierarchy on dark charcoal)
+            0xFFF3F3F5, // textPrimary
+            0xFFC8C8CE, // textSecondary
+            0xFF9E9EA8, // textMuted
+            0xFF686870, // textDisabled
 
-            // Interactive accent
-            0xFF79C4FF, // accent
-            0xFF9CD4FF, // accentHover
-            0xFF0E1722, // onAccent
+            // Interactive accent (BtrBz gold/amber)
+            0xFFFFAA00, // accent
+            0xFFFFC145, // accentHover
+            0xFF161618, // onAccent
 
-            // Hypixel Bazaar semantics (Buy Order = green, Sell Offer = gold, neutral coins)
-            0xFF70E3A0, // buyOrder
-            0xFFFFD078, // sellOffer
-            0xFFF7E4A6, // money (bright readable warm-neutral gold)
+            // Hypixel Bazaar semantics (Buy Order = green, Sell Offer = gold, neutral bright coins)
+            0xFF5FE884, // buyOrder
+            0xFFFFB84D, // sellOffer
+            0xFFFFE28A, // money (bright readable coin gold)
 
             // Status semantics (distinct from Buy Order green & paired with distinct icons)
             0xFF5CF2C2, // success (Best / Filled - fresh mint)
-            0xFFFFD078, // warning (Undercut / Near limit)
-            0xFFFF7A85, // error (Expired / Over limit)
-            0xFF79C4FF, // matched (Matched order)
-            0xFFA6B7CD, // unknown
+            0xFFFFB84D, // warning (Undercut / Near limit)
+            0xFFFF6B72, // error (Expired / Over limit)
+            0xFF6BB7FF, // matched (Matched order)
+            0xFF9E9EA8, // unknown
 
             // Row & track states
             0x1AFFFFFF, // rowHover
-            0x2E79C4FF, // rowSelected / drag
-            0x14FF7A85, // undercutRowTint
-            0xFF233043, // progressTrack
-            0xCC8FA4BD  // scrollbar
+            0x2EFFAA00, // rowSelected / drag
+            0x16FF6B72, // undercutRowTint
+            0xFF2A2A30, // progressTrack
+            0xCC8E8E98  // scrollbar
         );
 
         var density = new Density(

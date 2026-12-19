@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
@@ -27,10 +26,6 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.UIComponent;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,7 +41,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Surface implementations for widgets, widget settings panels, and full native screens. */
 final class StorySurfaces {
-    static final int BACKDROP = 0xFF151C26;
+    static final int BACKDROP = 0xFF141416;
 
     private StorySurfaces() {}
 
@@ -92,18 +87,12 @@ final class StorySurfaces {
     }
 
     static void pressButton(Screen screen, String label) {
-        if (screen instanceof UiScreen uiScreen && uiScreen.uiHost() != null) {
-            if (pressInUiTree(uiScreen.uiHost().root(), label)) {
-                uiScreen.uiHost().ensureLayout();
-                return;
-            }
-            throw new IllegalArgumentException("Missing UI button: " + label);
+        if (screen instanceof UiScreen uiScreen && uiScreen.uiHost() != null
+            && pressInUiTree(uiScreen.uiHost().root(), label)) {
+            uiScreen.uiHost().ensureLayout();
+            return;
         }
-        var root = owoRoot(screen);
-        if (root == null || !pressInTree(root, label)) {
-            throw new IllegalArgumentException("Missing UI button: " + label);
-        }
-        root.update(0, -1000, -1000);
+        throw new IllegalArgumentException("Missing UI button: " + label);
     }
 
     private static boolean pressInUiTree(UiNode node, String label) {
@@ -117,28 +106,6 @@ final class StorySurfaces {
         for (var child : List.copyOf(node.children())) {
             if (pressInUiTree(child, label)) {
                 return true;
-            }
-        }
-        return false;
-    }
-
-    private static @Nullable UIComponent owoRoot(Screen screen) {
-        return screen.getFocused() instanceof OwoUIAdapter<?> adapter ? adapter.rootComponent : null;
-    }
-
-    private static boolean pressInTree(UIComponent component, String label) {
-        if (component instanceof UiButton button) {
-            String text = button.getMessage().getString();
-            if (text.equals(label) || text.startsWith(label + " (")) {
-                button.onKeyPress(new KeyEvent(InputConstants.KEY_RETURN, 0, 0));
-                return true;
-            }
-        }
-        if (component instanceof ParentUIComponent parent) {
-            for (var child : List.copyOf(parent.children())) {
-                if (pressInTree(child, label)) {
-                    return true;
-                }
             }
         }
         return false;
@@ -464,13 +431,7 @@ final class StorySurfaces {
 
         @Override
         public boolean ready() {
-            if (!this.posed) {
-                return false;
-            }
-            if (this.target instanceof BaseOwoScreen<?>) {
-                return this.target.getFocused() != null;
-            }
-            return true;
+            return this.posed;
         }
 
         @Override
@@ -485,22 +446,10 @@ final class StorySurfaces {
                     }
                 }
             }
-            var root = owoRoot(this.target);
-            if (root instanceof ParentUIComponent parent && !parent.children().isEmpty()) {
-                var first = parent.children().getFirst();
-                if (first.width() > 0 && first.height() > 0
-                    && (first.width() < this.target.width || first.height() < this.target.height)) {
-                    return new WidgetBounds(first.x(), first.y(), first.width(), first.height());
-                }
-            }
             return new WidgetBounds(0, 0, Math.max(1, this.target.width), Math.max(1, this.target.height));
         }
 
         @Override
-        public void close() {
-            if (this.target instanceof BaseOwoScreen<?> owo) {
-                owo.dispose();
-            }
-        }
+        public void close() {}
     }
 }

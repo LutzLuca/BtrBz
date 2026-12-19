@@ -22,6 +22,7 @@ public final class UiTextBox extends UiNode {
     private boolean invalid;
     private Predicate<String> filter = _ -> true;
     private Consumer<String> onChanged = _ -> {};
+    private Runnable onBlur = () -> {};
     private String lastAccepted = "";
     private boolean syncing;
 
@@ -73,6 +74,11 @@ public final class UiTextBox extends UiNode {
         return this;
     }
 
+    public UiTextBox onBlur(Runnable onBlur) {
+        this.onBlur = onBlur == null ? () -> {} : onBlur;
+        return this;
+    }
+
     private void handleTextChange(String next) {
         if (this.syncing) {
             return;
@@ -118,6 +124,7 @@ public final class UiTextBox extends UiNode {
     @Override
     public void onFocusLost() {
         this.editBox.setFocused(false);
+        this.onBlur.run();
     }
 
     @Override
