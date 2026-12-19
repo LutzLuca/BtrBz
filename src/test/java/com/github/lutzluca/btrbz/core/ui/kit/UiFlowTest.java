@@ -35,6 +35,27 @@ final class UiFlowTest {
     }
 
     @Test
+    void expandedLabelWrapsAfterReservingSpaceForItsSiblings() {
+        var row = UiFlow.horizontal(UiSizing.fill(), UiSizing.content()).gap(3);
+        var name = new UiNode() {
+            @Override
+            protected int determineContentHeight(int resolvedWidth, int availableHeight) {
+                return resolvedWidth < 132 ? 20 : 9;
+            }
+        };
+        name.sizing(UiSizing.expand(), UiSizing.content());
+        row.child(box(UiSizing.fixed(16), UiSizing.fixed(16))).child(name)
+            .child(box(UiSizing.fixed(56), UiSizing.fixed(9)));
+
+        var size = row.measure(UiSize.of(188, 100));
+        row.layout(0, 0, size.width(), size.height());
+        Assertions.assertEquals(110, name.width());
+        Assertions.assertEquals(20, size.height());
+        Assertions.assertEquals(name.height(), size.height());
+        Assertions.assertEquals(16, row.measure(UiSize.of(240, 100)).height());
+    }
+
+    @Test
     void horizontalFlowCentersAndPushesRightWithSpacer() {
         var row = UiFlow.horizontal(UiSizing.fixed(160), UiSizing.fixed(24));
         row.verticalAlignment(UiAlign.Vertical.CENTER);

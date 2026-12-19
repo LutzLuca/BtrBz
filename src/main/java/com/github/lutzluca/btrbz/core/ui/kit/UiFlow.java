@@ -214,13 +214,11 @@ public class UiFlow extends UiNode {
             return totalH + this.padding.vertical();
         }
 
+        var active = this.visibleChildren();
+        var row = this.measureRow(active, innerW, innerH);
         int maxH = 0;
-        for (var child : this.children) {
-            if (!child.visible()) {
-                continue;
-            }
-            var size = child.measure(UiSize.of(innerW, innerH));
-            maxH = Math.max(maxH, size.height() + child.margins().vertical());
+        for (int i = 0; i < active.size(); i++) {
+            maxH = Math.max(maxH, row.heights()[i] + active.get(i).margins().vertical());
         }
         return maxH + this.padding.vertical();
     }
@@ -235,11 +233,11 @@ public class UiFlow extends UiNode {
             return;
         }
 
-        int[] widths = new int[count];
-        int[] heights = new int[count];
         int totalGaps = Math.max(0, count - 1) * this.gap;
 
         if (this.axis == Axis.VERTICAL) {
+            int[] widths = new int[count];
+            int[] heights = new int[count];
             int usedMain = totalGaps;
             int totalWeight = 0;
             int lastExpand = -1;
@@ -291,7 +289,30 @@ public class UiFlow extends UiNode {
             return;
         }
 
-        int usedMain = totalGaps;
+        var row = this.measureRow(active, innerW, innerH);
+        int contentW = totalGaps;
+        for (int i = 0; i < count; i++) {
+            contentW += row.widths()[i] + active.get(i).margins().horizontal();
+        }
+
+        int cursorX = this.x + this.padding.left() + this.horizontalAlignment.align(innerW, contentW);
+        for (int i = 0; i < count; i++) {
+            var child = active.get(i);
+            var m = child.margins();
+            int childY = this.y + this.padding.top()
+                + this.verticalAlignment.align(innerH, row.heights()[i] + m.vertical()) + m.top();
+            child.layout(cursorX + m.left(), childY, row.widths()[i], row.heights()[i]);
+            cursorX += row.widths()[i] + m.horizontal() + this.gap;
+        }
+    }
+
+    private record Row(int[] widths, int[] heights) {}
+
+    private Row measureRow(List<UiNode> active, int innerW, int innerH) {
+        int count = active.size();
+        int[] widths = new int[count];
+        int[] heights = new int[count];
+        int usedMain = (count - 1) * this.gap;
         int totalWeight = 0;
         int lastExpand = -1;
 
@@ -325,20 +346,7 @@ public class UiFlow extends UiNode {
             heights[i] = childH;
         }
 
-        int contentW = totalGaps;
-        for (int i = 0; i < count; i++) {
-            contentW += widths[i] + active.get(i).margins().horizontal();
-        }
-
-        int cursorX = this.x + this.padding.left() + this.horizontalAlignment.align(innerW, contentW);
-        for (int i = 0; i < count; i++) {
-            var child = active.get(i);
-            var m = child.margins();
-            int childY = this.y + this.padding.top()
-                + this.verticalAlignment.align(innerH, heights[i] + m.vertical()) + m.top();
-            child.layout(cursorX + m.left(), childY, widths[i], heights[i]);
-            cursorX += widths[i] + m.horizontal() + this.gap;
-        }
+        return new Row(widths, heights);
     }
 
     @Override

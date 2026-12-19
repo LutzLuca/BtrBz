@@ -26,7 +26,6 @@ import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefiniti
 import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.ArrayList;
 import java.util.List;
@@ -207,8 +206,7 @@ public final class WidgetManagementScreen extends Screen {
                     break;
                 }
             }
-        }));
-        bar.child(BazaarUi.spacer());
+        }).horizontalSizing(UiSizing.expand()));
         var doneButton = UiKitButton.primary("Done", this::onClose);
         doneButton.verticalSizing(UiSizing.fixed(18));
         bar.child(doneButton);

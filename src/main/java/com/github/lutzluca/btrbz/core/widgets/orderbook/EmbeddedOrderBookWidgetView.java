@@ -57,7 +57,6 @@ final class EmbeddedOrderBookWidgetView
     private OrderBookPriceWidgetConfig config;
     private OrderType workflowSide;
     private Consumer<OrderBookAction> actions = _ -> {};
-    private boolean hasItem;
 
     EmbeddedOrderBookWidgetView(Supplier<OrderBookHintConfig> hintConfig) {
         this.hintConfig = hintConfig;
@@ -90,7 +89,6 @@ final class EmbeddedOrderBookWidgetView
 
         var headerChildren = new ArrayList<UiNode>(3);
         var itemStack = data.itemStack();
-        this.hasItem = itemStack.isPresent();
         if (itemStack.isPresent()) {
             var stack = itemStack.orElseThrow();
             if (this.item == null) {
@@ -127,11 +125,7 @@ final class EmbeddedOrderBookWidgetView
         int width = single || stacked ? columns.width() : columns.width() * 2 + SIDE_GAP;
         this.root.horizontalSizing(UiSizing.fixed(width));
 
-        int nameWidth = Math.max(1, width - INSET * 2 - (this.hasItem ? 16 + this.header.gap() : 0)
-            - (single ? font.width(this.sideTitle.text()) + this.header.gap() : 0));
-        int nameLines = Math.max(1, font.split(this.itemName.text(), nameWidth).size());
-        int nameHeight = nameLines * font.lineHeight + Math.max(0, nameLines - 1) * 2;
-        int headerHeight = Math.max(this.hasItem ? 16 : 0, nameHeight) + this.header.padding().vertical();
+        int headerHeight = this.header.measure(UiSize.of(width, availableSpace.height())).height();
         int columnHeaderHeight = font.lineHeight + 4 + (single ? 0 : font.lineHeight + 1);
         int availableHeight = availableSpace.height() - headerHeight;
         int viewportSpace = (stacked ? (availableHeight - SIDE_GAP) / 2 : availableHeight) - columnHeaderHeight;

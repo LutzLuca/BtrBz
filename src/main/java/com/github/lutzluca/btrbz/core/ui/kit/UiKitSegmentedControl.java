@@ -295,14 +295,35 @@ public final class UiKitSegmentedControl<T> extends UiNode {
             return;
         }
 
+        for (int index = 0; index < count; index++) {
+            this.widths[index] = font.width(this.segments.get(index).label());
+        }
+        fitSegments(this.widths, usable, padX);
         int cursor = inset;
         for (int index = 0; index < count; index++) {
             String label = this.segments.get(index).label();
-            int segW = font.width(label) + padX * 2;
+            int segW = this.widths[index];
             this.starts[index] = cursor;
-            this.widths[index] = segW;
-            this.labels[index] = Component.literal(label).getVisualOrderText();
+            this.labels[index] = UiText.ellipsize(Component.literal(label), segW);
             cursor += segW + SEGMENT_GAP;
+        }
+    }
+
+    /** Shrink the padding first, then share any remaining shortage across the labels. */
+    static void fitSegments(int[] widths, int available, int padding) {
+        int textWidth = 0;
+        for (int width : widths) {
+            textWidth += width;
+        }
+        if (textWidth <= available) {
+            int extra = Math.min(padding * 2, (available - textWidth) / widths.length);
+            for (int i = 0; i < widths.length; i++) {
+                widths[i] += extra;
+            }
+            return;
+        }
+        for (int i = 0; i < widths.length; i++) {
+            widths[i] = (int) ((long) widths[i] * available / textWidth);
         }
     }
 
