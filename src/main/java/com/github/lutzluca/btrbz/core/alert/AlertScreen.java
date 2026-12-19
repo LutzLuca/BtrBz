@@ -269,7 +269,7 @@ public final class AlertScreen extends UiScreen {
                 new Choice<>(LiquiditySide.BuyOrders, "Sell instantly",
                     "Sell to buy orders at or above your minimum price."))));
             target.child(label("Item quantity", colors.textSecondary()));
-            var quantity = AlertFields.quantity()
+            var quantity = new UiTextBox("e.g. 1,250")
                 .maxLength(32)
                 .value(this.editor.quantity())
                 .onChanged(value -> {
@@ -277,6 +277,7 @@ public final class AlertScreen extends UiScreen {
                     this.setError("");
                     this.refreshPreview();
                 });
+            quantity.onBlur(() -> quantity.value(this.editor.formatQuantity()));
             target.child(quantity);
         }
 

@@ -113,6 +113,13 @@ final class AlertEditorState {
             .flatMap(AlertDefinition::validate);
     }
 
+    String formatQuantity() {
+        this.quantity = Try.of(() -> parseQuantity(this.quantity))
+            .map(value -> NumberFormat.getIntegerInstance(Locale.US).format(value))
+            .getOrElse(this.quantity);
+        return this.quantity;
+    }
+
     private static long parseQuantity(String input) {
         String normalized = input == null ? "" : input.trim().replace(",", "");
         if (normalized.isEmpty() || normalized.chars().anyMatch(value -> value < '0' || value > '9')) {

@@ -27,7 +27,7 @@ public final class DailyLimitWidgetSettings {
 
         var limit = new UiTextBox("15000000000")
             .maxLength(18)
-            .filter(DailyLimitWidgetSettings::isDigitsOnly)
+            .insertionFilter(DailyLimitWidgetSettings::isDigitsOnly)
             .value(Long.toString(Math.round(binding.current().dailyLimit)))
             .onChanged(text -> {
                 if (text.isBlank()) {

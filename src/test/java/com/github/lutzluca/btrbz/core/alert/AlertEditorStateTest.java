@@ -101,6 +101,22 @@ class AlertEditorStateTest {
     }
 
     @Test
+    void quantityFormattingKeepsInvalidInputVisibleAndUpdatesTheDraft() {
+        var editor = new AlertEditorState();
+        editor.select(DIAMOND);
+        editor.mode(Kind.Liquidity);
+        editor.expression("1000");
+        editor.quantity("+1250");
+        Assertions.assertEquals("+1250", editor.formatQuantity());
+        Assertions.assertTrue(editor.resolve(null, 1_000L).isFailure());
+
+        editor.quantity("1250");
+        Assertions.assertEquals("1,250", editor.formatQuantity());
+        Assertions.assertEquals("1,250", editor.quantity());
+        Assertions.assertTrue(editor.resolve(null, 1_000L).isSuccess());
+    }
+
+    @Test
     void liquidityDraftAcceptsLongQuantityAndRejectsOverflow() {
         var editor = new AlertEditorState();
         editor.select(DIAMOND);

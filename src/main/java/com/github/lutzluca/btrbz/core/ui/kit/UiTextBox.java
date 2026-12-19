@@ -20,14 +20,20 @@ public final class UiTextBox extends UiNode {
 
     private final EditBox editBox;
     private boolean invalid;
-    private Predicate<String> filter = _ -> true;
+    private Predicate<String> insertionFilter = _ -> true;
     private Consumer<String> onChanged = _ -> {};
     private Runnable onBlur = () -> {};
-    private String lastAccepted = "";
     private boolean syncing;
 
     public UiTextBox(String hint) {
-        this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 10, Component.empty());
+        this.editBox = new EditBox(Minecraft.getInstance().font, 0, 0, 100, 10, Component.empty()) {
+            @Override
+            public void insertText(String text) {
+                if (UiTextBox.this.insertionFilter.test(text)) {
+                    super.insertText(text);
+                }
+            }
+        };
         this.editBox.setBordered(false);
         this.editBox.setTextColor(UiTokens.colors().textPrimary());
         this.editBox.setHint(Component.literal(hint).withStyle(
@@ -42,14 +48,13 @@ public final class UiTextBox extends UiNode {
         return this;
     }
 
-    public UiTextBox filter(Predicate<String> filter) {
-        this.filter = filter == null ? _ -> true : filter;
+    public UiTextBox insertionFilter(Predicate<String> filter) {
+        this.insertionFilter = filter;
         return this;
     }
 
     public UiTextBox value(String value) {
         String safe = value == null ? "" : value;
-        this.lastAccepted = safe;
         this.syncing = true;
         try {
             this.editBox.setValue(safe);
@@ -83,16 +88,6 @@ public final class UiTextBox extends UiNode {
         if (this.syncing) {
             return;
         }
-        if (!this.filter.test(next)) {
-            this.syncing = true;
-            try {
-                this.editBox.setValue(this.lastAccepted);
-            } finally {
-                this.syncing = false;
-            }
-            return;
-        }
-        this.lastAccepted = next;
         this.onChanged.accept(next);
     }
 
