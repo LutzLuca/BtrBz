@@ -302,12 +302,13 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
         }
         double seconds = deltaTicks / TICKS_PER_SECOND;
         int bottom = top + height;
-        if (pointerY < top + AUTO_SCROLL_EDGE) {
-            double intensity = Math.clamp((top + AUTO_SCROLL_EDGE - pointerY) / AUTO_SCROLL_EDGE, 0.0, 1.0);
+        double edge = Math.min(AUTO_SCROLL_EDGE, height / 2.0);
+        if (pointerY < top + edge) {
+            double intensity = Math.clamp((top + edge - pointerY) / edge, 0.0, 1.0);
             return -AUTO_SCROLL_PIXELS_PER_SECOND * intensity * seconds;
         }
-        if (pointerY > bottom - AUTO_SCROLL_EDGE) {
-            double intensity = Math.clamp((pointerY - (bottom - AUTO_SCROLL_EDGE)) / AUTO_SCROLL_EDGE, 0.0, 1.0);
+        if (pointerY > bottom - edge) {
+            double intensity = Math.clamp((pointerY - (bottom - edge)) / edge, 0.0, 1.0);
             return AUTO_SCROLL_PIXELS_PER_SECOND * intensity * seconds;
         }
         return 0.0;

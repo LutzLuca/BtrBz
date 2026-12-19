@@ -345,10 +345,12 @@ public final class WidgetHost {
 
             boolean visible = preview != null || data != null && definition.getVisibility().test(data, config, session);
 
+            // Samples supply view data only. Cache publication must match the session used for lookup.
+            WidgetSession viewSession = session;
             if (options.drawManagementOverlay() && !visible) {
                 var sample = this.preview(definition);
                 data = sample.data();
-                session = sample.session();
+                viewSession = sample.session();
                 visible = true;
             }
 
@@ -356,7 +358,7 @@ public final class WidgetHost {
                 ? action -> this.dispatch(mountedWidget, generation, action)
                 : _ -> {};
 
-            ((WidgetView) mountedWidget.view()).update(data, config, session, actions);
+            ((WidgetView) mountedWidget.view()).update(data, config, viewSession, actions);
 
             var anchorCanvas = screenCanvas;
 

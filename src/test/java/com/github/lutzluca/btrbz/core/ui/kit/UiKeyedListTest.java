@@ -91,6 +91,13 @@ final class UiKeyedListTest {
     }
 
     @Test
+    void oneRowDragScrollsTowardTheNearerEdge() {
+        Assertions.assertTrue(UiKeyedList.autoScrollDistance(107, 100, 17, 1) < 0);
+        Assertions.assertEquals(0, UiKeyedList.autoScrollDistance(108.5, 100, 17, 1));
+        Assertions.assertTrue(UiKeyedList.autoScrollDistance(110, 100, 17, 1) > 0);
+    }
+
+    @Test
     void autoScrollDistanceScalesNearEdges() {
         Assertions.assertTrue(UiKeyedList.autoScrollDistance(100.0, 100, 100, 1.0f) < 0.0);
         Assertions.assertEquals(0.0, UiKeyedList.autoScrollDistance(150.0, 100, 100, 1.0f), 1e-9);
