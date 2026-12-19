@@ -17,7 +17,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSessionProvider;
@@ -63,7 +63,7 @@ public final class WidgetHost {
 
     private @Nullable UiHost<WidgetCanvasComponent> uiHost;
     private List<RuntimeWidgetHit> runtimeWidgetHits = List.of();
-    private @Nullable RuntimePlacementDrag runtimePlacementDrag;
+    private @Nullable WidgetPlacementDrag runtimePlacementDrag;
 
     private WidgetHost(
         List<WidgetDefinition<?, ?, ?>> definitions,
@@ -148,7 +148,8 @@ public final class WidgetHost {
         boolean geometryChanged = false;
 
         for (var definition : this.definitions) {
-            boolean requested = options.shouldRender(definition.getId(), definition.frame().enabled);
+            boolean enabled = this.stateStore.isActive(definition);
+            boolean requested = options.shouldRender(definition.getId(), enabled);
 
             if (!requested || this.runtime && !definition.supports(runtimeSession)) {
                 continue;
@@ -216,10 +217,8 @@ public final class WidgetHost {
             if (hit != null) {
                 var result = hit.result();
 
-                this.runtimePlacementDrag = new RuntimePlacementDrag(
-                    result.definition(), result.placementProfile(), hit.anchorCanvas(),
-                    click.x() - result.bounds().x(), click.y() - result.bounds().y(),
-                    result.bounds().width(), result.bounds().height(), click.button());
+                this.runtimePlacementDrag = WidgetPlacementDrag.begin(
+                    result, hit.anchorCanvas(), click.x(), click.y(), click.button());
 
                 this.capturedMouseButtons.add(click.button());
 
@@ -339,20 +338,31 @@ public final class WidgetHost {
             Object config = definition.config();
             long generation = mountedWidget.generation + 1;
 
-            Consumer actions = this.runtime
+            boolean enabled = this.stateStore.isActive(definition);
+            boolean visible = !this.runtime || definition.getVisibility().test(data, config, session);
+            boolean usedSampleFallback = false;
+
+            if (this.runtime && options.drawManagementOverlay() && !visible) {
+                var sample = this.preview(definition);
+                data = sample.data();
+                session = sample.session();
+                visible = true;
+                usedSampleFallback = true;
+            }
+
+            Consumer actions = this.runtime && !options.drawManagementOverlay()
                 ? action -> this.dispatch(mountedWidget, generation, action)
                 : _ -> {};
 
             ((WidgetView) mountedWidget.view()).update(data, config, session, actions);
 
-            boolean visible = !this.runtime || definition.getVisibility().test(data, config, session);
             var anchorCanvas = screenCanvas;
 
             if (!visible) {
                 boolean changed = mountedWidget.slot().update(
                     this.stateStore.backgroundColor(definition),
                     mountedWidget.slot().localBounds(), 1, 1, 1,
-                    options.isSelected(definition), options.drawManagementOverlay(), false);
+                    options.isSelected(definition), options.drawManagementOverlay(), false, null);
 
                 var prepared = new PreparedWidget(mountedWidget, null, anchorCanvas, changed);
 
@@ -400,10 +410,19 @@ public final class WidgetHost {
                 anchorCanvas.y() - screenCanvas.y() + resolved.y(),
                 resolved.width(), resolved.height());
 
+            String badge = null;
+            if (options.drawManagementOverlay()) {
+                if (!enabled) {
+                    badge = "Disabled";
+                } else if (usedSampleFallback) {
+                    badge = "Sample";
+                }
+            }
+
             boolean changed = mountedWidget.slot().update(
                 this.stateStore.backgroundColor(definition),
                 localBounds, logicalWidth, logicalHeight, scale,
-                options.isSelected(definition), options.drawManagementOverlay(), true);
+                options.isSelected(definition), options.drawManagementOverlay(), true, badge);
 
             var result = new WidgetRenderResult(
                 definition, profile,
@@ -559,21 +578,9 @@ public final class WidgetHost {
     }
 
     private void updateRuntimePlacement(double mouseX, double mouseY) {
-        var drag = this.runtimePlacementDrag;
-
-        if (drag == null) {
-            return;
+        if (this.runtimePlacementDrag != null) {
+            this.runtimePlacementDrag.apply(this.stateStore, mouseX, mouseY, false);
         }
-
-        int x = (int) Math.round(mouseX - drag.pointerOffsetX() - drag.anchorCanvas().x());
-        int y = (int) Math.round(mouseY - drag.pointerOffsetY() - drag.anchorCanvas().y());
-
-        this.stateStore.setPlacement(
-            drag.definition(), drag.placementProfile(),
-            WidgetPlacement.fromAbsolute(
-                x, y, drag.anchorCanvas().width(), drag.anchorCanvas().height(),
-                drag.scaledWidth(), drag.scaledHeight()),
-            false);
     }
 
     private static final class MountedWidget {
@@ -645,15 +652,4 @@ public final class WidgetHost {
     }
 
     private record RuntimeWidgetHit(WidgetRenderResult result, WidgetCanvas anchorCanvas) {}
-
-    private record RuntimePlacementDrag(
-        WidgetDefinition<?, ?, ?> definition,
-        String placementProfile,
-        WidgetCanvas anchorCanvas,
-        double pointerOffsetX,
-        double pointerOffsetY,
-        int scaledWidth,
-        int scaledHeight,
-        int button
-    ) {}
 }

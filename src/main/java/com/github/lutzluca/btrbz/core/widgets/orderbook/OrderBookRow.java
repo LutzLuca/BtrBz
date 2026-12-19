@@ -191,7 +191,7 @@ final class OrderBookRow extends UiNode {
         this.text.begin();
         if (this.level.hint().isPresent()) {
             this.text.draw(graphics, font, this.marker, this.x + priceX - font.width(this.marker) - MARKER_GAP,
-                middleY, UiTokens.colors().textPrimary(), false);
+                middleY, UiTokens.colors().matched(), false);
         }
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {

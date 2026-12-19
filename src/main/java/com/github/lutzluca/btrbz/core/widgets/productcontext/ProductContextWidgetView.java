@@ -27,7 +27,7 @@ import net.minecraft.network.chat.Style;
 
 final class ProductContextWidgetView
     implements WidgetView<ProductContextWidgetData.Snapshot, ProductContextWidgetConfig, Void> {
-    private static final int COLUMN_GAP = 12;
+    private static final int COLUMN_GAP = 18;
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content()).gap(2);
 
     @Override

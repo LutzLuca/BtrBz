@@ -52,7 +52,8 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         Consumer<Action> actions
     ) {
         var font = Minecraft.getInstance().font;
-        var label = Component.literal("Alerts " + data.entries().size()).withStyle(UiStyles.heading());
+        var label = Component.literal("Alerts").withStyle(UiStyles.heading())
+            .append(Component.literal(" " + data.entries().size()).withStyle(UiStyles.muted()));
         int headerWidth = 14 + 3 + 7 + 4 + font.width(label) + 10;
         int width = headerWidth;
         if (!config.collapsed) {

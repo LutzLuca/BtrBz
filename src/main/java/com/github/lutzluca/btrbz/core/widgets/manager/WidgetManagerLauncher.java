@@ -136,12 +136,10 @@ public final class WidgetManagerLauncher {
         if (moved) {
             this.updatePlacement(click.x(), click.y(), canvas);
             this.stateStore.save();
+        } else if (screen instanceof WidgetEditorOwner editorOwner) {
+            this.runtime.openInPlaceEditor(editorOwner.btrbz$widgetEditor(), screen);
         } else {
-            var manager = this.runtime.createManagementScreen(screen);
-            if (screen instanceof WidgetManagerLauncherOwner owner) {
-                owner.btrbz$prepareManagerTransition();
-            }
-            GameUtils.setScreen(manager);
+            GameUtils.setScreen(this.runtime.createManagementScreen(screen));
         }
         return true;
     }

@@ -9,8 +9,10 @@ import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
+import org.jetbrains.annotations.Nullable;
 
 /** Thin widget placement and chrome container over {@link UiTransform}. */
 @Slf4j
@@ -25,6 +27,7 @@ public final class WidgetSlotComponent extends UiTransform {
     private int backgroundColor;
     private boolean selected;
     private boolean drawManagementOverlay;
+    private @Nullable String managementBadge;
 
     public WidgetSlotComponent(
         WidgetId widgetId,
@@ -54,7 +57,8 @@ public final class WidgetSlotComponent extends UiTransform {
         double scale,
         boolean selected,
         boolean drawManagementOverlay,
-        boolean visible
+        boolean visible,
+        @Nullable String managementBadge
     ) {
         boolean boundsChanged = !this.localBounds.equals(localBounds)
             || this.logicalWidth() != Math.max(1, logicalWidth)
@@ -66,6 +70,7 @@ public final class WidgetSlotComponent extends UiTransform {
         this.localBounds = localBounds;
         this.selected = selected;
         this.drawManagementOverlay = drawManagementOverlay;
+        this.managementBadge = managementBadge;
         this.interactive(!drawManagementOverlay);
         this.visible(visible);
         this.setTransform(logicalWidth, logicalHeight, scale);
@@ -103,12 +108,27 @@ public final class WidgetSlotComponent extends UiTransform {
             return;
         }
         var colors = UiTokens.colors();
-        int outline = this.selected ? colors.accent() : ARGB.multiplyAlpha(colors.border(), 0.9F);
+        if ("Disabled".equals(this.managementBadge)) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, 0x55090E16);
+        }
+
+        int outline = this.selected ? colors.accent() : ARGB.multiplyAlpha(colors.borderHover(), 0.9F);
         graphics.outline(this.x - 1, this.y - 1, this.width + 2, this.height + 2, outline);
 
         if (this.selected) {
             graphics.fill(this.x - 3, this.y - 3, this.x + 5, this.y + 5, colors.accent());
             graphics.outline(this.x - 3, this.y - 3, 8, 8, colors.panelBackground());
+        }
+
+        if (this.managementBadge != null && !this.managementBadge.isBlank()) {
+            var font = Minecraft.getInstance().font;
+            int badgeW = font.width(this.managementBadge) + 6;
+            int badgeH = font.lineHeight + 2;
+            int badgeX = this.x + this.width - badgeW - 2;
+            int badgeY = Math.max(2, this.y - badgeH - 2);
+            UiKitSurfaces.drawBorderedRoundedRect(
+                graphics, badgeX, badgeY, badgeW, badgeH, colors.surfaceRaised(), outline, 2);
+            graphics.text(font, this.managementBadge, badgeX + 3, badgeY + 1, colors.textSecondary(), false);
         }
     }
 }

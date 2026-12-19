@@ -1,35 +1,40 @@
 package com.github.lutzluca.btrbz.mixin;
 
+import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditorOwner;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncherOwner;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOwner;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
+import com.github.lutzluca.btrbz.screen.slot.VirtualSlotProjection;
+import com.github.lutzluca.btrbz.utils.GameUtils;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.world.inventory.Slot;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.world.inventory.Slot;
-import com.github.lutzluca.btrbz.BtrBz;
-import com.github.lutzluca.btrbz.utils.GameUtils;
-import com.github.lutzluca.btrbz.screen.ScreenTracker;
-import com.github.lutzluca.btrbz.screen.slot.VirtualSlotProjection;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
-import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
-import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
-import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOwner;
-import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
-import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncherOwner;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 
 @Mixin(AbstractContainerScreen.class)
-public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, WidgetManagerLauncherOwner {
+public abstract class AbstractContainerScreenMixin
+    implements WidgetHostOwner, WidgetManagerLauncherOwner, WidgetEditorOwner {
     @Unique
     private WidgetHost btrbz$host;
     @Unique
     private WidgetManagerLauncher btrbz$managerLauncher;
+    @Unique
+    private WidgetEditor btrbz$editor;
 
     @Override
     public WidgetHost btrbz$widgetHost() {
@@ -48,8 +53,35 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
         return this.btrbz$managerLauncher;
     }
 
+    @Unique
+    @Override
+    public WidgetEditor btrbz$widgetEditor() {
+        if (this.btrbz$editor == null) {
+            this.btrbz$editor = BtrBz.widgetRuntime().createInPlaceEditor();
+        }
+        return this.btrbz$editor;
+    }
+
+    @Unique
+    private boolean btrbz$isEditing() {
+        return this.btrbz$editor != null && this.btrbz$editor.isOpen();
+    }
+
     @Inject(method = "onClose", at = @At("HEAD"))
     private void onClose(CallbackInfo ci) {
+        this.btrbz$disposeAll();
+    }
+
+    @Inject(method = "removed", at = @At("HEAD"), require = 0)
+    private void onRemoved(CallbackInfo ci) {
+        this.btrbz$disposeAll();
+    }
+
+    @Unique
+    private void btrbz$disposeAll() {
+        if (this.btrbz$editor != null) {
+            this.btrbz$editor.close();
+        }
         if (this.btrbz$host != null) {
             this.btrbz$host.dispose();
         }
@@ -58,27 +90,34 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
         }
     }
 
-    @Inject(method = "removed", at = @At("HEAD"), require = 0)
-    private void onRemoved(CallbackInfo ci) {
-        if (this.btrbz$host != null) {
-            this.btrbz$host.dispose();
-        }
-        if (this.btrbz$managerLauncher != null) {
-            this.btrbz$managerLauncher.dispose();
+    @Inject(method = "getHoveredSlot", at = @At("HEAD"), cancellable = true)
+    private void suppressHoveredSlotWhileEditing(double mouseX, double mouseY, CallbackInfoReturnable<Slot> cir) {
+        if (this.btrbz$isEditing()) {
+            cir.setReturnValue(null);
         }
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void onRender(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        // Only Bazaar containers can host screen widgets. Rendering this host for other containers
-        // would alternate the shared session provider between screen and HUD contexts every frame.
         if (!ScreenTracker.inBazaar()) {
+            if (this.btrbz$isEditing()) {
+                this.btrbz$editor.close();
+            }
             return;
         }
 
         var client = Minecraft.getInstance();
         var canvas = new WidgetCanvas(
             0, 0, client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight());
+
+        if (this.btrbz$isEditing()) {
+            var results = this.btrbz$widgetHost().render(
+                graphics, mouseX, mouseY, delta,
+                canvas,
+                this.btrbz$editor.hostOptions(), GameUtils.screen());
+            this.btrbz$editor.renderOverlay(graphics, mouseX, mouseY, delta, canvas, results, 8);
+            return;
+        }
 
         this.btrbz$widgetHost().render(
             graphics, mouseX, mouseY, delta,
@@ -118,6 +157,11 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void onKeyPressed(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
+        if (this.btrbz$isEditing()) {
+            this.btrbz$editor.keyPressed(event);
+            cir.setReturnValue(true);
+            return;
+        }
         if (BtrBz.handleItemInfoKey((AbstractContainerScreen<?>) (Object) this, event)) {
             cir.setReturnValue(true);
             return;
@@ -139,6 +183,11 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
         double vAmt,
         CallbackInfoReturnable<Boolean> cir
     ) {
+        if (this.btrbz$isEditing()) {
+            this.btrbz$editor.mouseScrolled(mouseX, mouseY, hAmt, vAmt);
+            cir.setReturnValue(true);
+            return;
+        }
         if (!ScreenTracker.inBazaar()) {
             return;
         }
@@ -150,6 +199,11 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void onMouseClicked(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
+        if (this.btrbz$isEditing()) {
+            this.btrbz$editor.mouseClicked(event, doubleClick);
+            cir.setReturnValue(true);
+            return;
+        }
         if (BtrBz.handleItemInfoMouse((AbstractContainerScreen<?>) (Object) this, event)) {
             cir.setReturnValue(true);
             return;
@@ -166,6 +220,11 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
 
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void onMouseReleased(MouseButtonEvent event, CallbackInfoReturnable<Boolean> cir) {
+        if (this.btrbz$isEditing()) {
+            this.btrbz$editor.mouseReleased(event);
+            cir.setReturnValue(true);
+            return;
+        }
         if (!ScreenTracker.inBazaar()) {
             return;
         }
@@ -186,6 +245,11 @@ public abstract class AbstractContainerScreenMixin implements WidgetHostOwner, W
         double deltaY,
         CallbackInfoReturnable<Boolean> cir
     ) {
+        if (this.btrbz$isEditing()) {
+            this.btrbz$editor.mouseDragged(event, deltaX, deltaY);
+            cir.setReturnValue(true);
+            return;
+        }
         if (!ScreenTracker.inBazaar()) {
             return;
         }

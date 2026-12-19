@@ -156,26 +156,30 @@ public final class UiSlider extends UiNode {
         double ratio = this.max > this.min
             ? WidgetMath.clamp((this.value - this.min) / (this.max - this.min), 0.0, 1.0)
             : 0.0;
-        int innerW = Math.max(0, this.width - 2);
-        int fillW = (int) Math.round(innerW * ratio);
+        int trackLeft = this.x + 2;
+        int trackWidth = Math.max(1, this.width - 4);
+        int trackTop = this.y + this.height - 4;
+        int fillW = (int) Math.round(trackWidth * ratio);
+
+        graphics.fill(trackLeft, trackTop, trackLeft + trackWidth, trackTop + 2, colors.progressTrack());
         if (fillW > 0) {
-            int barColor = this.active
-                ? UiTokens.withAlpha(colors.accent(), hovered ? 0.30 : 0.22)
-                : colors.progressTrack();
-            graphics.fill(this.x + 1, this.y + 1, this.x + 1 + fillW, this.y + this.height - 1, barColor);
+            int barColor = !this.active
+                ? colors.textDisabled()
+                : hovered || focused ? colors.accentHover() : colors.accent();
+            graphics.fill(trackLeft, trackTop, trackLeft + fillW, trackTop + 2, barColor);
         }
 
-        int thumbTravel = Math.max(0, this.width - 4 - THUMB_WIDTH);
-        int thumbX = this.x + 2 + (int) Math.round(thumbTravel * ratio);
-        int thumbColor = !this.active
+        int notchWidth = 2;
+        int notchX = trackLeft + (int) Math.round(Math.max(0, trackWidth - notchWidth) * ratio);
+        int notchColor = !this.active
             ? colors.textDisabled()
-            : hovered || focused ? colors.accentHover() : colors.accent();
-        graphics.fill(thumbX, this.y + 2, thumbX + THUMB_WIDTH, this.y + this.height - 2, thumbColor);
+            : hovered || focused ? colors.textPrimary() : colors.accentHover();
+        graphics.fill(notchX, trackTop - 2, notchX + notchWidth, trackTop + 2, notchColor);
 
         var font = Minecraft.getInstance().font;
         var label = this.formatter.apply(this.value);
         int textX = this.x + (this.width - font.width(label)) / 2;
-        int textY = this.y + (this.height - font.lineHeight) / 2;
+        int textY = this.y + Math.max(2, (this.height - 4 - font.lineHeight) / 2);
         int textColor = this.active ? colors.textPrimary() : colors.textDisabled();
         this.retained.draw(graphics, font, label.getVisualOrderText(), textX, textY, textColor, false);
     }

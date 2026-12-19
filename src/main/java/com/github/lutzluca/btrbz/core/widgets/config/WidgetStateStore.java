@@ -4,34 +4,72 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import java.util.function.IntSupplier;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
-import java.util.Objects;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
+import org.jetbrains.annotations.Nullable;
 
 /** Shared root-scale persistence plus generic access to definition-owned frame config. */
 public final class WidgetStateStore {
     private final Supplier<WidgetsConfig> configSupplier;
     private final Runnable saveAction;
     private final IntSupplier themeBackground;
+    private final @Nullable Map<WidgetId, WidgetFrameConfig> isolatedFrames;
     private final Map<WidgetId, CacheToken> frameChanges = new HashMap<>();
     @Getter
     @Accessors(fluent = true)
     private final CacheToken globalFrameChanges = CacheToken.named("widget-frame.global");
 
     public WidgetStateStore(Supplier<WidgetsConfig> configSupplier, Runnable saveAction) {
-        this(configSupplier, saveAction, () -> UiStyles.palette().panelBackground());
+        this(configSupplier, saveAction, () -> UiStyles.palette().panelBackground(), false);
     }
 
     public WidgetStateStore(Supplier<WidgetsConfig> configSupplier, Runnable saveAction, IntSupplier themeBackground) {
+        this(configSupplier, saveAction, themeBackground, false);
+    }
+
+    private WidgetStateStore(
+        Supplier<WidgetsConfig> configSupplier,
+        Runnable saveAction,
+        IntSupplier themeBackground,
+        boolean isolated
+    ) {
         this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
         this.saveAction = Objects.requireNonNull(saveAction, "saveAction");
         this.themeBackground = Objects.requireNonNull(themeBackground, "themeBackground");
+        this.isolatedFrames = isolated ? new HashMap<>() : null;
+    }
+
+    /** Creates an isolated store for previews and Storybook that never mutates live widget frames. */
+    public static WidgetStateStore isolated(WidgetsConfig config) {
+        Objects.requireNonNull(config, "config");
+        return new WidgetStateStore(() -> config, () -> {}, () -> UiStyles.palette().panelBackground(), true);
+    }
+
+    private WidgetFrameConfig frameFor(WidgetDefinition<?, ?, ?> definition) {
+        if (this.isolatedFrames == null) {
+            return definition.frame();
+        }
+        return this.isolatedFrames.computeIfAbsent(definition.getId(), _ -> copyFrame(definition.frame()));
+    }
+
+    private static WidgetFrameConfig copyFrame(WidgetFrameConfig source) {
+        var defaultPlacement = source.placements.getOrDefault(
+            "default", WidgetPlacement.fromAbsolute(0, 0, 1, 1, 1, 1));
+        var copy = new WidgetFrameConfig(defaultPlacement);
+        copy.enabled = source.enabled;
+        copy.placements = new LinkedHashMap<>(source.placements);
+        copy.overrideScale = source.overrideScale;
+        copy.scale = source.scale;
+        copy.backgroundOverride = source.backgroundOverride;
+        return copy;
     }
 
     public CacheToken frameChanges(WidgetId id) {
@@ -154,14 +192,14 @@ public final class WidgetStateStore {
     }
 
     public WidgetPlacement placement(WidgetDefinition<?, ?, ?> definition, String profile) {
-        var frame = definition.frame();
+        var frame = this.frameFor(definition);
 
         return frame.placements.getOrDefault(profile, frame.placements.getOrDefault(
             "default", definition.defaultFrame().placements.get("default")));
     }
 
     public boolean isActive(WidgetDefinition<?, ?, ?> definition) {
-        return definition.frame().enabled;
+        return this.frameFor(definition).enabled;
     }
 
     public void setActive(WidgetDefinition<?, ?, ?> definition, boolean active) {
@@ -169,7 +207,7 @@ public final class WidgetStateStore {
     }
 
     public void setActive(WidgetDefinition<?, ?, ?> definition, boolean active, boolean persist) {
-        definition.frame().enabled = active;
+        this.frameFor(definition).enabled = active;
         this.invalidate(definition, "widget enablement changed");
 
         if (persist) {
@@ -183,7 +221,7 @@ public final class WidgetStateStore {
         WidgetPlacement placement,
         boolean persist
     ) {
-        definition.frame().placements.put(profile, placement);
+        this.frameFor(definition).placements.put(profile, placement);
         this.invalidate(definition, "widget placement changed");
 
         if (persist) {
@@ -203,11 +241,11 @@ public final class WidgetStateStore {
     }
 
     public double widgetScale(WidgetDefinition<?, ?, ?> definition) {
-        return WidgetScaleResolver.clampScale(definition.frame().scale);
+        return WidgetScaleResolver.clampScale(this.frameFor(definition).scale);
     }
 
     public boolean hasWidgetScaleOverride(WidgetDefinition<?, ?, ?> definition) {
-        return definition.frame().overrideScale;
+        return this.frameFor(definition).overrideScale;
     }
 
     public void setWidgetScaleOverride(WidgetDefinition<?, ?, ?> definition, boolean enabled) {
@@ -219,7 +257,7 @@ public final class WidgetStateStore {
         boolean enabled,
         boolean persist
     ) {
-        definition.frame().overrideScale = enabled;
+        this.frameFor(definition).overrideScale = enabled;
         this.invalidate(definition, "widget scale override changed");
 
         if (persist) {
@@ -232,7 +270,7 @@ public final class WidgetStateStore {
     }
 
     public void setWidgetScale(WidgetDefinition<?, ?, ?> definition, double value, boolean persist) {
-        definition.frame().scale = WidgetScaleResolver.clampScale(value);
+        this.frameFor(definition).scale = WidgetScaleResolver.clampScale(value);
         this.invalidate(definition, "widget scale changed");
 
         if (persist) {
@@ -245,7 +283,7 @@ public final class WidgetStateStore {
     }
 
     public void resetWidgetScale(WidgetDefinition<?, ?, ?> definition, boolean persist) {
-        var frame = definition.frame();
+        var frame = this.frameFor(definition);
         var defaults = definition.defaultFrame();
 
         frame.overrideScale = defaults.overrideScale;
@@ -270,7 +308,7 @@ public final class WidgetStateStore {
     }
 
     public boolean hasBackgroundOverride(WidgetDefinition<?, ?, ?> definition) {
-        return definition.frame().backgroundOverride != null;
+        return this.frameFor(definition).backgroundOverride != null;
     }
 
     public void setBackgroundOverride(WidgetDefinition<?, ?, ?> definition, boolean enabled) {
@@ -282,7 +320,7 @@ public final class WidgetStateStore {
         boolean enabled,
         boolean persist
     ) {
-        definition.frame().backgroundOverride = enabled ? this.backgroundColor(definition) : null;
+        this.frameFor(definition).backgroundOverride = enabled ? this.backgroundColor(definition) : null;
         this.invalidate(definition, "widget background override changed");
 
         if (persist) {
@@ -291,7 +329,7 @@ public final class WidgetStateStore {
     }
 
     public int backgroundColor(WidgetDefinition<?, ?, ?> definition) {
-        var override = definition.frame().backgroundOverride;
+        var override = this.frameFor(definition).backgroundOverride;
         return override == null ? this.globalBackgroundColor() : override;
     }
 
@@ -300,7 +338,7 @@ public final class WidgetStateStore {
     }
 
     public void setBackgroundColor(WidgetDefinition<?, ?, ?> definition, int color, boolean persist) {
-        definition.frame().backgroundOverride = color;
+        this.frameFor(definition).backgroundOverride = color;
         this.invalidate(definition, "widget background changed");
 
         if (persist) {
@@ -313,7 +351,7 @@ public final class WidgetStateStore {
     }
 
     public void resetBackgroundColor(WidgetDefinition<?, ?, ?> definition, boolean persist) {
-        var frame = definition.frame();
+        var frame = this.frameFor(definition);
         var defaults = definition.defaultFrame();
 
         frame.backgroundOverride = defaults.backgroundOverride;
@@ -330,7 +368,7 @@ public final class WidgetStateStore {
 
     public void resetFrame(WidgetDefinition<?, ?, ?> definition, boolean persist) {
         var source = definition.defaultFrame();
-        var target = definition.frame();
+        var target = this.frameFor(definition);
 
         target.enabled = source.enabled;
         target.placements.clear();

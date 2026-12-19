@@ -40,6 +40,7 @@ public final class UiKitButton extends UiNode {
     private Component message;
     private boolean active = true;
     private boolean selected;
+    private boolean leftAligned;
 
     private @Nullable Component cachedMessage;
     private FormattedCharSequence cachedText = FormattedCharSequence.EMPTY;
@@ -142,6 +143,11 @@ public final class UiKitButton extends UiNode {
 
     public UiKitButton selected(boolean selected) {
         this.selected = selected;
+        return this;
+    }
+
+    public UiKitButton leftAligned(boolean leftAligned) {
+        this.leftAligned = leftAligned;
         return this;
     }
 
@@ -260,15 +266,15 @@ public final class UiKitButton extends UiNode {
         }
 
         int contentW = iconW + gap + (hasText ? font.width(this.cachedText) : 0);
-        int contentX = this.x + (this.width - contentW) / 2;
+        int contentX = this.leftAligned
+            ? this.x + CONTENT_INSET + 2
+            : this.x + (this.width - contentW) / 2;
 
         int fg = !this.active
             ? colors.textDisabled()
             : this.variant == Variant.PRIMARY
                 ? colors.onAccent()
-                : this.variant == Variant.SUBTLE || this.variant == Variant.COMPACT
-                    ? (hovered || focused || this.selected ? colors.textPrimary() : colors.textSecondary())
-                    : colors.textPrimary();
+                : hovered || focused || this.selected ? colors.textPrimary() : colors.textSecondary();
 
         if (this.icon != null) {
             this.icon.draw(graphics, contentX, this.y + (this.height - this.iconSize) / 2, this.iconSize, fg);

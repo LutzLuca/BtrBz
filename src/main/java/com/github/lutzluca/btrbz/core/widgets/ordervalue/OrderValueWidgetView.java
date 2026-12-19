@@ -111,11 +111,12 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
         }
 
         private void update(long amount) {
-            var text = Component.literal(number(amount) + " coins").withStyle(UiStyles.money());
+            var amountPart = Component.literal(number(amount)).withStyle(UiStyles.money());
             if (this.emphasized) {
-                text.withStyle(ChatFormatting.BOLD);
+                amountPart.withStyle(ChatFormatting.BOLD);
             }
-            this.value.text(text);
+            var suffix = Component.literal(" coins").withStyle(UiStyles.muted());
+            this.value.text(amountPart.append(suffix));
         }
     }
 }

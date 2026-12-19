@@ -61,8 +61,8 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
             ? UiTokens.colors().error()
             : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().success();
         String display = formattedValue(data, config.numberStyle);
-
-        var valueText = Component.literal(display).withStyle(UiStyles.money());
+        var valueText = Component.literal(number(data.used(), config.numberStyle)).withStyle(UiStyles.money())
+            .append(Component.literal(" / " + number(data.limit(), config.numberStyle)).withStyle(UiStyles.muted()));
         var headerText = Component.literal(UiGlyphs.DOT + " ").withStyle(UiStyles.color(color))
             .append(Component.literal("Daily Limit").withStyle(UiStyles.heading()));
         this.header.text(headerText);

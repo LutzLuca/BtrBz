@@ -1,0 +1,687 @@
+package com.github.lutzluca.btrbz.core.widgets.manager;
+
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiCheckbox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDragGesture;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.WidgetId;
+import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Reusable widget editor controller shared by in-place Bazaar/Sign overlays, standalone
+ * {@link WidgetManagementScreen}, and Storybook.
+ */
+public final class WidgetEditor {
+    private static final int INSPECTOR_WIDTH = 236;
+    private static final int MARGIN = 8;
+
+    private final WidgetRegistry registry;
+    private final WidgetStateStore stateStore;
+    private final boolean modalInPlace;
+    private final Runnable onClosed;
+
+    private final UiDragGesture dragGesture = new UiDragGesture(2.0);
+    private final Map<WidgetId, String> profileOverrides = new LinkedHashMap<>();
+
+    private boolean open;
+    private boolean dockLeft;
+    private boolean collapsed;
+    private List<WidgetDefinition<?, ?, ?>> editableWidgets = List.of();
+    private @Nullable WidgetId selectedWidget;
+    private @Nullable WidgetManagerEditSession editSession;
+
+    private @Nullable UiHost<UiFlow> inspectorHost;
+    private WidgetBounds inspectorBounds = new WidgetBounds(0, 0, 1, 1);
+    private double inspectorScrollOffset;
+    private @Nullable UiScrollView inspectorScroll;
+
+    private @Nullable UiHost<UiFlow> statusBarHost;
+    private WidgetBounds statusBarBounds = new WidgetBounds(0, 0, 1, 1);
+
+    private WidgetCanvas lastCanvas = new WidgetCanvas(0, 0, 1, 1);
+    private List<WidgetRenderResult> lastResults = List.of();
+    private @Nullable WidgetPlacementDrag activeDrag;
+
+    public WidgetEditor(
+        WidgetRegistry registry,
+        WidgetStateStore stateStore,
+        boolean modalInPlace,
+        Runnable onClosed
+    ) {
+        this.registry = Objects.requireNonNull(registry, "registry");
+        this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
+        this.modalInPlace = modalInPlace;
+        this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
+    }
+
+    public boolean isOpen() {
+        return this.open;
+    }
+
+    public @Nullable WidgetId selectedWidget() {
+        return this.selectedWidget;
+    }
+
+    public void open(
+        List<WidgetDefinition<?, ?, ?>> widgets,
+        Map<WidgetId, String> profiles,
+        @Nullable WidgetId initialSelection
+    ) {
+        if (this.editSession == null || this.editSession.closed()) {
+            this.editSession = new WidgetManagerEditSession(this.stateStore::save);
+        }
+        this.open = true;
+        this.setScope(widgets, profiles, initialSelection);
+    }
+
+    public void setScope(
+        List<WidgetDefinition<?, ?, ?>> widgets,
+        Map<WidgetId, String> profiles,
+        @Nullable WidgetId initialSelection
+    ) {
+        this.editableWidgets = List.copyOf(widgets);
+        this.profileOverrides.clear();
+        this.profileOverrides.putAll(profiles);
+        this.activeDrag = null;
+        this.dragGesture.cancel();
+
+        if (initialSelection != null && this.containsWidget(initialSelection)) {
+            this.selectedWidget = initialSelection;
+        } else if (this.selectedWidget == null || !this.containsWidget(this.selectedWidget)) {
+            this.selectedWidget = this.editableWidgets.isEmpty() ? null : this.editableWidgets.getFirst().getId();
+        }
+
+        this.rebuildInspector();
+        this.rebuildStatusBar();
+    }
+
+    public void close() {
+        if (!this.open && this.editSession == null) {
+            return;
+        }
+        this.open = false;
+        this.activeDrag = null;
+        this.dragGesture.cancel();
+        this.disposeHosts();
+
+        var session = this.editSession;
+        this.editSession = null;
+        if (session != null) {
+            session.close();
+        }
+        this.onClosed.run();
+    }
+
+    public WidgetHostOptions hostOptions() {
+        var rendered = new LinkedHashSet<WidgetId>();
+        for (var widget : this.editableWidgets) {
+            rendered.add(widget.getId());
+        }
+        return WidgetHostOptions.management(this.selectedWidget, rendered, this.profileOverrides);
+    }
+
+    public void renderOverlay(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        WidgetCanvas canvas,
+        List<WidgetRenderResult> results,
+        int topInset
+    ) {
+        if (!this.open) {
+            return;
+        }
+        this.lastCanvas = canvas;
+        this.lastResults = List.copyOf(results);
+
+        if (this.modalInPlace) {
+            this.ensureStatusBar();
+            this.layoutAndRenderStatusBar(graphics, mouseX, mouseY, partialTick, canvas, topInset);
+        }
+
+        if (!this.collapsed) {
+            this.ensureInspector();
+            this.layoutAndRenderInspector(graphics, mouseX, mouseY, partialTick, canvas, topInset);
+        } else if (!this.modalInPlace) {
+            this.ensureStatusBar();
+            this.layoutAndRenderStatusBar(graphics, mouseX, mouseY, partialTick, canvas, topInset);
+        }
+
+        if (this.statusBarHost != null && this.statusBarBounds.contains(mouseX, mouseY)) {
+            this.statusBarHost.renderTooltip(graphics, mouseX, mouseY);
+        } else if (!this.collapsed && this.inspectorHost != null && this.inspectorBounds.contains(mouseX, mouseY)) {
+            this.inspectorHost.renderTooltip(graphics, mouseX, mouseY);
+        }
+    }
+
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (!this.open) {
+            return false;
+        }
+
+        if (this.statusBarHost != null && this.statusBarBounds.contains(event.x(), event.y())) {
+            this.statusBarHost.mouseClicked(event, doubled);
+            return true;
+        }
+
+        if (!this.collapsed && this.inspectorHost != null
+            && (this.inspectorHost.hasOverlays() || this.inspectorBounds.contains(event.x(), event.y()))) {
+            this.inspectorHost.mouseClicked(event, doubled);
+            return true;
+        }
+
+        if (InputCompat.isPrimaryClick(event)) {
+            var hit = this.hitResult(event.x(), event.y());
+            if (hit != null) {
+                var id = hit.definition().getId();
+                if (!id.equals(this.selectedWidget)) {
+                    this.selectedWidget = id;
+                    this.rebuildInspector();
+                }
+                this.dragGesture.begin(event.x(), event.y());
+                this.activeDrag = WidgetPlacementDrag.begin(
+                    hit, this.lastCanvas, event.x(), event.y(), event.button());
+                return true;
+            }
+        }
+
+        return this.modalInPlace;
+    }
+
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (!this.open) {
+            return false;
+        }
+
+        if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
+            if (this.dragGesture.update(event.x(), event.y())) {
+                this.activeDrag.apply(this.stateStore, event.x(), event.y(), false);
+                this.markDirty();
+            }
+            return true;
+        }
+
+        if (this.statusBarHost != null && this.statusBarHost.isCapturingMouse()) {
+            this.statusBarHost.mouseDragged(event, deltaX, deltaY);
+            return true;
+        }
+
+        if (!this.collapsed && this.inspectorHost != null && this.inspectorHost.isCapturingMouse()) {
+            this.inspectorHost.mouseDragged(event, deltaX, deltaY);
+            return true;
+        }
+
+        return this.modalInPlace;
+    }
+
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (!this.open) {
+            return false;
+        }
+
+        if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
+            boolean moved = this.dragGesture.end();
+            if (moved) {
+                this.activeDrag.apply(this.stateStore, event.x(), event.y(), false);
+                this.markDirty();
+            }
+            this.activeDrag = null;
+            return true;
+        }
+
+        if (this.statusBarHost != null && this.statusBarHost.isCapturingMouse()) {
+            this.statusBarHost.mouseReleased(event);
+            return true;
+        }
+
+        if (!this.collapsed && this.inspectorHost != null && this.inspectorHost.isCapturingMouse()) {
+            this.inspectorHost.mouseReleased(event);
+            return true;
+        }
+
+        return this.modalInPlace;
+    }
+
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (!this.open) {
+            return false;
+        }
+
+        if (!this.collapsed && this.inspectorHost != null && this.inspectorBounds.contains(mouseX, mouseY)) {
+            this.inspectorHost.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+            return true;
+        }
+
+        return this.modalInPlace;
+    }
+
+    public boolean keyPressed(KeyEvent event) {
+        if (!this.open) {
+            return false;
+        }
+
+        if (InputCompat.isEscapeKey(event)) {
+            if (this.inspectorHost != null && this.inspectorHost.hasOverlays()) {
+                this.inspectorHost.popOverlay();
+                return true;
+            }
+            this.close();
+            return true;
+        }
+
+        if (!this.collapsed && this.inspectorHost != null && this.inspectorHost.keyPressed(event)) {
+            return true;
+        }
+
+        return this.modalInPlace;
+    }
+
+    public boolean keyReleased(KeyEvent event) {
+        return this.open && this.modalInPlace;
+    }
+
+    public boolean charTyped(CharacterEvent event) {
+        if (!this.open) {
+            return false;
+        }
+        if (!this.collapsed && this.inspectorHost != null && this.inspectorHost.charTyped(event)) {
+            return true;
+        }
+        return this.modalInPlace;
+    }
+
+    private void markDirty() {
+        if (this.editSession != null && !this.editSession.closed()) {
+            this.editSession.markDirty();
+        }
+    }
+
+    private boolean containsWidget(WidgetId id) {
+        for (var widget : this.editableWidgets) {
+            if (widget.getId().equals(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private @Nullable WidgetDefinition<?, ?, ?> findSelected() {
+        if (this.selectedWidget == null) {
+            return null;
+        }
+        for (var widget : this.editableWidgets) {
+            if (widget.getId().equals(this.selectedWidget)) {
+                return widget;
+            }
+        }
+        return this.registry.find(this.selectedWidget).orElse(null);
+    }
+
+    private @Nullable WidgetRenderResult hitResult(double x, double y) {
+        for (int index = this.lastResults.size() - 1; index >= 0; index--) {
+            var result = this.lastResults.get(index);
+            if (result.bounds().contains(x, y)) {
+                return result;
+            }
+        }
+        return null;
+    }
+
+    private void ensureStatusBar() {
+        if (this.statusBarHost == null) {
+            this.rebuildStatusBar();
+        }
+    }
+
+    private void rebuildStatusBar() {
+        if (this.statusBarHost != null) {
+            this.statusBarHost.dispose();
+            this.statusBarHost = null;
+        }
+        if (!this.open) {
+            return;
+        }
+
+        var bar = UiFlow.horizontal(UiSizing.content(), UiSizing.content())
+            .padding(UiInsets.both(8, 4))
+            .gap(6)
+            .verticalAlignment(UiAlign.Vertical.CENTER);
+        bar.surface(UiKitSurfaces.defaultPanel());
+
+        if (this.modalInPlace) {
+            bar.child(new UiLabel(
+                Component.literal("Editing Widgets").withStyle(UiStyles.heading()),
+                UiTokens.colors().textPrimary()));
+            bar.child(new UiLabel(
+                Component.literal("Drag to move " + UiGlyphs.MIDDOT + " Esc to finish"),
+                UiTokens.colors().textMuted()));
+        }
+
+        var toggleInspector = UiKitButton.subtle(
+            this.collapsed ? "Show Inspector" : "Hide Inspector",
+            () -> {
+                this.collapsed = !this.collapsed;
+                this.rebuildStatusBar();
+                if (!this.collapsed) {
+                    this.rebuildInspector();
+                }
+            });
+        bar.child(toggleInspector);
+
+        if (this.modalInPlace) {
+            bar.child(UiKitButton.primary("Done", this::close));
+        }
+
+        this.statusBarHost = new UiHost<>(bar, 0, 0, 1, 1);
+    }
+
+    private void layoutAndRenderStatusBar(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        WidgetCanvas canvas,
+        int topInset
+    ) {
+        if (this.statusBarHost == null) {
+            return;
+        }
+        var measured = this.statusBarHost.root().measure(UiSize.of(Math.max(100, canvas.width() - 16), 40));
+        int barX = canvas.x() + Math.max(MARGIN, (canvas.width() - measured.width()) / 2);
+        int barY = canvas.y() + Math.max(MARGIN, topInset);
+        this.statusBarBounds = new WidgetBounds(barX, barY, measured.width(), measured.height());
+        this.statusBarHost.moveAndResize(barX, barY, measured.width(), measured.height());
+        this.statusBarHost.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void ensureInspector() {
+        if (this.inspectorHost == null) {
+            this.rebuildInspector();
+        }
+    }
+
+    private void rebuildInspector() {
+        if (this.inspectorScroll != null) {
+            this.inspectorScrollOffset = this.inspectorScroll.scrollOffset();
+        }
+        if (this.inspectorHost != null) {
+            this.inspectorHost.dispose();
+            this.inspectorHost = null;
+            this.inspectorScroll = null;
+        }
+        if (!this.open || this.collapsed) {
+            return;
+        }
+
+        var colors = UiTokens.colors();
+        var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100))
+            .padding(UiInsets.of(8))
+            .gap(6);
+        root.surface(UiKitSurfaces.borderedCard(
+            colors.surface(), colors.border(), UiTokens.density().panelRadius()));
+
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        header.child(new UiLabel(
+            Component.literal("Widgets").withStyle(UiStyles.heading()),
+            colors.textPrimary()));
+        header.child(BazaarUi.spacer());
+        var dockButton = UiKitButton.subtle(this.dockLeft ? "Right" : "Left", () -> {
+            this.dockLeft = !this.dockLeft;
+            this.rebuildInspector();
+        });
+        dockButton.tooltip(WidgetTooltips.wrapped(
+            this.dockLeft ? "Dock inspector on the right edge" : "Dock inspector on the left edge"));
+        header.child(dockButton);
+        header.child(UiKitButton.subtleIcon(UiIcons.MINUS, 9, Component.literal("Collapse inspector"), () -> {
+            this.collapsed = true;
+            this.rebuildInspector();
+            this.rebuildStatusBar();
+        }));
+        root.child(header);
+        root.child(new UiDivider());
+
+        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
+
+        var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
+        for (var widget : this.editableWidgets) {
+            boolean active = this.stateStore.isActive(widget);
+            var dot = Component.literal(UiGlyphs.DOT + " ")
+                .withStyle(UiStyles.color(active ? colors.success() : colors.textDisabled()));
+            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName()));
+            var button = UiKitButton.text(label, _ -> {
+                if (!widget.getId().equals(this.selectedWidget)) {
+                    this.selectedWidget = widget.getId();
+                    this.rebuildInspector();
+                }
+            });
+            button.horizontalSizing(UiSizing.fill(100));
+            button.leftAligned(true);
+            button.selected(widget.getId().equals(this.selectedWidget));
+            widgetList.child(button);
+        }
+        body.child(widgetList);
+
+        var selected = this.findSelected();
+        if (selected != null) {
+            body.child(new UiDivider());
+            this.appendSelectedControls(body, selected);
+        }
+
+        body.child(new UiDivider());
+        this.appendGlobalControls(body);
+
+        this.inspectorScroll = new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), body)
+            .restoreScrollOffset(this.inspectorScrollOffset);
+        root.child(this.inspectorScroll);
+
+        this.inspectorHost = new UiHost<>(root, 0, 0, INSPECTOR_WIDTH, 200);
+    }
+
+    private void appendSelectedControls(UiFlow body, WidgetDefinition<?, ?, ?> selected) {
+        var colors = UiTokens.colors();
+        body.child(new UiLabel(
+            Component.literal(selected.getDisplayName()).withStyle(UiStyles.heading()),
+            colors.textPrimary()));
+        if (!selected.getDescription().isBlank()) {
+            body.child(new UiWrappedLabel(Component.literal(selected.getDescription()), colors.textMuted()));
+        }
+
+        var enabledToggle = new UiCheckbox(
+            Component.literal("Enabled"),
+            this.stateStore.isActive(selected),
+            checked -> {
+                this.stateStore.setActive(selected, checked, false);
+                this.markDirty();
+                this.rebuildInspector();
+            });
+        enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported screens."));
+        body.child(enabledToggle);
+
+        var profileKeys = selected.placementProfileKeys();
+        String currentProfile = this.currentProfile(selected);
+        if (profileKeys.size() > 1) {
+            var profileBtn = UiKitButton.text(
+                Component.literal("Profile: " + selected.placementProfileLabel(currentProfile)),
+                _ -> {
+                    int idx = profileKeys.indexOf(currentProfile);
+                    String next = profileKeys.get((idx + 1) % profileKeys.size());
+                    this.profileOverrides.put(selected.getId(), next);
+                    this.rebuildInspector();
+                });
+            profileBtn.horizontalSizing(UiSizing.fill(100));
+            profileBtn.tooltip(WidgetTooltips.wrapped("Switch which screen placement profile is being edited."));
+            body.child(profileBtn);
+        }
+
+        boolean customScale = this.stateStore.hasWidgetScaleOverride(selected);
+        var overrideToggle = new UiCheckbox(
+            Component.literal("Custom scale"),
+            customScale,
+            checked -> {
+                this.stateStore.setWidgetScaleOverride(selected, checked, false);
+                this.markDirty();
+                this.rebuildInspector();
+            });
+        body.child(overrideToggle);
+
+        if (customScale) {
+            var scaleSlider = new UiSlider(
+                WidgetScaleResolver.MIN_SCALE,
+                WidgetScaleResolver.MAX_SCALE,
+                0.05,
+                this.stateStore.widgetScale(selected),
+                value -> Component.literal(String.format(Locale.ROOT, "Scale %.2fx", value)),
+                value -> {
+                    this.stateStore.setWidgetScale(selected, value, false);
+                    this.markDirty();
+                });
+            body.child(scaleSlider);
+        }
+
+        var settingsPanel = selected.settingsPanel(this::markDirty);
+        if (settingsPanel != null) {
+            body.child(new UiDivider());
+            body.child(new UiLabel(Component.literal("Settings"), colors.textMuted()));
+            body.child(settingsPanel);
+        }
+
+        var resetRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(4);
+        var resetPos = UiKitButton.text("Reset pos", () -> {
+            this.stateStore.resetPlacement(selected, currentProfile, false);
+            this.markDirty();
+        });
+        resetPos.horizontalSizing(UiSizing.expand(50));
+        var resetAll = UiKitButton.text(
+            Component.literal("Reset all").withStyle(UiStyles.color(colors.error())),
+            _ -> {
+                this.stateStore.resetAll(selected, false);
+                this.markDirty();
+                this.rebuildInspector();
+            });
+        resetAll.horizontalSizing(UiSizing.expand(50));
+        resetRow.child(resetPos);
+        resetRow.child(resetAll);
+        body.child(resetRow);
+    }
+
+    private void appendGlobalControls(UiFlow body) {
+        var colors = UiTokens.colors();
+        body.child(new UiLabel(Component.literal("Global"), colors.textMuted()));
+
+        var globalScale = new UiSlider(
+            WidgetScaleResolver.MIN_SCALE,
+            WidgetScaleResolver.MAX_SCALE,
+            0.05,
+            this.stateStore.globalFineTuneScale(),
+            value -> Component.literal(String.format(Locale.ROOT, "Global scale %.2fx", value)),
+            value -> {
+                this.stateStore.setGlobalFineTuneScale(value, false);
+                this.markDirty();
+            });
+        body.child(globalScale);
+
+        var altDrag = new UiCheckbox(
+            Component.literal("Alt-drag in Bazaar"),
+            this.stateStore.runtimeDragging(),
+            checked -> {
+                this.stateStore.setRuntimeDragging(checked, false);
+                this.markDirty();
+            });
+        body.child(altDrag);
+
+        var showLauncher = new UiCheckbox(
+            Component.literal("Show edit launcher"),
+            this.stateStore.managerLauncherVisible(),
+            checked -> {
+                this.stateStore.setManagerLauncherVisible(checked, false);
+                this.markDirty();
+            });
+        body.child(showLauncher);
+    }
+
+    private String currentProfile(WidgetDefinition<?, ?, ?> definition) {
+        String override = this.profileOverrides.get(definition.getId());
+        if (override != null) {
+            return override;
+        }
+        return definition.placementProfileKeys().isEmpty() ? "default" : definition.placementProfileKeys().getFirst();
+    }
+
+    private void layoutAndRenderInspector(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        WidgetCanvas canvas,
+        int topInset
+    ) {
+        if (this.inspectorHost == null) {
+            return;
+        }
+        int width = Math.min(INSPECTOR_WIDTH, Math.max(160, canvas.width() - MARGIN * 2));
+        int top = canvas.y() + Math.max(MARGIN, topInset + (this.modalInPlace ? 32 : 0));
+        int maxHeight = Math.max(120, canvas.y() + canvas.height() - top - MARGIN);
+        int x = this.dockLeft
+            ? canvas.x() + MARGIN
+            : canvas.x() + canvas.width() - width - MARGIN;
+
+        this.inspectorBounds = new WidgetBounds(x, top, width, maxHeight);
+        this.inspectorHost.moveAndResize(x, top, width, maxHeight);
+        this.inspectorHost.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void disposeHosts() {
+        if (this.inspectorHost != null) {
+            this.inspectorHost.dispose();
+            this.inspectorHost = null;
+            this.inspectorScroll = null;
+        }
+        if (this.statusBarHost != null) {
+            this.statusBarHost.dispose();
+            this.statusBarHost = null;
+        }
+    }
+}
