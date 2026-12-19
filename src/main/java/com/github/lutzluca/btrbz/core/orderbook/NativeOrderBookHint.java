@@ -103,7 +103,7 @@ public final class NativeOrderBookHint {
                     : "Remaining unknown";
                 lines.add(++index, Component.literal("  - Your orders: ").withStyle(ChatFormatting.GRAY)
                     .append(Component.literal(Utils.formatDecimal(match.count(), 0, true)).withStyle(primary))
-                    .append(Component.literal(" · ").withStyle(ChatFormatting.GRAY))
+                    .append(Component.literal(", ").withStyle(ChatFormatting.GRAY))
                     .append(Component.literal(items).withStyle(primary)));
             } else {
                 lines.set(index, original.copy().append(

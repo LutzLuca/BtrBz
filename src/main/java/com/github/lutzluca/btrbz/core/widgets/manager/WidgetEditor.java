@@ -12,11 +12,12 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
-import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
@@ -32,19 +33,23 @@ import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
-import java.util.ArrayList;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -63,8 +68,11 @@ public final class WidgetEditor {
     private final UiDragGesture dragGesture = new UiDragGesture(2.0);
     private final Map<WidgetId, String> profileOverrides = new LinkedHashMap<>();
 
+    private final Set<WidgetId> canvasVisibleWidgets = new HashSet<>();
+    private final Set<Integer> swallowedReleaseButtons = new HashSet<>();
+    private boolean resetArmed;
     private boolean open;
-    private boolean dockLeft;
+    private @Nullable InspectorPosition inspectorPosition;
     private boolean collapsed;
     private List<WidgetDefinition<?, ?, ?>> editableWidgets = List.of();
     private @Nullable WidgetId selectedWidget;
@@ -107,18 +115,23 @@ public final class WidgetEditor {
         Map<WidgetId, String> profiles,
         @Nullable WidgetId initialSelection
     ) {
+        this.open(widgets, profiles, initialSelection, widgets.stream().map(WidgetDefinition::getId).toList());
+    }
+
+    void open(
+        List<WidgetDefinition<?, ?, ?>> widgets,
+        Map<WidgetId, String> profiles,
+        @Nullable WidgetId initialSelection,
+        List<WidgetId> initiallyVisible
+    ) {
         if (this.editSession == null || this.editSession.closed()) {
             this.editSession = new WidgetManagerEditSession(this.stateStore::save);
         }
         this.open = true;
-        this.setScope(widgets, profiles, initialSelection);
-    }
-
-    public void setScope(
-        List<WidgetDefinition<?, ?, ?>> widgets,
-        Map<WidgetId, String> profiles,
-        @Nullable WidgetId initialSelection
-    ) {
+        this.canvasVisibleWidgets.clear();
+        this.canvasVisibleWidgets.addAll(initiallyVisible);
+        this.lastResults = List.of();
+        this.resetArmed = false;
         this.editableWidgets = List.copyOf(widgets);
         this.profileOverrides.clear();
         this.profileOverrides.putAll(profiles);
@@ -136,10 +149,28 @@ public final class WidgetEditor {
     }
 
     public void close() {
-        if (!this.open && this.editSession == null) {
-            return;
+        if (this.open) {
+            this.finishSession();
+            this.onClosed.run();
         }
+    }
+
+    public void dispose() {
+        this.swallowedReleaseButtons.clear();
+        this.finishSession();
+    }
+
+    private void finishSession() {
         this.open = false;
+        this.inspectorPosition = null;
+        this.canvasVisibleWidgets.clear();
+        this.resetArmed = false;
+        this.selectedWidget = null;
+        this.editableWidgets = List.of();
+        this.profileOverrides.clear();
+        this.lastResults = List.of();
+        this.inspectorScrollOffset = 0;
+        this.collapsed = false;
         this.activeDrag = null;
         this.dragGesture.cancel();
         this.disposeHosts();
@@ -149,15 +180,10 @@ public final class WidgetEditor {
         if (session != null) {
             session.close();
         }
-        this.onClosed.run();
     }
 
     public WidgetHostOptions hostOptions() {
-        var rendered = new LinkedHashSet<WidgetId>();
-        for (var widget : this.editableWidgets) {
-            rendered.add(widget.getId());
-        }
-        return WidgetHostOptions.management(this.selectedWidget, rendered, this.profileOverrides);
+        return WidgetHostOptions.management(this.selectedWidget, this.canvasVisibleWidgets, this.profileOverrides);
     }
 
     public void renderOverlay(
@@ -200,6 +226,8 @@ public final class WidgetEditor {
             return false;
         }
 
+        // A button action can close the editor before the matching release arrives.
+        this.swallowedReleaseButtons.add(event.button());
         if (this.statusBarHost != null && this.statusBarBounds.contains(event.x(), event.y())) {
             this.statusBarHost.mouseClicked(event, doubled);
             return true;
@@ -216,6 +244,7 @@ public final class WidgetEditor {
             if (hit != null) {
                 var id = hit.definition().getId();
                 if (!id.equals(this.selectedWidget)) {
+                    this.resetArmed = false;
                     this.selectedWidget = id;
                     this.rebuildInspector();
                 }
@@ -256,8 +285,9 @@ public final class WidgetEditor {
     }
 
     public boolean mouseReleased(MouseButtonEvent event) {
+        boolean pressedWhileOpen = this.swallowedReleaseButtons.remove(event.button());
         if (!this.open) {
-            return false;
+            return pressedWhileOpen;
         }
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
@@ -280,7 +310,7 @@ public final class WidgetEditor {
             return true;
         }
 
-        return this.modalInPlace;
+        return pressedWhileOpen || this.modalInPlace;
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
@@ -361,7 +391,7 @@ public final class WidgetEditor {
     private @Nullable WidgetRenderResult hitResult(double x, double y) {
         for (int index = this.lastResults.size() - 1; index >= 0; index--) {
             var result = this.lastResults.get(index);
-            if (result.bounds().contains(x, y)) {
+            if (this.canvasVisibleWidgets.contains(result.definition().getId()) && result.bounds().contains(x, y)) {
                 return result;
             }
         }
@@ -379,7 +409,7 @@ public final class WidgetEditor {
             this.statusBarHost.dispose();
             this.statusBarHost = null;
         }
-        if (!this.open) {
+        if (!this.open || (!this.modalInPlace && !this.collapsed)) {
             return;
         }
 
@@ -394,7 +424,7 @@ public final class WidgetEditor {
                 Component.literal("Editing Widgets").withStyle(UiStyles.heading()),
                 UiTokens.colors().textPrimary()));
             bar.child(new UiLabel(
-                Component.literal("Drag to move " + UiGlyphs.MIDDOT + " Esc to finish"),
+                Component.literal("Drag to move, Esc to finish"),
                 UiTokens.colors().textMuted()));
         }
 
@@ -456,26 +486,19 @@ public final class WidgetEditor {
 
         var colors = UiTokens.colors();
         var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100))
-            .padding(UiInsets.of(8))
-            .gap(6);
+            .padding(UiInsets.of(6))
+            .gap(4);
         root.surface(UiKitSurfaces.borderedCard(
             colors.surface(), colors.border(), UiTokens.density().panelRadius()));
 
-        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        var header = new InspectorHeader()
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(4);
         header.child(new UiLabel(
             Component.literal("Widgets").withStyle(UiStyles.heading()),
             colors.textPrimary()));
         header.child(BazaarUi.spacer());
-        var dockButton = UiKitButton.subtle(this.dockLeft ? "Right" : "Left", () -> {
-            this.dockLeft = !this.dockLeft;
-            this.rebuildInspector();
-        });
-        dockButton.tooltip(WidgetTooltips.wrapped(
-            this.dockLeft ? "Dock inspector on the right edge" : "Dock inspector on the left edge"));
-        header.child(dockButton);
-        header.child(UiKitButton.subtleIcon(UiIcons.MINUS, 9, Component.literal("Collapse inspector"), () -> {
+        header.child(UiKitButton.compactIcon(UiIcons.MINUS, 8, Component.literal("Collapse inspector"), () -> {
             this.collapsed = true;
             this.rebuildInspector();
             this.rebuildStatusBar();
@@ -483,24 +506,45 @@ public final class WidgetEditor {
         root.child(header);
         root.child(new UiDivider());
 
-        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
+        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 8, 0, 10))
+            .gap(5);
 
         var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
         for (var widget : this.editableWidgets) {
+            var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+                .verticalAlignment(UiAlign.Vertical.CENTER)
+                .gap(4);
+            var id = widget.getId();
+            boolean visible = this.canvasVisibleWidgets.contains(id);
             boolean active = this.stateStore.isActive(widget);
             var dot = Component.literal(UiGlyphs.DOT + " ")
                 .withStyle(UiStyles.color(active ? colors.success() : colors.textDisabled()));
-            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName()));
+            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName())
+                .withStyle(UiStyles.color(visible ? colors.textPrimary() : colors.textMuted())));
             var button = UiKitButton.text(label, _ -> {
-                if (!widget.getId().equals(this.selectedWidget)) {
-                    this.selectedWidget = widget.getId();
+                if (!id.equals(this.selectedWidget)) {
+                    this.resetArmed = false;
+                    this.selectedWidget = id;
                     this.rebuildInspector();
                 }
             });
-            button.horizontalSizing(UiSizing.fill(100));
+            button.horizontalSizing(UiSizing.expand(100));
             button.leftAligned(true);
-            button.selected(widget.getId().equals(this.selectedWidget));
-            widgetList.child(button);
+            button.selected(id.equals(this.selectedWidget));
+            row.child(button);
+            row.child(UiKitButton.compactIcon(
+                visible ? UiIcons.EYE : UiIcons.EYE_OFF, 12,
+                Component.literal(visible ? "Hide from preview" : "Show in preview"),
+                () -> {
+                    if (visible) {
+                        this.canvasVisibleWidgets.remove(id);
+                    } else {
+                        this.canvasVisibleWidgets.add(id);
+                    }
+                    this.rebuildInspector();
+                }));
+            widgetList.child(row);
         }
         body.child(widgetList);
 
@@ -525,9 +569,6 @@ public final class WidgetEditor {
         body.child(new UiLabel(
             Component.literal(selected.getDisplayName()).withStyle(UiStyles.heading()),
             colors.textPrimary()));
-        if (!selected.getDescription().isBlank()) {
-            body.child(new UiWrappedLabel(Component.literal(selected.getDescription()), colors.textMuted()));
-        }
 
         var enabledToggle = new UiCheckbox(
             Component.literal("Enabled"),
@@ -581,7 +622,22 @@ public final class WidgetEditor {
             body.child(scaleSlider);
         }
 
-        var settingsPanel = selected.settingsPanel(this::markDirty);
+        this.appendBackgroundControls(
+            body,
+            "Custom background",
+            this.stateStore.hasBackgroundOverride(selected),
+            () -> this.stateStore.backgroundColor(selected),
+            enabled -> {
+                this.stateStore.setBackgroundOverride(selected, enabled, false);
+                this.markDirty();
+                this.rebuildInspector();
+            },
+            argb -> {
+                this.stateStore.setBackgroundColor(selected, argb, false);
+                this.markDirty();
+            });
+
+        var settingsPanel = this.stateStore.isIsolated() ? null : selected.settingsPanel(this::markDirty);
         if (settingsPanel != null) {
             body.child(new UiDivider());
             body.child(new UiLabel(Component.literal("Settings"), colors.textMuted()));
@@ -595,10 +651,15 @@ public final class WidgetEditor {
         });
         resetPos.horizontalSizing(UiSizing.expand(50));
         var resetAll = UiKitButton.text(
-            Component.literal("Reset all").withStyle(UiStyles.color(colors.error())),
+            this.resetArmed
+                ? Component.literal("Confirm reset").withStyle(UiStyles.color(colors.error()))
+                : Component.literal("Reset all"),
             _ -> {
-                this.stateStore.resetAll(selected, false);
-                this.markDirty();
+                if (this.resetArmed) {
+                    this.stateStore.resetAll(selected, false);
+                    this.markDirty();
+                }
+                this.resetArmed = !this.resetArmed;
                 this.rebuildInspector();
             });
         resetAll.horizontalSizing(UiSizing.expand(50));
@@ -640,6 +701,172 @@ public final class WidgetEditor {
                 this.markDirty();
             });
         body.child(showLauncher);
+
+        this.appendBackgroundControls(
+            body,
+            "Global background",
+            this.stateStore.hasGlobalBackgroundOverride(),
+            this.stateStore::globalBackgroundColor,
+            enabled -> {
+                this.stateStore.setGlobalBackgroundOverride(enabled, false);
+                this.markDirty();
+                this.rebuildInspector();
+            },
+            argb -> {
+                this.stateStore.setGlobalBackgroundColor(argb, false);
+                this.markDirty();
+            });
+    }
+
+    private void appendBackgroundControls(
+        UiFlow body,
+        String label,
+        boolean customEnabled,
+        IntSupplier currentArgb,
+        Consumer<Boolean> onToggle,
+        IntConsumer onColorChanged
+    ) {
+        var toggle = new UiCheckbox(Component.literal(label), customEnabled, onToggle);
+        body.child(toggle);
+        if (!customEnabled) {
+            return;
+        }
+
+        int initial = currentArgb.getAsInt();
+        int initialOpacity = (int) Math.round(ARGB.alpha(initial) / 255.0 * 100.0);
+
+        var hexRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        var swatch = new ColorSwatch(currentArgb, 16, null);
+        var hexBox = new UiTextBox("#18181A")
+            .maxLength(7)
+            .value(formatHexRgb(initial));
+        hexBox.horizontalSizing(UiSizing.expand(100));
+        hexBox.onChanged(text -> {
+            int parsed = parseHexRgb(text);
+            if (parsed >= 0) {
+                int alpha = ARGB.alpha(currentArgb.getAsInt());
+                onColorChanged.accept((alpha << 24) | parsed);
+            }
+        });
+        hexRow.child(swatch);
+        hexRow.child(hexBox);
+        body.child(hexRow);
+
+        var opacitySlider = new UiSlider(
+            0.0,
+            100.0,
+            5.0,
+            initialOpacity,
+            value -> Component.literal("Opacity " + Math.round(value) + "%"),
+            value -> {
+                int rgb = currentArgb.getAsInt() & 0x00FFFFFF;
+                int alpha = (int) Math.round(Math.clamp(value, 0.0, 100.0) / 100.0 * 255.0);
+                onColorChanged.accept((alpha << 24) | rgb);
+            });
+        body.child(opacitySlider);
+
+        int[] presets = {
+            0x00000000,
+            0xF018181A,
+            0xE60C0C0E,
+            0xE61A1E28,
+            0xE6121622,
+            0xE61F1B18
+        };
+        String[] presetLabels = {
+            "Transparent",
+            "Charcoal",
+            "Black",
+            "Slate",
+            "Midnight",
+            "Warm dark"
+        };
+        var presetsRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        for (int index = 0; index < presets.length; index++) {
+            int preset = presets[index];
+            var chip = new ColorSwatch(() -> preset, 14, () -> {
+                onColorChanged.accept(preset);
+                hexBox.value(formatHexRgb(preset));
+                opacitySlider.value(Math.round(ARGB.alpha(preset) / 255.0 * 100.0));
+            });
+            chip.tooltip(Component.literal(presetLabels[index]));
+            presetsRow.child(chip);
+        }
+        body.child(presetsRow);
+    }
+
+    private static String formatHexRgb(int argb) {
+        return String.format(Locale.ROOT, "#%06X", argb & 0x00FFFFFF);
+    }
+
+    private static int parseHexRgb(String raw) {
+        if (raw == null) {
+            return -1;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("#")) {
+            trimmed = trimmed.substring(1);
+        }
+        if (trimmed.length() != 6) {
+            return -1;
+        }
+        int value = 0;
+        for (int index = 0; index < 6; index++) {
+            int digit = Character.digit(trimmed.charAt(index), 16);
+            if (digit < 0) {
+                return -1;
+            }
+            value = (value << 4) | digit;
+        }
+        return value;
+    }
+
+    private static final class ColorSwatch extends UiNode {
+        private final IntSupplier color;
+        private final @Nullable Runnable onClick;
+
+        private ColorSwatch(IntSupplier color, int size, @Nullable Runnable onClick) {
+            this.color = color;
+            this.onClick = onClick;
+            this.sizing(UiSizing.fixed(size), UiSizing.fixed(size));
+            if (onClick != null) {
+                this.cursor(CursorTypes.POINTING_HAND);
+            }
+        }
+
+        @Override
+        public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+            if (this.onClick != null && InputCompat.isPrimaryClick(event)) {
+                this.onClick.run();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
+            super.draw(graphics, mouseX, mouseY, partialTick, delta);
+            var colors = UiTokens.colors();
+            boolean hovered = this.onClick != null && this.isInBoundingBox(mouseX, mouseY);
+            int argb = this.color.getAsInt();
+            // Checkerboard backdrop for transparent/translucent previews.
+            int half = Math.max(1, this.width / 2);
+            graphics.fill(this.x + 1, this.y + 1, this.x + this.width - 1, this.y + this.height - 1, 0xFF2B2B30);
+            graphics.fill(this.x + 1, this.y + 1, this.x + half, this.y + half, 0xFF42424A);
+            graphics.fill(this.x + half, this.y + half, this.x + this.width - 1, this.y + this.height - 1, 0xFF42424A);
+            if (ARGB.alpha(argb) > 0) {
+                graphics.fill(this.x + 1, this.y + 1, this.x + this.width - 1, this.y + this.height - 1, argb);
+            }
+            graphics.outline(this.x, this.y, this.width, this.height,
+                hovered ? colors.borderHover() : colors.border());
+        }
     }
 
     private String currentProfile(WidgetDefinition<?, ?, ?> definition) {
@@ -661,16 +888,54 @@ public final class WidgetEditor {
         if (this.inspectorHost == null) {
             return;
         }
-        int width = Math.min(INSPECTOR_WIDTH, Math.max(160, canvas.width() - MARGIN * 2));
-        int top = canvas.y() + Math.max(MARGIN, topInset + (this.modalInPlace ? 32 : 0));
-        int maxHeight = Math.max(120, canvas.y() + canvas.height() - top - MARGIN);
-        int x = this.dockLeft
-            ? canvas.x() + MARGIN
-            : canvas.x() + canvas.width() - width - MARGIN;
+        int width = Math.min(INSPECTOR_WIDTH, canvas.width());
+        int right = canvas.x() + canvas.width() - width;
+        int bottom = canvas.y() + canvas.height();
+        int top = Math.min(bottom - 1, canvas.y() + Math.max(MARGIN, topInset + (this.modalInPlace ? 32 : 0)));
+        int availableHeight = bottom - top;
+        int height = Math.min(340, availableHeight - availableHeight / 6);
+        int x = this.inspectorPosition == null ? right - MARGIN : this.inspectorPosition.x();
+        int y = this.inspectorPosition == null ? top : this.inspectorPosition.y();
+        x = Math.clamp(x, canvas.x(), right);
+        y = Math.clamp(y, top, bottom - height);
 
-        this.inspectorBounds = new WidgetBounds(x, top, width, maxHeight);
-        this.inspectorHost.moveAndResize(x, top, width, maxHeight);
+        this.inspectorBounds = new WidgetBounds(x, y, width, height);
+        this.inspectorHost.moveAndResize(x, y, width, height);
         this.inspectorHost.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private record InspectorPosition(int x, int y) {}
+
+    private final class InspectorHeader extends UiFlow {
+        private double grabX;
+        private double grabY;
+
+        private InspectorHeader() {
+            super(Axis.HORIZONTAL, UiSizing.fill(100), UiSizing.content());
+        }
+
+        @Override
+        public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+            if (!InputCompat.isPrimaryClick(event)) {
+                return false;
+            }
+            this.grabX = event.x() - WidgetEditor.this.inspectorBounds.x();
+            this.grabY = event.y() - WidgetEditor.this.inspectorBounds.y();
+            return true;
+        }
+
+        @Override
+        public boolean onMouseDrag(MouseButtonEvent event, double deltaX, double deltaY) {
+            WidgetEditor.this.inspectorPosition = new InspectorPosition(
+                (int) Math.round(event.x() - this.grabX),
+                (int) Math.round(event.y() - this.grabY));
+            return true;
+        }
+
+        @Override
+        public boolean onMouseUp(MouseButtonEvent event) {
+            return true;
+        }
     }
 
     private void disposeHosts() {

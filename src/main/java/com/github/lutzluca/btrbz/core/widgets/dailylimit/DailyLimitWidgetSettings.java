@@ -19,6 +19,10 @@ public final class DailyLimitWidgetSettings {
             (c, v) -> c.numberStyle = v,
             "Compact abbreviates large values. Exact keeps the full comma-separated coin amounts.");
 
+        WidgetSettingsPanel.bool(panel, "Show progress bar", binding, c -> c.showProgressBar,
+            (c, v) -> c.showProgressBar = v,
+            "Draws a bar below the coin amounts that fills as you approach your daily limit.");
+
         panel.child(new UiLabel(Component.literal("Daily coin limit"), UiTokens.colors().textSecondary()));
 
         var limit = new UiTextBox("15000000000")

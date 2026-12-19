@@ -75,7 +75,7 @@ public final class UiKitLegendToggle extends UiNode {
         var colors = UiTokens.colors();
         int swatch = this.color.getAsInt();
         boolean hovered = this.isInBoundingBox(mouseX, mouseY);
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         if (hovered || focused) {
             UiKitSurfaces.drawRoundedRect(graphics, this.x, this.y, this.width, this.height, colors.rowHover(), 2);

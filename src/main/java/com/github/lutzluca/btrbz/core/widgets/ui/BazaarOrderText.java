@@ -52,7 +52,7 @@ public final class BazaarOrderText {
         var candidates = new ArrayList<Component>();
 
         for (var queueText : queue) {
-            candidates.add(gap.copy().append(Component.literal(" · ").withStyle(UiStyles.label())).append(queueText));
+            candidates.add(gap.copy().append(Component.literal("  ").withStyle(UiStyles.label())).append(queueText));
         }
 
         candidates.addAll(queue);

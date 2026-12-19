@@ -71,6 +71,87 @@ final class UiHostTest {
         Assertions.assertNull(host.focused());
     }
 
+    @Test
+    void secondaryPressPreservesPrimaryCaptureUntilRelease() {
+        var target = new UiNode() {
+            private int releases;
+
+            @Override
+            public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseUp(MouseButtonEvent event) {
+                Assertions.assertEquals(InputConstants.MOUSE_BUTTON_LEFT, event.button());
+                this.releases++;
+                return true;
+            }
+        };
+        target.sizing(UiSizing.fixed(40), UiSizing.fixed(20));
+        var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        root.child(target);
+        var host = new UiHost<>(root, 0, 0, 100, 100);
+        var primary = new MouseButtonEvent(10, 10, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        var secondary = new MouseButtonEvent(80, 80, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, 0));
+        Assertions.assertTrue(host.mouseClicked(primary, false));
+        host.mouseClicked(secondary, false);
+        Assertions.assertFalse(host.mouseReleased(secondary));
+        Assertions.assertTrue(host.isCapturingMouse());
+        Assertions.assertTrue(host.mouseReleased(primary));
+        Assertions.assertEquals(1, target.releases);
+        Assertions.assertFalse(host.isCapturingMouse());
+    }
+
+    @Test
+    void mouseFocusHidesFocusRingWhileTabNavigationShowsIt() {
+        var button = clickableFocusableBox();
+        var other = clickableFocusableBox();
+        var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        root.child(button).child(other);
+        var host = new UiHost<>(root, 0, 0, 100, 100);
+        host.ensureLayout();
+
+        var click = new MouseButtonEvent(10.0, 10.0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(host.mouseClicked(click, false));
+        host.mouseReleased(click);
+        Assertions.assertTrue(button.isFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+
+        var tab = new KeyEvent(InputConstants.KEY_TAB, 0, 0);
+        Assertions.assertTrue(host.keyPressed(tab));
+        Assertions.assertTrue(other.isFocused());
+        Assertions.assertTrue(other.isKeyboardFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+
+        Assertions.assertTrue(host.mouseClicked(click, false));
+        host.mouseReleased(click);
+        Assertions.assertTrue(button.isFocused());
+        Assertions.assertFalse(button.isKeyboardFocused());
+        Assertions.assertFalse(other.isKeyboardFocused());
+    }
+
+    private static UiNode clickableFocusableBox() {
+        var node = new UiNode() {
+            @Override
+            public boolean canFocus() {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseUp(MouseButtonEvent event) {
+                return true;
+            }
+        };
+        node.sizing(UiSizing.fixed(40), UiSizing.fixed(20));
+        return node;
+    }
+
     private static UiNode focusableBox() {
         var node = new UiNode() {
             @Override

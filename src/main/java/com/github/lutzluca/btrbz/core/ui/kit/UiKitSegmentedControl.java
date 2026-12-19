@@ -131,7 +131,7 @@ public final class UiKitSegmentedControl<T> extends UiNode {
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         this.ensureLayout();
         var colors = UiTokens.colors();
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         if (this.style == Style.Tabs) {
             graphics.fill(this.x, this.y + this.height - 1, this.x + this.width, this.y + this.height,

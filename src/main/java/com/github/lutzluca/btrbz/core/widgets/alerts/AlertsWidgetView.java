@@ -99,7 +99,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
                 line.child(item);
 
                 var dismiss = UiKitButton.compactIcon(
-                    UiIcons.ARCHIVE,
+                    UiIcons.CHECK,
                     7,
                     Component.literal("Dismiss alert. Move to History and stop reminders."),
                     () -> actions.accept(new Action.Dismiss(entry.id())));

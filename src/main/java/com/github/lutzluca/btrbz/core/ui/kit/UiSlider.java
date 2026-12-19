@@ -19,8 +19,8 @@ import net.minecraft.network.chat.Component;
  * Stepped themed slider that intentionally leaves mouse-wheel events to enclosing scroll containers.
  */
 public final class UiSlider extends UiNode {
-    private static final int HEIGHT = 20;
-    private static final int TRACK_INSET = 4;
+    private static final int HEIGHT = 24;
+    private static final int TRACK_INSET = 6;
     private static final int THUMB_WIDTH = 6;
 
     private final double min;
@@ -144,7 +144,7 @@ public final class UiSlider extends UiNode {
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         var colors = UiTokens.colors();
         boolean hovered = this.active && (this.dragging || this.isInBoundingBox(mouseX, mouseY));
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         int bg = !this.active
             ? colors.surfaceDisabled()
@@ -156,9 +156,9 @@ public final class UiSlider extends UiNode {
         double ratio = this.max > this.min
             ? WidgetMath.clamp((this.value - this.min) / (this.max - this.min), 0.0, 1.0)
             : 0.0;
-        int trackLeft = this.x + 2;
-        int trackWidth = Math.max(1, this.width - 4);
-        int trackTop = this.y + this.height - 4;
+        int trackLeft = this.x + TRACK_INSET;
+        int trackWidth = Math.max(1, this.width - TRACK_INSET * 2);
+        int trackTop = this.y + this.height - 6;
         int fillW = (int) Math.round(trackWidth * ratio);
 
         graphics.fill(trackLeft, trackTop, trackLeft + trackWidth, trackTop + 2, colors.progressTrack());
@@ -169,17 +169,20 @@ public final class UiSlider extends UiNode {
             graphics.fill(trackLeft, trackTop, trackLeft + fillW, trackTop + 2, barColor);
         }
 
-        int notchWidth = 2;
-        int notchX = trackLeft + (int) Math.round(Math.max(0, trackWidth - notchWidth) * ratio);
-        int notchColor = !this.active
+        int thumbWidth = 3;
+        int thumbX = trackLeft + (int) Math.round(Math.max(0, trackWidth - thumbWidth) * ratio);
+        int thumbTop = trackTop - 2;
+        int thumbBottom = trackTop + 4;
+        int thumbColor = !this.active
             ? colors.textDisabled()
             : hovered || focused ? colors.textPrimary() : colors.accentHover();
-        graphics.fill(notchX, trackTop - 2, notchX + notchWidth, trackTop + 2, notchColor);
+        graphics.fill(thumbX - 1, thumbTop, thumbX + thumbWidth + 1, thumbBottom, colors.surface());
+        graphics.fill(thumbX, thumbTop, thumbX + thumbWidth, thumbBottom, thumbColor);
 
         var font = Minecraft.getInstance().font;
         var label = this.formatter.apply(this.value);
         int textX = this.x + (this.width - font.width(label)) / 2;
-        int textY = this.y + Math.max(2, (this.height - 4 - font.lineHeight) / 2);
+        int textY = this.y + 4;
         int textColor = this.active ? colors.textPrimary() : colors.textDisabled();
         this.retained.draw(graphics, font, label.getVisualOrderText(), textX, textY, textColor, false);
     }

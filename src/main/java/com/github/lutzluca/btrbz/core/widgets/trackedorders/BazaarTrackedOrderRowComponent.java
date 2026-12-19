@@ -27,12 +27,12 @@ import org.jetbrains.annotations.Nullable;
 
 /** Full-name tracked-order row with an optional, layout-stable live fill bar. */
 final class BazaarTrackedOrderRowComponent extends UiNode {
-    static final int STANDARD_HEIGHT = 23;
-    static final int COMPACT_HEIGHT = 16;
+    static final int STANDARD_HEIGHT = 26;
+    static final int COMPACT_HEIGHT = 17;
     private static final int STANDARD_ICON_SIZE = 16;
     private static final int COMPACT_ICON_SIZE = 12;
     private static final int TEXT_GAP = WidgetLayoutTokens.ORDER_TEXT_GAP;
-    private static final int STANDARD_PROGRESS_HEIGHT = 1;
+    private static final int STANDARD_PROGRESS_HEIGHT = 2;
     private static final int COMPACT_PROGRESS_HEIGHT = 1;
 
     private final UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list;
@@ -174,8 +174,8 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         if (dragged) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowSelected());
         } else if (this.order.status() == BazaarWidgetViewData.OrderStatus.Undercut) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height,
-                UiTokens.colors().undercutRowTint());
+            graphics.fill(this.x, this.y + 1, this.x + 2, this.y + this.height - 1,
+                UiTokens.colors().warning());
         }
 
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
@@ -212,14 +212,15 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         this.retainedText.begin();
 
+        int firstY = this.y + 2;
         this.retainedText.draw(graphics, font, layout.productText(),
-            x, this.y + 1, UiTokens.colors().textPrimary(), false);
+            x, firstY, UiTokens.colors().textPrimary(), false);
         this.retainedText.draw(graphics, font, layout.status().getVisualOrderText(),
-            this.x + layout.statusX(), this.y + 1, UiStyles.argb(this.order.status().role()), false);
+            this.x + layout.statusX(), firstY, UiStyles.argb(this.order.status().role()), false);
         this.retainedText.draw(graphics, font, layout.side().getVisualOrderText(),
-            this.x + layout.sideX(), this.y + 1, UiStyles.argb(this.order.side().role()), false);
+            this.x + layout.sideX(), firstY, UiStyles.argb(this.order.side().role()), false);
 
-        int secondY = this.y + 1 + font.lineHeight + WidgetLayoutTokens.LINE_GAP;
+        int secondY = firstY + font.lineHeight + WidgetLayoutTokens.LINE_GAP;
 
         if (layout.identityText() != null) {
             this.retainedText.draw(graphics, font, layout.identityText(),
@@ -325,7 +326,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         graphics.fill(left, top, right, top + progressHeight, UiTokens.colors().progressTrack());
         graphics.fill(left, top, left + progressFillWidth(right - left, progress.fraction()),
-            top + progressHeight, UiTokens.colors().success());
+            top + progressHeight, UiStyles.argb(this.order.side().role()));
     }
 
     static int progressFillWidth(int availableWidth, double fraction) {

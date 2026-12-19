@@ -133,6 +133,16 @@ public final class UiTextBox extends UiNode {
     }
 
     @Override
+    public boolean onMouseDrag(MouseButtonEvent event, double deltaX, double deltaY) {
+        return this.editBox.mouseDragged(event, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean onMouseUp(MouseButtonEvent event) {
+        return this.editBox.mouseReleased(event);
+    }
+
+    @Override
     public boolean onKeyPress(KeyEvent event) {
         return this.editBox.keyPressed(event);
     }

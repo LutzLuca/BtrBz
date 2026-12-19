@@ -26,7 +26,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
     static final int ICON_SIZE = 16;
     static final int LEFT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
     static final int RIGHT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
-    static final int HEIGHT = 20;
+    static final int HEIGHT = 21;
 
     private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
@@ -117,7 +117,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
         var layout = this.drawLayout;
         var font = Minecraft.getInstance().font;
         int firstY = this.y + 1;
-        int secondY = this.y + 10;
+        int secondY = this.y + 11;
 
         this.retainedText.begin();
 

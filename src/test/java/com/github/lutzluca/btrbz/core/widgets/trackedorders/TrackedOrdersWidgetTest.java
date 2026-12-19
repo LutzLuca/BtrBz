@@ -11,6 +11,6 @@ class TrackedOrdersWidgetTest {
     void placesTheFilledCountInTheHeaderStatus() {
         var data = new BazaarWidgetViewData.OrdersData(List.of(), 3);
 
-        assertEquals("2 active · 3 filled", TrackedOrdersWidget.headerStatus(data, 2));
+        assertEquals("2 active, 3 filled", TrackedOrdersWidget.headerStatus(data, 2));
     }
 }

@@ -109,7 +109,8 @@ final class UiControlsPreviewScreen extends UiScreen {
                 UiIconView.tinted(UiIcons.INSTANT, 9, 16, colors::textSecondary),
                 UiIconView.of(UiIcons.STATUS_BEST, 9),
                 UiIconView.of(UiIcons.STATUS_MATCHED, 9),
-                UiIconView.of(UiIcons.STATUS_UNDERCUT, 9))));
+                UiIconView.of(UiIcons.STATUS_UNDERCUT, 9),
+                UiIconView.of(UiIcons.STATUS_UNKNOWN, 9))));
 
         var slider = new UiSlider(0, 100, 5, this.sliderValue,
             value -> Component.literal("Threshold " + Math.round(value) + "%"),

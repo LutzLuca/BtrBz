@@ -26,6 +26,7 @@ public final class UiHost<R extends UiNode> {
     private boolean layoutDirty = true;
 
     private @Nullable UiNode focused;
+    private boolean keyboardFocusVisible;
     private @Nullable UiNode mouseCapture;
     private int capturedButton = -1;
     private long lastFrameNanos;
@@ -51,6 +52,11 @@ public final class UiHost<R extends UiNode> {
 
     public @Nullable UiNode focused() {
         return this.focused;
+    }
+
+    /** True only while focus was last moved by keyboard navigation, like CSS {@code :focus-visible}. */
+    public boolean isKeyboardFocusVisible() {
+        return this.keyboardFocusVisible;
     }
 
     public boolean isCapturingMouse() {
@@ -203,6 +209,10 @@ public final class UiHost<R extends UiNode> {
     }
 
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        this.keyboardFocusVisible = false;
+        if (this.mouseCapture != null && event.button() != this.capturedButton) {
+            return true;
+        }
         this.ensureLayout();
         if (!this.overlays.isEmpty()) {
             var top = this.overlays.getLast();
@@ -336,6 +346,7 @@ public final class UiHost<R extends UiNode> {
             nextIndex = Math.floorMod(currentIndex + (reverse ? -1 : 1), focusables.size());
         }
         this.focus(focusables.get(nextIndex));
+        this.keyboardFocusVisible = true;
         return true;
     }
 

@@ -80,7 +80,7 @@ public abstract class AbstractContainerScreenMixin
     @Unique
     private void btrbz$disposeAll() {
         if (this.btrbz$editor != null) {
-            this.btrbz$editor.close();
+            this.btrbz$editor.dispose();
         }
         if (this.btrbz$host != null) {
             this.btrbz$host.dispose();
@@ -220,8 +220,7 @@ public abstract class AbstractContainerScreenMixin
 
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void onMouseReleased(MouseButtonEvent event, CallbackInfoReturnable<Boolean> cir) {
-        if (this.btrbz$isEditing()) {
-            this.btrbz$editor.mouseReleased(event);
+        if (this.btrbz$editor != null && this.btrbz$editor.mouseReleased(event)) {
             cir.setReturnValue(true);
             return;
         }

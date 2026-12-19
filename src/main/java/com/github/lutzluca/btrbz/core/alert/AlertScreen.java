@@ -166,8 +166,8 @@ public final class AlertScreen extends UiScreen {
         this.historyButton = null;
         this.dismissAllButton = null;
         if (this.tab != Tab.Editor) {
-            this.inboxTabButton = UiKitButton.text("Inbox", () -> this.switchTab(Tab.Inbox));
-            this.activeTabButton = UiKitButton.text("Watching", () -> this.switchTab(Tab.Active));
+            this.inboxTabButton = UiKitButton.tab("Inbox", () -> this.switchTab(Tab.Inbox));
+            this.activeTabButton = UiKitButton.tab("Watching", () -> this.switchTab(Tab.Active));
             var create = UiKitButton.primary("New alert", () -> {
                 this.editor.reset();
                 this.switchTab(Tab.Editor);
@@ -466,9 +466,11 @@ public final class AlertScreen extends UiScreen {
         this.previewValue.color(UiTokens.colors().textPrimary());
         if (resolved.isFailure()) {
             String message = errorMessage(resolved.getCause());
-            this.previewValue.text(Component.literal(this.editor.mode() == Kind.Price
+            boolean emptyPrompt = this.editor.mode() == Kind.Price
                 && this.editor.expression().isBlank()
-                && this.editor.hasSelection() ? "Enter your target price" : message));
+                && this.editor.hasSelection();
+            this.previewValue.color(emptyPrompt ? UiTokens.colors().textMuted() : UiTokens.colors().warning());
+            this.previewValue.text(Component.literal(emptyPrompt ? "Enter your target price" : message));
             this.saveButton.tooltip(Component.literal(message));
             return;
         }
@@ -629,7 +631,7 @@ public final class AlertScreen extends UiScreen {
                 continue;
             }
             boolean reached = alert.condition.isReached(observation.get());
-            String state = quote.event() ? reached ? "Still met" : "No longer met" : reached ? "Target met" : "Waiting";
+            String state = quote.event() ? reached ? "Still met" : "No longer met" : reached ? "Target met" : "Now";
             if (!quote.event() && this.manager.awaitingDismissal(alert)) {
                 state = "Paused until dismissed";
             } else if (!quote.event() && alert.waitingForReset()) {

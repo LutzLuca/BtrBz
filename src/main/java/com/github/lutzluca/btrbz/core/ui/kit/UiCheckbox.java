@@ -103,7 +103,7 @@ public final class UiCheckbox extends UiNode {
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         var colors = UiTokens.colors();
         boolean hovered = this.active && this.isInBoundingBox(mouseX, mouseY);
-        boolean focused = this.isFocused();
+        boolean focused = this.isKeyboardFocused();
 
         int boxY = this.y + (this.height - BOX_SIZE) / 2;
         int fill = !this.active
