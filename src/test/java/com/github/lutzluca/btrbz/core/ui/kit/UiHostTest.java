@@ -1,0 +1,84 @@
+package com.github.lutzluca.btrbz.core.ui.kit;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+final class UiHostTest {
+    @Test
+    void tabCyclesFocusAndOverlayTrapsAndRestoresFocus() {
+        var first = focusableBox();
+        var second = focusableBox();
+        var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        root.child(first).child(second);
+
+        var host = new UiHost<>(root, 0, 0, 100, 100);
+        host.ensureLayout();
+
+        var tab = new KeyEvent(InputConstants.KEY_TAB, 0, 0);
+        Assertions.assertTrue(host.keyPressed(tab));
+        Assertions.assertSame(first, host.focused());
+
+        Assertions.assertTrue(host.keyPressed(tab));
+        Assertions.assertSame(second, host.focused());
+
+        var overlayButton = focusableBox();
+        var overlay = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        overlay.child(overlayButton);
+
+        var dismissed = new boolean[]{false};
+        host.pushOverlay(overlay, true, true, () -> dismissed[0] = true);
+        Assertions.assertNull(host.focused());
+
+        Assertions.assertTrue(host.keyPressed(tab));
+        Assertions.assertSame(overlayButton, host.focused());
+
+        // Escape dismisses overlay and restores focus to previous node.
+        var esc = new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0);
+        Assertions.assertTrue(host.keyPressed(esc));
+        Assertions.assertTrue(dismissed[0]);
+        Assertions.assertFalse(host.hasOverlays());
+        Assertions.assertSame(second, host.focused());
+    }
+
+    @Test
+    void detachingFocusedOrCapturedNodeClearsHostState() {
+        var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        var host = new UiHost<>(root, 0, 0, 100, 100);
+
+        var selfRemoving = new UiNode() {
+            @Override
+            public boolean canFocus() {
+                return true;
+            }
+
+            @Override
+            public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+                root.removeChild(this);
+                return true;
+            }
+        };
+        selfRemoving.sizing(UiSizing.fixed(50), UiSizing.fixed(20));
+        root.child(selfRemoving);
+        host.ensureLayout();
+
+        var click = new MouseButtonEvent(10.0, 10.0, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(host.mouseClicked(click, false));
+        Assertions.assertFalse(host.isCapturingMouse());
+        Assertions.assertNull(host.focused());
+    }
+
+    private static UiNode focusableBox() {
+        var node = new UiNode() {
+            @Override
+            public boolean canFocus() {
+                return true;
+            }
+        };
+        node.sizing(UiSizing.fixed(40), UiSizing.fixed(20));
+        return node;
+    }
+}
