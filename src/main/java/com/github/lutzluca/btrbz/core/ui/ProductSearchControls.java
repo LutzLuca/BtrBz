@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.ui;
 
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
@@ -54,7 +55,9 @@ public final class ProductSearchControls extends UiFlow {
             });
         this.child(this.searchBox);
 
-        this.resultRows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(3);
+        this.resultRows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 0, 0, 5))
+            .gap(3);
         this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.fixed(resultHeight), this.resultRows)
             .scrollbarThickness(3);
         this.child(this.scroller);

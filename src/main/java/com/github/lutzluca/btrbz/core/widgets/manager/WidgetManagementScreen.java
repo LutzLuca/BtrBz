@@ -183,7 +183,7 @@ public final class WidgetManagementScreen extends Screen {
                     break;
                 }
             }
-        }).horizontalSizing(UiSizing.expand()));
+        }).showBaseline(false).horizontalSizing(UiSizing.expand()));
         var doneButton = UiKitButton.primary("Done", this::onClose);
         doneButton.verticalSizing(UiSizing.fixed(18));
         bar.child(doneButton);

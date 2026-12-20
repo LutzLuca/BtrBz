@@ -34,6 +34,7 @@ public final class UiKitSegmentedControl<T> extends UiNode {
     private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
 
     private T selected;
+    private boolean showBaseline = true;
     private int[] starts = new int[0];
     private int[] widths = new int[0];
     private FormattedCharSequence[] labels = new FormattedCharSequence[0];
@@ -101,6 +102,11 @@ public final class UiKitSegmentedControl<T> extends UiNode {
         this.selected = Objects.requireNonNull(value, "value");
     }
 
+    public UiKitSegmentedControl<T> showBaseline(boolean showBaseline) {
+        this.showBaseline = showBaseline;
+        return this;
+    }
+
     @Override
     protected int determineContentWidth(int availableWidth) {
         var font = Minecraft.getInstance().font;
@@ -134,8 +140,10 @@ public final class UiKitSegmentedControl<T> extends UiNode {
         boolean focused = this.isKeyboardFocused();
 
         if (this.style == Style.Tabs) {
-            graphics.fill(this.x, this.y + this.height - 1, this.x + this.width, this.y + this.height,
-                colors.divider());
+            if (this.showBaseline) {
+                graphics.fill(this.x, this.y + this.height - 1, this.x + this.width, this.y + this.height,
+                    colors.divider());
+            }
             if (focused) {
                 graphics.outline(this.x, this.y, this.width, this.height, colors.focusRing());
             }

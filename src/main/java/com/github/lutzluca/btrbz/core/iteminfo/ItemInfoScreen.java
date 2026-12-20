@@ -89,6 +89,7 @@ public final class ItemInfoScreen extends UiScreen {
     private @Nullable UiKitSegmentedControl<DepthMode> depthControl;
     private @Nullable UiKitButton ordersToggleButton;
     private @Nullable UiFlow bodySlot;
+    private @Nullable UiFlow footerRow;
     private @Nullable UiScrollView bookScroll;
     private @Nullable ProductSearchControls searchControls;
     private @Nullable UiKitButton coflnetButton;
@@ -139,17 +140,18 @@ public final class ItemInfoScreen extends UiScreen {
 
         int panelWidth = Math.min(620, Math.max(240, this.width - 20));
         int panelHeight = Math.min(440, Math.max(220, this.height - 20));
-        int pad = panelWidth < 400 ? 8 : 12;
-        this.innerWidth = panelWidth - pad * 2;
+        int padX = panelWidth < 400 ? 8 : 12;
+        int padY = panelWidth < 400 ? 6 : 8;
+        this.innerWidth = panelWidth - padX * 2;
 
         var panel = UiFlow.vertical(UiSizing.fixed(panelWidth), UiSizing.fixed(panelHeight));
-        panel.padding(UiInsets.of(pad));
-        panel.gap(7);
+        panel.padding(UiInsets.both(padX, padY));
+        panel.gap(6);
         panel.surface(UiKitSurfaces.roundedPanel(palette.panelBackground(), 6));
         root.child(panel);
 
         // Fixed header row: product icon + name on left, primary-text Search + subtle Close on right.
-        this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(20))
+        this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(18))
             .gap(6)
             .verticalAlignment(UiAlign.Vertical.CENTER);
         this.searchToggleButton = UiKitButton.subtle("Search", this::toggleSearch);
@@ -200,7 +202,9 @@ public final class ItemInfoScreen extends UiScreen {
 
         this.statusLabel.horizontalSizing(UiSizing.expand());
         this.coflnetButton = UiKitButton.subtle("View on Coflnet", this::openCoflnetLink);
-        panel.child(UiFlow.row(this.statusLabel, this.coflnetButton).gap(6));
+        this.coflnetButton.verticalSizing(UiSizing.fixed(14));
+        this.footerRow = UiFlow.row(this.statusLabel, this.coflnetButton).gap(6);
+        panel.child(this.footerRow);
 
         // Measure the fixed rows before sizing the search viewport or chart stack.
         Objects.requireNonNull(this.uiHost()).ensureLayout();
@@ -248,6 +252,11 @@ public final class ItemInfoScreen extends UiScreen {
         var data = this.session.data();
         boolean hasProduct = data.product() != null;
         var palette = UiTokens.colors();
+        if (this.footerRow != null) {
+            this.footerRow.visible(!this.searching && hasProduct);
+            host.ensureLayout();
+            this.bodyHeight = this.bodySlot.height();
+        }
         this.searchToggleButton.message(Component.literal(this.searching && hasProduct ? "Back" : "Search")
             .withStyle(UiStyles.color(palette.textPrimary())));
 
@@ -458,8 +467,7 @@ public final class ItemInfoScreen extends UiScreen {
     private void updateStatus(ItemInfoSession.Data data) {
         var palette = UiTokens.colors();
         if (this.searching || data.product() == null) {
-            this.statusLabel.text(Component.literal("Type to filter Bazaar products, Enter selects first match")
-                .withColor(palette.textMuted()));
+            this.statusLabel.text(Component.empty());
             return;
         }
         if (this.activeTab == Tab.History) {

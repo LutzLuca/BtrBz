@@ -128,7 +128,7 @@ public final class AlertScreen extends UiScreen {
         var colors = UiTokens.colors();
         int width = Math.max(200, Math.min(460, this.width - 24));
         int height = Math.max(140, Math.min(395, this.height - 48));
-        this.contentWidth = width - 24;
+        this.contentWidth = width - 30;
         boolean columns = width >= 400;
         this.resultHeight = Math.max(48, Math.min(200, height - 150));
 
@@ -179,7 +179,9 @@ public final class AlertScreen extends UiScreen {
             panel.child(row(tabs, create));
         }
 
-        this.content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(8);
+        this.content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 0, 0, 6))
+            .gap(8);
         this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), this.content)
             .scrollbarThickness(3);
         panel.child(this.scroller);

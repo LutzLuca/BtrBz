@@ -37,7 +37,6 @@ public final class ProductSearchRow extends UiFlow {
         this.verticalAlignment(UiAlign.Vertical.CENTER);
         this.cursor(select == null ? null : CursorTypes.POINTING_HAND);
         var name = UiStyles.productName(product.formattedName());
-        this.tooltip(Component.literal(product.productId()));
 
         var stack = data.productStack(product);
         stack.ifPresent(item -> this.child(new UiItem(item, 18)));

@@ -36,6 +36,8 @@ final class BazaarTrackedOrderListComponent extends UiNode {
         Consumer<TrackedOrdersAction> actions
     ) {
         int viewportHeight = viewportHeight(options, orders.size());
+        boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(
+            rowHeight(options), orders.size(), viewportHeight);
         boolean manual = interactive && options.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
 
         this.verticalSizing(UiSizing.fixed(viewportHeight));
@@ -47,8 +49,9 @@ final class BazaarTrackedOrderListComponent extends UiNode {
             orders,
             BazaarWidgetViewData.Order::id,
             (order, _) -> new BazaarTrackedOrderRowComponent(
-                this.list, order, options, tooltipProvider.apply(order), interactive),
-            (row, order, _) -> row.update(order, options, tooltipProvider.apply(order), interactive),
+                this.list, order, options, tooltipProvider.apply(order), interactive, reserveScrollbarSpace),
+            (row, order, _) -> row.update(
+                order, options, tooltipProvider.apply(order), interactive, reserveScrollbarSpace),
             viewportHeight,
             interactive);
     }

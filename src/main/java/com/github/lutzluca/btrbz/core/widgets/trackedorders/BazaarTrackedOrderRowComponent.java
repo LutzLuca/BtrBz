@@ -42,10 +42,12 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
     private TrackedOrdersWidgetConfig options;
     private Component productName;
     private boolean interactive;
+    private boolean reserveScrollbarSpace;
 
     private @Nullable BazaarWidgetViewData.Order lastOrder;
     private @Nullable TrackedOrdersWidgetConfig.Snapshot lastOptions;
     private boolean lastInteractive;
+    private boolean lastReserveScrollbarSpace;
     private boolean initialized;
 
     private @Nullable DrawLayout drawLayout;
@@ -67,20 +69,22 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         BazaarWidgetViewData.Order order,
         TrackedOrdersWidgetConfig options,
         List<Component> tooltip,
-        boolean interactive
+        boolean interactive,
+        boolean reserveScrollbarSpace
     ) {
         this.list = list;
         this.sizing(UiSizing.fill(100), UiSizing.fixed(
             options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact ? COMPACT_HEIGHT : STANDARD_HEIGHT));
 
-        this.update(order, options, tooltip, interactive);
+        this.update(order, options, tooltip, interactive, reserveScrollbarSpace);
     }
 
     void update(
         BazaarWidgetViewData.Order order,
         TrackedOrdersWidgetConfig options,
         List<Component> tooltip,
-        boolean interactive
+        boolean interactive,
+        boolean reserveScrollbarSpace
     ) {
         this.order = order;
         this.options = options;
@@ -90,7 +94,8 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         if (this.initialized
             && order == this.lastOrder
             && optionsSnapshot.equals(this.lastOptions)
-            && interactive == this.lastInteractive) {
+            && interactive == this.lastInteractive
+            && reserveScrollbarSpace == this.lastReserveScrollbarSpace) {
             return;
         }
 
@@ -99,6 +104,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         this.productName = UiStyles.productName(order.nativeName(), false);
         this.interactive = interactive;
+        this.reserveScrollbarSpace = reserveScrollbarSpace;
 
         int iconSize = options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact
             ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE;
@@ -123,6 +129,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         this.lastOrder = order;
         this.lastOptions = optionsSnapshot;
         this.lastInteractive = interactive;
+        this.lastReserveScrollbarSpace = reserveScrollbarSpace;
     }
 
     @Override
@@ -240,7 +247,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
             x += STANDARD_ICON_SIZE + TEXT_GAP;
         }
 
-        int right = this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
 
         var side = Component.literal(this.order.side().label());
         int sideX = right - font.width(side);
@@ -299,7 +306,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
             x += COMPACT_ICON_SIZE + TEXT_GAP;
         }
 
-        int right = this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
 
         var side = Component.literal(this.order.side().label());
         int sideX = right - font.width(side);
@@ -321,7 +328,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         int progressHeight = compact ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
         int iconOffset = this.item == null ? 0 : (compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE) + TEXT_GAP;
         int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + iconOffset;
-        int right = this.x + this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int right = this.x + this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
         int top = this.y + this.height - progressHeight - 1;
 
         graphics.fill(left, top, right, top + progressHeight, UiTokens.colors().progressTrack());

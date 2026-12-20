@@ -31,7 +31,7 @@ import org.jetbrains.annotations.Nullable;
 /** Chart-first History tab with compact controls, enclosing axes, and aligned inline summary. */
 final class HistoryView extends UiFlow {
     private static final int TOOLBAR_HEIGHT = 20;
-    private static final int SUMMARY_HEIGHT = 12;
+    private static final int SUMMARY_HEIGHT = 10;
     private static final int VOLUME_BAR_HEIGHT = 16;
     private static final int VOLUME_BAR_TOP_GAP = 6;
     private static final int MIN_PRICE_CHART_HEIGHT = 72;

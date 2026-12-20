@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
@@ -224,6 +225,7 @@ final class BazaarOrdersWidgetView
         private Overflow() {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
             this.root.gap(6);
+            this.more.margins(UiInsets.of(1, 0, 0, 0));
         }
 
         private void update(List<BazaarWidgetViewData.Order> orders) {
@@ -255,12 +257,13 @@ final class BazaarOrdersWidgetView
     }
 
     private static final class StatusCount {
-        private final UiFlow root = UiFlow.horizontal(UiSizing.content(), UiSizing.fixed(9));
+        private final UiFlow root = UiFlow.horizontal(UiSizing.content(), UiSizing.content());
         private final UiLabel count = new UiLabel(Component.empty(), UiTokens.colors().textSecondary());
 
         private StatusCount(UiDrawableIcon icon) {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
             this.root.gap(2);
+            this.count.margins(UiInsets.of(1, 0, 0, 0));
             this.root.child(UiIconView.of(icon, 9));
             this.root.child(this.count);
         }
