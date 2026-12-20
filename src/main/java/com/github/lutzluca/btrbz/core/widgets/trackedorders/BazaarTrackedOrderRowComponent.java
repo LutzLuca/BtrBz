@@ -9,7 +9,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
@@ -330,7 +330,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
     }
 
     static int progressFillWidth(int availableWidth, double fraction) {
-        return WidgetMath.portion(availableWidth, fraction);
+        return UiMath.portion(availableWidth, fraction);
     }
 
     TrackedOrderId orderId() {

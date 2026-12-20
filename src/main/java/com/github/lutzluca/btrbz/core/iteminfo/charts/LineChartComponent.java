@@ -55,7 +55,6 @@ public final class LineChartComponent extends UiNode {
     private int cachedWidth = -1;
     private int cachedHeight = -1;
     private long cachedTextRevision = -1;
-    private long cachedAppearanceRevision = -1;
     private long cachedMaxGapMillis = Long.MAX_VALUE;
     private int leftGutter = 34;
     private ChartScale.YAxis yAxis = ChartScale.yAxis(0, 1, 2, false);
@@ -71,7 +70,6 @@ public final class LineChartComponent extends UiNode {
     private @Nullable VolumeMetric tooltipMetric;
     private boolean tooltipBuy;
     private boolean tooltipSell;
-    private long tooltipAppearance = -1;
     private long tooltipTextRevision = -1;
     private List<ClientTooltipComponent> hoverTooltip = List.of();
     private @Nullable ChartSeriesLayout.Gap hoveredGap;
@@ -150,8 +148,7 @@ public final class LineChartComponent extends UiNode {
         if (this.layoutDirty
             || this.cachedWidth != this.width
             || this.cachedHeight != this.height
-            || this.cachedTextRevision != TextRenderRevision.current()
-            || this.cachedAppearanceRevision != UiStyles.appearanceRevision()) {
+            || this.cachedTextRevision != TextRenderRevision.current()) {
             this.rebuildGeometry();
         }
 
@@ -320,7 +317,6 @@ public final class LineChartComponent extends UiNode {
         this.cachedWidth = this.width;
         this.cachedHeight = this.height;
         this.cachedTextRevision = TextRenderRevision.current();
-        this.cachedAppearanceRevision = UiStyles.appearanceRevision();
         this.cachedMaxGapMillis = ChartSeriesLayout.maxConnectedGapMillis(this.points, this.expectedCadence);
 
         var font = Minecraft.getInstance().font;
@@ -479,14 +475,12 @@ public final class LineChartComponent extends UiNode {
     }
 
     private void ensurePointTooltip(HistoryPoint point) {
-        long appearance = UiStyles.appearanceRevision();
         long textRevision = TextRenderRevision.current();
         if (Objects.equals(this.tooltipPoint, point)
             && this.tooltipGap == null
             && this.tooltipMetric == this.volumeMetric
             && this.tooltipBuy == this.showBuyOrders
             && this.tooltipSell == this.showSellOffers
-            && this.tooltipAppearance == appearance
             && this.tooltipTextRevision == textRevision) {
             return;
         }
@@ -495,24 +489,20 @@ public final class LineChartComponent extends UiNode {
         this.tooltipMetric = this.volumeMetric;
         this.tooltipBuy = this.showBuyOrders;
         this.tooltipSell = this.showSellOffers;
-        this.tooltipAppearance = appearance;
         this.tooltipTextRevision = textRevision;
         this.hoverTooltip = List.of(new HistoryHoverTooltip(
             point, this.volumeMetric, this.showBuyOrders, this.showSellOffers, ZoneId.systemDefault()));
     }
 
     private void ensureGapTooltip(ChartSeriesLayout.Gap gap) {
-        long appearance = UiStyles.appearanceRevision();
         long textRevision = TextRenderRevision.current();
         if (Objects.equals(this.tooltipGap, gap)
             && this.tooltipPoint == null
-            && this.tooltipAppearance == appearance
             && this.tooltipTextRevision == textRevision) {
             return;
         }
         this.tooltipPoint = null;
         this.tooltipGap = gap;
-        this.tooltipAppearance = appearance;
         this.tooltipTextRevision = textRevision;
         var zone = ZoneId.systemDefault();
         var palette = UiTokens.colors();

@@ -25,7 +25,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
@@ -159,7 +158,7 @@ public final class AlertScreen extends UiScreen {
             cancel.tooltip(Component.literal("Discard this draft and return to your alerts"));
             heading.child(cancel);
         }
-        heading.child(title).child(BazaarUi.spacer()).child(close);
+        heading.child(title).child(UiFlow.spacer()).child(close);
         panel.child(heading);
         panel.child(new UiDivider());
 
@@ -354,7 +353,7 @@ public final class AlertScreen extends UiScreen {
         this.sellQuote = null;
 
         if (this.editor.searching()) {
-            var heading = row(label("Search items", colors.textPrimary()), BazaarUi.spacer());
+            var heading = row(label("Search items", colors.textPrimary()), UiFlow.spacer());
             if (this.editor.product() != null) {
                 heading.child(UiKitButton.subtle("Cancel", this::cancelSearch));
             }

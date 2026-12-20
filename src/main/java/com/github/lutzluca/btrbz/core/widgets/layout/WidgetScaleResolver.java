@@ -1,6 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.layout;
 
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import net.minecraft.client.Minecraft;
 
 public final class WidgetScaleResolver {
@@ -57,7 +57,7 @@ public final class WidgetScaleResolver {
             return 1.0;
         }
 
-        return WidgetMath.clamp(value, MIN_SCALE, MAX_SCALE);
+        return UiMath.clamp(value, MIN_SCALE, MAX_SCALE);
     }
 
     public static boolean fitsCanvas(

@@ -16,7 +16,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,7 +72,6 @@ final class HistoryView extends UiFlow {
     private int syncedWidth = -1;
     private int syncedHeight = -1;
     private long syncedTextRevision = -1;
-    private long syncedAppearanceRevision = -1;
 
     HistoryView(
         ItemInfoConfig config,
@@ -131,7 +129,7 @@ final class HistoryView extends UiFlow {
             this.save.run();
             this.syncCharts();
         });
-        this.volumeBar = BazaarUi.line(this.metricControl);
+        this.volumeBar = UiFlow.row(this.metricControl);
 
         this.chartStack.gap(3);
         this.child(this.chartStack);
@@ -173,16 +171,16 @@ final class HistoryView extends UiFlow {
 
         this.toolbarSlot.clearChildren();
         if (compactToolbar) {
-            this.toolbarSlot.child(BazaarUi.line(this.rangeControl, BazaarUi.spacer(), this.refreshButton).gap(4));
-            this.toolbarSlot.child(BazaarUi.line(
-                this.buyToggle, this.sellToggle, BazaarUi.spacer(), this.volumeToggle).gap(4));
+            this.toolbarSlot.child(UiFlow.row(this.rangeControl, UiFlow.spacer(), this.refreshButton).gap(4));
+            this.toolbarSlot.child(UiFlow.row(
+                this.buyToggle, this.sellToggle, UiFlow.spacer(), this.volumeToggle).gap(4));
         } else {
             var divider = new UiDivider()
                 .sizing(UiSizing.fixed(1), UiSizing.fixed(12))
                 .margins(UiInsets.both(2, 0));
-            this.toolbarSlot.child(BazaarUi.line(
+            this.toolbarSlot.child(UiFlow.row(
                 this.rangeControl,
-                BazaarUi.spacer(),
+                UiFlow.spacer(),
                 this.buyToggle,
                 this.sellToggle,
                 divider,
@@ -230,7 +228,6 @@ final class HistoryView extends UiFlow {
         var cadence = response == null ? null : response.source().cadence();
         String emptyMessage = resolveEmptyMessage(history, points);
         long textRevision = TextRenderRevision.current();
-        long appearanceRevision = UiStyles.appearanceRevision();
         if (Objects.equals(this.syncedPoints, points)
             && Objects.equals(this.syncedStart, query.start())
             && Objects.equals(this.syncedEnd, query.end())
@@ -242,8 +239,7 @@ final class HistoryView extends UiFlow {
             && this.syncedMountedVolume == this.mountedVolume
             && this.syncedWidth == this.lastWidth
             && this.syncedHeight == this.lastHeight
-            && this.syncedTextRevision == textRevision
-            && this.syncedAppearanceRevision == appearanceRevision) {
+            && this.syncedTextRevision == textRevision) {
             return;
         }
         this.syncedPoints = points;
@@ -258,7 +254,6 @@ final class HistoryView extends UiFlow {
         this.syncedWidth = this.lastWidth;
         this.syncedHeight = this.lastHeight;
         this.syncedTextRevision = textRevision;
-        this.syncedAppearanceRevision = appearanceRevision;
         this.updateVolumeToggleText();
 
         this.priceChart.setData(points, query.start(), query.end(), cadence,

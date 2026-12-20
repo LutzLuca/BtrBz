@@ -13,7 +13,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
-import com.github.lutzluca.btrbz.core.widgets.ui.RetainedRows;
+import com.github.lutzluca.btrbz.core.ui.kit.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import java.util.ArrayList;

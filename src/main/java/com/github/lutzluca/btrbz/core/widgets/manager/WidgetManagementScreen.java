@@ -93,8 +93,8 @@ public final class WidgetManagementScreen extends Screen {
         this.applyScenario(this.activeScenario, initialWidget);
     }
 
-    public void invalidateMarketPreview() {
-        this.previewHost.discardCapturedPreviews();
+    public void disposePreview() {
+        this.previewHost.dispose();
     }
 
     @Override

@@ -37,6 +37,22 @@ public class UiFlow extends UiNode {
         return new UiFlow(Axis.HORIZONTAL, horizontal, vertical);
     }
 
+    public static UiFlow row(UiNode... children) {
+        var row = horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(3);
+        for (var child : children) {
+            if (child != null) {
+                row.child(child);
+            }
+        }
+        return row;
+    }
+
+    public static UiNode spacer() {
+        return horizontal(UiSizing.expand(100), UiSizing.fixed(1));
+    }
+
     public UiFlow padding(UiInsets padding) {
         Objects.requireNonNull(padding, "padding");
         if (!this.padding.equals(padding)) {

@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
-import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
@@ -18,21 +17,11 @@ public final class BazaarUi {
     }
 
     public static UiFlow line(UiNode... components) {
-        var line = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
-            .verticalAlignment(UiAlign.Vertical.CENTER)
-            .gap(3);
-
-        for (var component : components) {
-            if (component != null) {
-                line.child(component);
-            }
-        }
-
-        return line;
+        return UiFlow.row(components);
     }
 
     public static UiNode spacer() {
-        return UiFlow.horizontal(UiSizing.expand(100), UiSizing.fixed(1));
+        return UiFlow.spacer();
     }
 
     public static @Nullable UiItem reconcileItem(

@@ -25,7 +25,6 @@ import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -130,7 +129,7 @@ public final class UiStorybookScreen extends UiScreen {
         header.child(new UiLabel(
             Component.literal("BtrBz UI Storybook").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));
-        header.child(BazaarUi.spacer());
+        header.child(UiFlow.spacer());
 
         this.editModeButton = UiKitButton.subtle("Edit Mode", () -> {
             this.stageEditMode = !this.stageEditMode;

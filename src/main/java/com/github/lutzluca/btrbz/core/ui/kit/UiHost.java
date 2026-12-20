@@ -2,7 +2,6 @@ package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.ui.TooltipDelayState;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;

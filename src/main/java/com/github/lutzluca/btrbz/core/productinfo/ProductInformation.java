@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.productinfo;
 
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 
 import com.github.lutzluca.btrbz.BtrBz;
@@ -48,7 +49,7 @@ public final class ProductInformation {
 
     private @Nullable ItemStack cachedProductInfoItem = null;
     private @Nullable ProductInfoConfig.Site cachedProductInfoSite = null;
-    private long cachedAppearanceRevision = -1;
+    private long cachedTextRevision = -1;
 
     public ProductInformation(
         BazaarData bazaarData,
@@ -74,7 +75,7 @@ public final class ProductInformation {
         var cfg = this.config.get();
 
         if (this.cachedProductInfoItem != null && this.cachedProductInfoSite == cfg.site
-            && this.cachedAppearanceRevision == UiStyles.appearanceRevision()) {
+            && this.cachedTextRevision == TextRenderRevision.current()) {
             return this.cachedProductInfoItem.copy();
         }
 
@@ -103,7 +104,7 @@ public final class ProductInformation {
 
         this.cachedProductInfoItem = item;
         this.cachedProductInfoSite = cfg.site;
-        this.cachedAppearanceRevision = UiStyles.appearanceRevision();
+        this.cachedTextRevision = TextRenderRevision.current();
         return this.cachedProductInfoItem.copy();
     }
 

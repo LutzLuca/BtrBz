@@ -96,15 +96,6 @@ public final class WidgetDefinition<D, C, A> {
         return this.supports.test(session);
     }
 
-    public WidgetPreview<D> captureRuntimePreview(WidgetSession session) {
-        if (!this.supports(session)) {
-            throw new IllegalArgumentException("Widget does not support this session: " + this.id);
-        }
-
-        var data = Objects.requireNonNull(this.dataSource.snapshot(session), "runtime widget data");
-        return new WidgetPreview<>(data, session, this.placementProfile(session));
-    }
-
     public boolean isVisible(WidgetPreview<D> preview) {
         return this.visibility.test(preview.data(), this.config(), preview.session());
     }

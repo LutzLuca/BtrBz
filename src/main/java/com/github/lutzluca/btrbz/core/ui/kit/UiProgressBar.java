@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Compact progress bar for Daily Limit and order fill indicators. */
@@ -15,7 +14,7 @@ public final class UiProgressBar extends UiNode {
     }
 
     public UiProgressBar progress(double progress) {
-        this.progress = WidgetMath.clamp(progress, 0.0, 1.0);
+        this.progress = UiMath.clamp(progress, 0.0, 1.0);
         return this;
     }
 

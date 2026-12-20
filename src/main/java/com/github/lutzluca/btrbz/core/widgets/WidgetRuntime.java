@@ -112,7 +112,7 @@ public final class WidgetRuntime {
         this.editors.forEach(WidgetEditor::close);
         this.hosts.forEach(WidgetHost::dispose);
         this.launchers.forEach(WidgetManagerLauncher::dispose);
-        this.managementScreens.forEach(WidgetManagementScreen::invalidateMarketPreview);
+        this.managementScreens.forEach(WidgetManagementScreen::disposePreview);
     }
 
     public WidgetManagementScreen createManagementScreen(@Nullable Screen previousScreen) {

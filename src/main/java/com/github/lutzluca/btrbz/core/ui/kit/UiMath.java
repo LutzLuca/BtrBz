@@ -1,8 +1,8 @@
-package com.github.lutzluca.btrbz.core.widgets;
+package com.github.lutzluca.btrbz.core.ui.kit;
 
-/** Shared numeric policies used across widget layout and interaction code. */
-public final class WidgetMath {
-    private WidgetMath() {}
+/** Shared numeric helpers for UI layout, controls, and widget placement. */
+public final class UiMath {
+    private UiMath() {}
 
     public static int clamp(int value, int minimum, int maximum) {
         return Math.max(minimum, Math.min(maximum, value));

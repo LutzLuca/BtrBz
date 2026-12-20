@@ -5,7 +5,7 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipData;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
@@ -125,7 +125,7 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
                 snapshot.pricePerUnit(),
                 snapshot.volume(),
                 Optional.of(new BazaarWidgetViewData.FillProgress(
-                    WidgetMath.clamp(snapshot.fillAmountSnapshot(), 0, snapshot.volume()), snapshot.volume())),
+                    UiMath.clamp(snapshot.fillAmountSnapshot(), 0, snapshot.volume()), snapshot.volume())),
                 status,
                 marketInfo,
                 tooltip,

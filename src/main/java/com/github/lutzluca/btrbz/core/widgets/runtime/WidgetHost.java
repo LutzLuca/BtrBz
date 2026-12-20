@@ -4,7 +4,6 @@ import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheRevisions;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
@@ -53,7 +52,6 @@ public final class WidgetHost {
     private final FeatureRuntime features;
 
     private final @Nullable WidgetSessionProvider sessionProvider;
-    private @Nullable Map<WidgetId, WidgetPreview<?>> capturedPreviews;
     private final @Nullable Map<WidgetId, Double> scrollOffsets;
 
     private final Map<WidgetId, MountedWidget> mounted = new LinkedHashMap<>();
@@ -71,7 +69,6 @@ public final class WidgetHost {
         boolean runtime,
         boolean runtimePlacementDragging,
         @Nullable WidgetSessionProvider sessionProvider,
-        @Nullable Map<WidgetId, WidgetPreview<?>> capturedPreviews,
         @Nullable Map<WidgetId, Double> scrollOffsets,
         FeatureRuntime features
     ) {
@@ -82,7 +79,6 @@ public final class WidgetHost {
         this.features = Objects.requireNonNull(features, "features");
 
         this.sessionProvider = sessionProvider;
-        this.capturedPreviews = capturedPreviews == null ? null : Map.copyOf(capturedPreviews);
         this.scrollOffsets = scrollOffsets;
     }
 
@@ -95,7 +91,7 @@ public final class WidgetHost {
         FeatureRuntime features
     ) {
         return new WidgetHost(
-            definitions, stateStore, true, placementDragging, sessionProvider, null, scrollOffsets, features);
+            definitions, stateStore, true, placementDragging, sessionProvider, scrollOffsets, features);
     }
 
     public static WidgetHost preview(
@@ -103,21 +99,7 @@ public final class WidgetHost {
         WidgetStateStore stateStore,
         FeatureRuntime features
     ) {
-        return new WidgetHost(definitions, stateStore, false, false, null, null, null, features);
-    }
-
-    public static WidgetHost preview(
-        List<WidgetDefinition<?, ?, ?>> definitions,
-        WidgetStateStore stateStore,
-        Map<WidgetId, WidgetPreview<?>> capturedPreviews,
-        FeatureRuntime features
-    ) {
-        return new WidgetHost(definitions, stateStore, false, false, null, capturedPreviews, null, features);
-    }
-
-    public void discardCapturedPreviews() {
-        this.capturedPreviews = null;
-        this.dispose();
+        return new WidgetHost(definitions, stateStore, false, false, null, null, features);
     }
 
     public List<WidgetRenderResult> render(
@@ -466,10 +448,9 @@ public final class WidgetHost {
             : null;
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    @SuppressWarnings({"rawtypes"})
     private WidgetPreview preview(WidgetDefinition definition) {
-        return (WidgetPreview) WidgetPreviewResolver.resolve(
-            definition.getId(), this.capturedPreviews, definition.getPreview());
+        return (WidgetPreview) Objects.requireNonNull(definition.getPreview().get(), "widget preview");
     }
 
     @SuppressWarnings({"rawtypes"})
@@ -486,7 +467,6 @@ public final class WidgetHost {
             new WidgetBounds(0, 0, 1, 1), 1, 1, 1, false, false);
 
         CacheDependencies frameDependencies = CacheDependencies.of(
-            UiStyles.appearanceChanges(),
             this.stateStore.frameChanges(definition.getId()),
             this.stateStore.globalFrameChanges(),
             definition.getConfigHandle().contentChanges());

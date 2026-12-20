@@ -3,7 +3,7 @@ package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
@@ -76,7 +76,7 @@ final class BazaarTrackedOrderListComponent extends UiNode {
         if (lineY < viewportTop - 1 || lineY > viewportBottom + 1) {
             return OptionalInt.empty();
         }
-        return OptionalInt.of(WidgetMath.clamp(lineY, viewportTop, viewportBottom));
+        return OptionalInt.of(UiMath.clamp(lineY, viewportTop, viewportBottom));
     }
 
     @Override

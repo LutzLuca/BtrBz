@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.core.ui.kit;
 import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -105,7 +104,7 @@ public class UiScrollView extends UiNode {
             return this;
         }
         this.pendingRestoreOffset = Double.NaN;
-        this.scrollOffset = WidgetMath.clamp(safe, 0.0, this.maxScroll);
+        this.scrollOffset = UiMath.clamp(safe, 0.0, this.maxScroll);
         this.currentScrollPosition = this.scrollOffset;
         this.smoothScrollTimeRemaining = 0.0;
         return this;
@@ -116,7 +115,7 @@ public class UiScrollView extends UiNode {
             this.restoreScrollOffset(offset);
             return;
         }
-        double target = WidgetMath.clamp(offset, 0.0, this.maxScroll);
+        double target = UiMath.clamp(offset, 0.0, this.maxScroll);
         this.scrollBy(target - this.scrollOffset, instant, false);
     }
 
@@ -193,13 +192,13 @@ public class UiScrollView extends UiNode {
         this.laidOut = true;
 
         if (!Double.isNaN(this.pendingRestoreOffset)) {
-            this.scrollOffset = WidgetMath.clamp(this.pendingRestoreOffset, 0.0, this.maxScroll);
+            this.scrollOffset = UiMath.clamp(this.pendingRestoreOffset, 0.0, this.maxScroll);
             this.currentScrollPosition = this.scrollOffset;
             this.smoothScrollTimeRemaining = 0.0;
             this.pendingRestoreOffset = Double.NaN;
         } else {
-            this.scrollOffset = WidgetMath.clamp(this.scrollOffset, 0.0, this.maxScroll);
-            this.currentScrollPosition = WidgetMath.clamp(this.currentScrollPosition, 0.0, this.maxScroll);
+            this.scrollOffset = UiMath.clamp(this.scrollOffset, 0.0, this.maxScroll);
+            this.currentScrollPosition = UiMath.clamp(this.currentScrollPosition, 0.0, this.maxScroll);
         }
 
         // Child always stays anchored at the viewport top; scroll offset is applied via translation.
@@ -268,7 +267,7 @@ public class UiScrollView extends UiNode {
                 this.thumbDragOffsetY = event.y() - thumbY;
                 this.scrollbarVisibleUntil = System.currentTimeMillis() + 1500L;
             } else {
-                double ratio = WidgetMath.clamp(
+                double ratio = UiMath.clamp(
                     (event.y() - trackTop - thumbHeight / 2.0) / Math.max(1, trackHeight - thumbHeight),
                     0.0,
                     1.0);
@@ -289,7 +288,7 @@ public class UiScrollView extends UiNode {
         int trackHeight = Math.max(1, this.height - this.padding.vertical());
         int thumbHeight = this.thumbHeight(trackHeight);
         int travel = Math.max(1, trackHeight - thumbHeight);
-        double ratio = WidgetMath.clamp((event.y() - trackTop - this.thumbDragOffsetY) / travel, 0.0, 1.0);
+        double ratio = UiMath.clamp((event.y() - trackTop - this.thumbDragOffsetY) / travel, 0.0, 1.0);
         this.scrollBy(ratio * this.maxScroll - this.scrollOffset, true, true);
         return true;
     }
@@ -346,7 +345,7 @@ public class UiScrollView extends UiNode {
     }
 
     private void scrollBy(double delta, boolean instant, boolean showScrollbar) {
-        double target = WidgetMath.clamp(this.scrollOffset + delta, 0.0, this.maxScroll);
+        double target = UiMath.clamp(this.scrollOffset + delta, 0.0, this.maxScroll);
         boolean changed = target != this.scrollOffset;
         this.scrollOffset = target;
 
@@ -378,7 +377,7 @@ public class UiScrollView extends UiNode {
         if (this.maxScroll <= 0.0) {
             return trackTop;
         }
-        double ratio = WidgetMath.clamp(this.currentScrollPosition / this.maxScroll, 0.0, 1.0);
+        double ratio = UiMath.clamp(this.currentScrollPosition / this.maxScroll, 0.0, 1.0);
         return trackTop + (int) Math.round(ratio * Math.max(0, trackHeight - thumbHeight));
     }
 }

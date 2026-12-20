@@ -24,7 +24,6 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
@@ -156,7 +155,7 @@ public final class ItemInfoScreen extends UiScreen {
         this.searchToggleButton = UiKitButton.subtle("Search", this::toggleSearch);
         var closeButton = UiKitButton.subtleIcon(
             UiIcons.CLOSE, 9, Component.literal("Close Item Info"), this::onClose);
-        panel.child(BazaarUi.line(this.headerTitleSlot, this.searchToggleButton, closeButton).gap(6));
+        panel.child(UiFlow.row(this.headerTitleSlot, this.searchToggleButton, closeButton).gap(6));
 
         // Compact single-band live quote strip.
         panel.child(this.quotes);
@@ -201,7 +200,7 @@ public final class ItemInfoScreen extends UiScreen {
 
         this.statusLabel.horizontalSizing(UiSizing.expand());
         this.coflnetButton = UiKitButton.subtle("View on Coflnet", this::openCoflnetLink);
-        panel.child(BazaarUi.line(this.statusLabel, this.coflnetButton).gap(6));
+        panel.child(UiFlow.row(this.statusLabel, this.coflnetButton).gap(6));
 
         // Measure the fixed rows before sizing the search viewport or chart stack.
         Objects.requireNonNull(this.uiHost()).ensureLayout();
@@ -273,7 +272,7 @@ public final class ItemInfoScreen extends UiScreen {
             return;
         }
 
-        this.navRow.child(this.tabControl).child(BazaarUi.spacer());
+        this.navRow.child(this.tabControl).child(UiFlow.spacer());
         if (this.activeTab == Tab.OrderBook) {
             if (this.innerWidth >= 430 && this.depthControl != null && this.ordersToggleButton != null) {
                 this.navRow.child(this.depthControl).child(this.ordersToggleButton);

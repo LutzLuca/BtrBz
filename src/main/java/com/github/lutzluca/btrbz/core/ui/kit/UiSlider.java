@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.core.ui.kit;
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.Objects;
@@ -50,7 +49,7 @@ public final class UiSlider extends UiNode {
         this.step = step;
         this.formatter = Objects.requireNonNull(formatter, "formatter");
         this.onChanged = Objects.requireNonNull(onChanged, "onChanged");
-        this.value = WidgetMath.snap(initial, this.min, this.max, this.step);
+        this.value = UiMath.snap(initial, this.min, this.max, this.step);
         this.sizing(UiSizing.fill(100), UiSizing.fixed(HEIGHT));
         this.cursor(CursorTypes.POINTING_HAND);
     }
@@ -60,7 +59,7 @@ public final class UiSlider extends UiNode {
     }
 
     public UiSlider value(double next) {
-        this.value = WidgetMath.snap(next, this.min, this.max, this.step);
+        this.value = UiMath.snap(next, this.min, this.max, this.step);
         return this;
     }
 
@@ -124,12 +123,12 @@ public final class UiSlider extends UiNode {
     private void updateFromMouse(double mouseX) {
         int trackLeft = this.x + TRACK_INSET;
         int trackWidth = Math.max(1, this.width - TRACK_INSET * 2);
-        double ratio = WidgetMath.clamp((mouseX - trackLeft) / trackWidth, 0.0, 1.0);
+        double ratio = UiMath.clamp((mouseX - trackLeft) / trackWidth, 0.0, 1.0);
         this.applySnapped(this.min + ratio * (this.max - this.min));
     }
 
     private void applySnapped(double raw) {
-        double snapped = WidgetMath.snap(raw, this.min, this.max, this.step);
+        double snapped = UiMath.snap(raw, this.min, this.max, this.step);
         if (Double.compare(snapped, this.value) != 0) {
             this.value = snapped;
             this.onChanged.accept(this.value);
@@ -154,7 +153,7 @@ public final class UiSlider extends UiNode {
             graphics, this.x, this.y, this.width, this.height, bg, border, UiTokens.density().controlRadius());
 
         double ratio = this.max > this.min
-            ? WidgetMath.clamp((this.value - this.min) / (this.max - this.min), 0.0, 1.0)
+            ? UiMath.clamp((this.value - this.min) / (this.max - this.min), 0.0, 1.0)
             : 0.0;
         int trackLeft = this.x + TRACK_INSET;
         int trackWidth = Math.max(1, this.width - TRACK_INSET * 2);

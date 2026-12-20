@@ -1,4 +1,4 @@
-package com.github.lutzluca.btrbz.core.widgets.ui;
+package com.github.lutzluca.btrbz.core.ui.kit;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-/** Keyed reconciliation used by retained widget lists without leaking row state into widgets. */
+/** Keyed reconciliation used by retained lists to preserve row identity across updates. */
 public final class RetainedRows<K, C> {
     private final Map<K, C> byKey = new LinkedHashMap<>();
 

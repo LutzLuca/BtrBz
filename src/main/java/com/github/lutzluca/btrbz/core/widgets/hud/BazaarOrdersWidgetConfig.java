@@ -1,6 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.hud;
 
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 
@@ -26,7 +26,7 @@ public final class BazaarOrdersWidgetConfig {
     public ToggleHintState toggleHintState = ToggleHintState.Unseen;
 
     public int supportedVisibleOrders() {
-        return WidgetMath.clamp(this.visibleOrders, MIN_VISIBLE_ORDERS, MAX_VISIBLE_ORDERS);
+        return UiMath.clamp(this.visibleOrders, MIN_VISIBLE_ORDERS, MAX_VISIBLE_ORDERS);
     }
 
     public ToggleHintState supportedToggleHintState() {

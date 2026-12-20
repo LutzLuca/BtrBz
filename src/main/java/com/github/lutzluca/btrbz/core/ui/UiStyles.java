@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.ui;
 
-import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
@@ -14,7 +13,6 @@ import net.minecraft.network.chat.Style;
 /** Shared semantic text roles and formatting backed by UiTokens. */
 public final class UiStyles {
     private static final UiPalette PALETTE = UiPalette.fromTokens(UiTokens.colors());
-    private static final CacheToken APPEARANCE_CHANGES = CacheToken.named("appearance");
 
     private UiStyles() {}
 
@@ -24,14 +22,6 @@ public final class UiStyles {
 
     public static UiPalette.ButtonColors buttons() {
         return PALETTE.buttons();
-    }
-
-    public static long appearanceRevision() {
-        return TextRenderRevision.current();
-    }
-
-    public static CacheToken appearanceChanges() {
-        return APPEARANCE_CHANGES;
     }
 
     public static Component productName(String formattedName) {

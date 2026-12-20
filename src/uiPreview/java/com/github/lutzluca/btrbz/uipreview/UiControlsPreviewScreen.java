@@ -22,7 +22,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.List;
 import net.minecraft.client.gui.screens.Screen;
@@ -59,7 +58,7 @@ final class UiControlsPreviewScreen extends UiScreen {
 
         var heading = row(
             new UiLabel(Component.literal("Shared UI Controls").withStyle(UiStyles.heading()), colors.textPrimary()),
-            BazaarUi.spacer(),
+            UiFlow.spacer(),
             UiKitButton.subtle("Search", () -> {}),
             UiKitButton.subtleIcon(UiIcons.CLOSE, 9, Component.literal("Close"), this::onClose));
         panel.child(heading);
@@ -71,7 +70,7 @@ final class UiControlsPreviewScreen extends UiScreen {
                     List.of(Segment.of("Order book", "Order book"), Segment.of("History", "History")),
                     this.activeTab,
                     value -> this.activeTab = value),
-                BazaarUi.spacer(),
+                UiFlow.spacer(),
                 UiKitButton.subtle("Options", () -> {}),
                 UiKitButton.subtleIcon(UiIcons.REFRESH, 10, Component.literal("Refresh"), () -> {})),
             row(
@@ -83,7 +82,7 @@ final class UiControlsPreviewScreen extends UiScreen {
                         Segment.of("1M", "1M")),
                     this.activeRange,
                     value -> this.activeRange = value),
-                BazaarUi.spacer(),
+                UiFlow.spacer(),
                 new UiKitLegendToggle("Buy orders", colors::buyOrder, this.showBuy,
                     value -> this.showBuy = value),
                 new UiKitLegendToggle("Sell offers", colors::sellOffer, this.showSell,
