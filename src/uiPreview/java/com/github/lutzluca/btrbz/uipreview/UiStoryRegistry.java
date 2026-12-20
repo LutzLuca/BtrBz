@@ -11,9 +11,9 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,43 +21,10 @@ import org.jetbrains.annotations.Nullable;
 
 /** Single code-first registry of all UI preview stories. */
 public final class UiStoryRegistry {
+    private static final String SCENE_PREFIX = "scene/";
     private static final FeatureRuntime PREVIEW_RUNTIME = new FeatureRuntime(
         new Activation(() -> false, () -> false, _ -> {}),
         new BazaarData(), () -> {}, () -> {}, () -> {}, () -> {});
-
-    private static final List<SceneSpec> SCENES = List.of(
-        new SceneSpec(
-            "scene/bazaar-main",
-            "Bazaar: Main Menu",
-            List.of("tracked_orders_list", "bookmarks", "order_limit", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/bazaar-item",
-            "Bazaar: Item View",
-            List.of("tracked_orders_list", "bookmarks", "product_context", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/bazaar-orders",
-            "Bazaar: Manage Orders",
-            List.of("order_value", "bookmarks", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/sign-entry",
-            "Sign: Price & Presets",
-            List.of("order_book_price", "order_presets"),
-            Map.of("order_presets", "sign"),
-            false));
-
-    public record SceneSpec(
-        String id,
-        String title,
-        List<String> widgetPaths,
-        Map<String, String> profileOverrides,
-        boolean showContainerGuide
-    ) {}
 
     public record ResolvedScene(
         List<WidgetDefinition<?, ?, ?>> widgets,
@@ -72,30 +39,15 @@ public final class UiStoryRegistry {
     }
 
     static @Nullable ResolvedScene resolveScene(String storyId) {
-        var spec = SCENES.stream().filter(scene -> scene.id().equals(storyId)).findFirst().orElse(null);
+        if (!storyId.startsWith(SCENE_PREFIX)) {
+            return null;
+        }
+        var spec = WidgetScenarios.findSpecific(storyId.substring(SCENE_PREFIX.length()));
         if (spec == null) {
             return null;
         }
-        return resolveScene(spec);
-    }
-
-    private static ResolvedScene resolveScene(SceneSpec spec) {
-        var allWidgets = BtrBz.widgetRuntime().registry().all();
-        var widgets = new ArrayList<WidgetDefinition<?, ?, ?>>();
-        var profiles = new LinkedHashMap<WidgetId, String>();
-        for (var path : spec.widgetPaths()) {
-            for (var widget : allWidgets) {
-                if (widget.getId().identifier().getPath().equals(path)) {
-                    widgets.add(widget);
-                    String override = spec.profileOverrides().get(path);
-                    if (override != null) {
-                        profiles.put(widget.getId(), override);
-                    }
-                    break;
-                }
-            }
-        }
-        return new ResolvedScene(List.copyOf(widgets), Map.copyOf(profiles), spec.showContainerGuide());
+        var resolved = WidgetScenarios.resolve(spec, BtrBz.widgetRuntime().registry().all());
+        return new ResolvedScene(resolved.widgets(), resolved.profiles(), resolved.containerGuide());
     }
 
     public static List<UiStory> all() {
@@ -111,18 +63,18 @@ public final class UiStoryRegistry {
                 parent -> StorySurfaces.widget(widget, PREVIEW_RUNTIME, parent)));
         }
 
-        for (var spec : SCENES) {
+        for (var spec : WidgetScenarios.SPECIFIC) {
             stories.add(new UiStory(
-                spec.id(),
+                SCENE_PREFIX + spec.id(),
                 UiStory.Category.Scenes,
-                spec.title(),
+                spec.storyTitle(),
                 parent -> {
-                    var resolved = resolveScene(spec);
+                    var resolved = WidgetScenarios.resolve(spec, registry.all());
                     return StorySurfaces.scene(
-                        spec.title(),
+                        spec.storyTitle(),
                         resolved.widgets(),
-                        resolved.profileOverrides(),
-                        resolved.showContainerGuide(),
+                        resolved.profiles(),
+                        resolved.containerGuide(),
                         PREVIEW_RUNTIME,
                         parent);
                 }));

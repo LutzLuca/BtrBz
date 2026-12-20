@@ -11,6 +11,7 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetScreenControllerOwner;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -136,8 +137,8 @@ public final class WidgetManagerLauncher {
         if (moved) {
             this.updatePlacement(click.x(), click.y(), canvas);
             this.stateStore.save();
-        } else if (screen instanceof WidgetEditorOwner editorOwner) {
-            this.runtime.openInPlaceEditor(editorOwner.btrbz$widgetEditor(), screen);
+        } else if (screen instanceof WidgetScreenControllerOwner owner) {
+            owner.btrbz$widgetController().openInPlaceEditor(screen);
         } else {
             GameUtils.setScreen(this.runtime.createManagementScreen(screen));
         }

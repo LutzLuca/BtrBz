@@ -11,25 +11,13 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
-import com.github.lutzluca.btrbz.core.widgets.alerts.AlertsWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
-import com.github.lutzluca.btrbz.core.widgets.dailylimit.DailyLimitWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.hud.BazaarOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
-import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.ordervalue.OrderValueWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
-import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
-import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -43,27 +31,12 @@ import org.jetbrains.annotations.Nullable;
 public final class WidgetManagementScreen extends Screen {
     private static final int TOP_BAR_HEIGHT = 28;
 
-    private static final List<Scenario> SPECIFIC_SCENARIOS = List.of(
-        new Scenario("main", "Main", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
-            DailyLimitWidgetDefinition.ID, AlertsWidgetDefinition.ID), Map.of(), true),
-        new Scenario("item", "Item", List.of(TrackedOrdersWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
-            ProductContextWidgetDefinition.ID, AlertsWidgetDefinition.ID), Map.of(), true),
-        new Scenario("orders", "Orders", List.of(OrderValueWidgetDefinition.ID, BookmarksWidgetDefinition.ID,
-            AlertsWidgetDefinition.ID), Map.of(), true),
-        new Scenario("sign_qty", "Qty Sign", List.of(OrderPresetsWidgetDefinition.ID),
-            Map.of(OrderPresetsWidgetDefinition.ID, "sign"), false),
-        new Scenario("sign_price", "Price Sign",
-            List.of(OrderBookPriceWidgetDefinition.ID, OrderPresetsWidgetDefinition.ID),
-            Map.of(OrderPresetsWidgetDefinition.ID, "sign"), false),
-        new Scenario("hud", "HUD", List.of(BazaarOrdersWidgetDefinition.ID), Map.of(), false));
-
-    private final List<Scenario> scenarios;
+    private final List<WidgetScenarios.Resolved> scenarios;
     private final @Nullable Screen parent;
-    private final WidgetRegistry registry;
     private final WidgetHost previewHost;
     private final WidgetEditor editor;
 
-    private Scenario activeScenario;
+    private WidgetScenarios.Resolved activeScenario;
     private @Nullable UiHost<UiFlow> topBarHost;
 
     public WidgetManagementScreen(
@@ -84,12 +57,12 @@ public final class WidgetManagementScreen extends Screen {
     ) {
         super(Component.literal("BtrBz Widgets"));
         this.parent = parent;
-        this.registry = Objects.requireNonNull(registry, "registry");
-        var definitions = this.registry.all();
-        this.scenarios = scenarios(definitions.stream().map(WidgetDefinition::getId).toList());
+        Objects.requireNonNull(registry, "registry");
+        var definitions = registry.all();
+        this.scenarios = WidgetScenarios.managerScenarios(definitions);
         this.previewHost = WidgetHost.preview(definitions, stateStore, runtime);
         this.editor = new WidgetEditor(registry, stateStore, false, this::closeScreen);
-        this.activeScenario = resolveInitialScenario(initialWidget);
+        this.activeScenario = WidgetScenarios.resolveInitial(this.scenarios, initialWidget);
         this.applyScenario(this.activeScenario, initialWidget);
     }
 
@@ -218,29 +191,8 @@ public final class WidgetManagementScreen extends Screen {
         this.topBarHost = new UiHost<>(bar, 8, 4, Math.max(120, this.width - 16), TOP_BAR_HEIGHT - 4);
     }
 
-    private void applyScenario(Scenario scenario, @Nullable WidgetId initialSelection) {
-        var widgets = new ArrayList<WidgetDefinition<?, ?, ?>>();
-        for (var id : scenario.widgetIds()) {
-            this.registry.find(id).ifPresent(widgets::add);
-        }
-        this.editor.open(widgets, scenario.profiles(), initialSelection, scenario.initiallyVisible());
-    }
-
-    static List<Scenario> scenarios(List<WidgetId> registeredIds) {
-        var scenarios = new ArrayList<>(SPECIFIC_SCENARIOS);
-        scenarios.add(new Scenario("all", "All", List.copyOf(registeredIds), Map.of(), false, true));
-        return List.copyOf(scenarios);
-    }
-
-    static Scenario resolveInitialScenario(@Nullable WidgetId initialWidget) {
-        if (initialWidget != null) {
-            for (var scenario : SPECIFIC_SCENARIOS) {
-                if (scenario.widgetIds().contains(initialWidget)) {
-                    return scenario;
-                }
-            }
-        }
-        return SPECIFIC_SCENARIOS.getFirst();
+    private void applyScenario(WidgetScenarios.Resolved scenario, @Nullable WidgetId initialSelection) {
+        this.editor.open(scenario.widgets(), scenario.profiles(), initialSelection, scenario.initiallyVisible());
     }
 
     private static void drawContainerGuide(GuiGraphicsExtractor graphics, WidgetCanvas canvas) {
@@ -255,28 +207,5 @@ public final class WidgetManagementScreen extends Screen {
         int border = (UiTokens.colors().border() & 0x00FFFFFF) | 0x80000000;
         graphics.fill(left, top, left + boxW, top + boxH, fill);
         graphics.outline(left, top, boxW, boxH, border);
-    }
-
-    record Scenario(
-        String id,
-        String label,
-        List<WidgetId> widgetIds,
-        Map<WidgetId, String> profiles,
-        boolean containerGuide,
-        boolean startHidden
-    ) {
-        List<WidgetId> initiallyVisible() {
-            return this.startHidden ? List.of() : this.widgetIds;
-        }
-
-        private Scenario(
-            String id,
-            String label,
-            List<WidgetId> widgetIds,
-            Map<WidgetId, String> profiles,
-            boolean containerGuide
-        ) {
-            this(id, label, widgetIds, profiles, containerGuide, false);
-        }
     }
 }
