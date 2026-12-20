@@ -17,13 +17,21 @@ import net.minecraft.core.component.DataComponentInitializers;
 /** Batch Fabric client GameTest runner over UiStoryRegistry. */
 @Slf4j
 public final class UiPreviewGameTest implements FabricClientGameTest {
-    private static final int WINDOW_WIDTH = 1600;
-    private static final int WINDOW_HEIGHT = 1000;
+    private static final int DEFAULT_WINDOW_WIDTH = 1600;
+    private static final int DEFAULT_WINDOW_HEIGHT = 1000;
 
     @Override
     public void runTest(ClientGameTestContext context) {
         String filter = System.getProperty("uiPreview.filter", "");
         int scale = Math.clamp(Integer.parseInt(System.getProperty("uiPreview.scale", "2")), 1, 8);
+        int windowWidth = Math.clamp(
+            Integer.parseInt(System.getProperty("uiPreview.width", String.valueOf(DEFAULT_WINDOW_WIDTH))),
+            320,
+            3840);
+        int windowHeight = Math.clamp(
+            Integer.parseInt(System.getProperty("uiPreview.height", String.valueOf(DEFAULT_WINDOW_HEIGHT))),
+            240,
+            2160);
         Path outputDir = Path.of(System.getProperty("uiPreview.output", "build/ui-preview"));
 
         context.waitFor(_ -> GameUtils.screen() != null && !hasOverlay());
@@ -31,7 +39,7 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
         // Client-only GameTests have no server to bind vanilla item component defaults.
         var pending = PreviewRegistries.buildPendingComponents();
         context.runOnClient(_ -> pending.forEach(DataComponentInitializers.PendingComponents::apply));
-        context.getInput().resizeWindow(WINDOW_WIDTH, WINDOW_HEIGHT);
+        context.getInput().resizeWindow(windowWidth, windowHeight);
 
         var stories = context.computeOnClient(_ -> UiStoryRegistry.filter(UiStoryRegistry.all(), filter));
         if (stories.isEmpty()) {
@@ -44,8 +52,8 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
             throw new IllegalStateException("Could not create preview output directory: " + outputDir, err);
         }
 
-        log.info("Rendering {} UI preview stories (scale={}) to {}",
-            stories.size(), scale, outputDir);
+        log.info("Rendering {} UI preview stories ({}x{}, scale={}) to {}",
+            stories.size(), windowWidth, windowHeight, scale, outputDir);
 
         int originalScale = context.computeOnClient(client -> client.options.guiScale().get());
         var entries = new ArrayList<StoryImages.Entry>();
@@ -65,6 +73,13 @@ public final class UiPreviewGameTest implements FabricClientGameTest {
 
         try {
             var sheet = StoryImages.writeContactSheet(outputDir.resolve("contact-sheet.png"), entries);
+            var index = new StringBuilder();
+            index.append("window=").append(windowWidth).append('x').append(windowHeight)
+                .append(" scale=").append(scale).append('\n');
+            for (var entry : entries) {
+                index.append(entry.label()).append('\t').append(entry.imagePath().toAbsolutePath()).append('\n');
+            }
+            Files.writeString(outputDir.resolve("index.txt"), index.toString());
             log.info("UI preview contact sheet ready: {}", sheet.toAbsolutePath());
         } catch (IOException err) {
             throw new IllegalStateException("Failed to write contact sheet", err);

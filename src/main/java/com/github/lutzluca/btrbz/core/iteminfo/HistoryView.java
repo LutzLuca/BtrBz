@@ -284,8 +284,10 @@ final class HistoryView extends UiFlow {
 
     private void updateVolumeToggleText() {
         var palette = UiTokens.colors();
-        var label = Component.literal("Volume")
-            .withStyle(UiStyles.color(this.config.showVolume ? palette.textPrimary() : palette.textMuted()));
+        int color = !this.volumeToggle.active()
+            ? palette.textDisabled()
+            : this.config.showVolume ? palette.textPrimary() : palette.textMuted();
+        var label = Component.literal("Volume").withStyle(UiStyles.color(color));
         this.volumeToggle.message(label);
     }
 

@@ -69,8 +69,9 @@ configurations.named("uiPreviewAnnotationProcessor") {
 }
 
 val uiPreviewFilter = providers.gradleProperty("uiPreview.filter").orElse("")
-val uiPreviewTheme = providers.gradleProperty("uiPreview.theme").orElse("")
 val uiPreviewScale = providers.gradleProperty("uiPreview.scale").orElse("2")
+val uiPreviewWidth = providers.gradleProperty("uiPreview.width").orElse("1600")
+val uiPreviewHeight = providers.gradleProperty("uiPreview.height").orElse("1000")
 val uiPreviewOutputRoot = rootProject.file(
     providers.gradleProperty("uiPreview.output").orElse("build/ui-preview").get()
 )
@@ -101,13 +102,14 @@ loom {
                     "fabric.client.gametest.testModResourcesPath" to
                         rootProject.file("src/uiPreview/resources").absolutePath,
                     "uiPreview.filter" to uiPreviewFilter.get(),
-                    "uiPreview.theme" to uiPreviewTheme.get(),
                     "uiPreview.scale" to uiPreviewScale.get(),
+                    "uiPreview.width" to uiPreviewWidth.get(),
+                    "uiPreview.height" to uiPreviewHeight.get(),
                     "uiPreview.output" to uiPreviewOutput.absolutePath,
                     "uiPreview.version" to project.name
                 )
             )
-            programArguments.addAll("--width", "1600", "--height", "1000")
+            programArguments.addAll("--width", uiPreviewWidth.get(), "--height", uiPreviewHeight.get())
         }
 
         register("uiStorybook") {

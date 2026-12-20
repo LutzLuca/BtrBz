@@ -159,6 +159,43 @@ final class UiHostTest {
         Assertions.assertFalse(other.isKeyboardFocused());
     }
 
+    @Test
+    void nestedScrollViewHandsOffWheelEventsAtBoundaries() {
+        var innerContent = UiFlow.vertical(UiSizing.fixed(80), UiSizing.fixed(60));
+        var innerScroll = new UiScrollView(UiSizing.fixed(80), UiSizing.fixed(30), innerContent);
+        var spacer = UiFlow.vertical(UiSizing.fixed(80), UiSizing.fixed(70));
+        var outerContent = UiFlow.vertical(UiSizing.fixed(80), UiSizing.content())
+            .child(innerScroll)
+            .child(spacer);
+        var outerScroll = new UiScrollView(UiSizing.fixed(80), UiSizing.fixed(40), outerContent);
+
+        var host = new UiHost<>(outerScroll, 0, 0, 80, 40);
+        host.ensureLayout();
+
+        Assertions.assertEquals(30.0, innerScroll.maxScroll());
+        Assertions.assertEquals(60.0, outerScroll.maxScroll());
+
+        // First wheel-down events scroll the inner viewport until its bottom boundary.
+        Assertions.assertTrue(host.mouseScrolled(10, 10, 0, -1.0));
+        Assertions.assertEquals(15.0, innerScroll.scrollOffset());
+        Assertions.assertEquals(0.0, outerScroll.scrollOffset());
+
+        Assertions.assertTrue(host.mouseScrolled(10, 10, 0, -1.0));
+        Assertions.assertEquals(30.0, innerScroll.scrollOffset());
+        Assertions.assertEquals(0.0, outerScroll.scrollOffset());
+
+        // At the inner bottom boundary, further wheel-down hands off to the outer scroll view.
+        Assertions.assertTrue(host.mouseScrolled(10, 10, 0, -1.0));
+        Assertions.assertEquals(30.0, innerScroll.scrollOffset());
+        Assertions.assertEquals(15.0, outerScroll.scrollOffset());
+
+        // Scrolling back up consumes in inner first, then hands off to outer at top boundary.
+        innerScroll.scrollToOffset(0.0, true);
+        Assertions.assertTrue(host.mouseScrolled(10, 10, 0, 1.0));
+        Assertions.assertEquals(0.0, innerScroll.scrollOffset());
+        Assertions.assertEquals(0.0, outerScroll.scrollOffset());
+    }
+
     private static UiNode clickableFocusableBox() {
         var node = new UiNode() {
             @Override

@@ -174,10 +174,27 @@ public final class UiStoryRegistry {
         if (query == null || query.isBlank()) {
             return stories;
         }
-        String needle = query.trim().toLowerCase(Locale.ROOT);
+        var needles = new ArrayList<String>();
+        for (var part : query.split(",")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) {
+                needles.add(trimmed);
+            }
+        }
+        if (needles.isEmpty()) {
+            return stories;
+        }
         return stories.stream()
-            .filter(story -> story.id().toLowerCase(Locale.ROOT).contains(needle)
-                || story.title().toLowerCase(Locale.ROOT).contains(needle))
+            .filter(story -> {
+                String id = story.id().toLowerCase(Locale.ROOT);
+                String title = story.title().toLowerCase(Locale.ROOT);
+                for (var needle : needles) {
+                    if (id.contains(needle) || title.contains(needle)) {
+                        return true;
+                    }
+                }
+                return false;
+            })
             .toList();
     }
 
