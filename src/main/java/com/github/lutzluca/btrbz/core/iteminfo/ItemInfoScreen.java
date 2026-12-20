@@ -234,6 +234,11 @@ public final class ItemInfoScreen extends UiScreen {
         if (host == null || this.bodySlot == null || this.navRow == null || this.searchToggleButton == null) {
             return;
         }
+        boolean restoreTabFocus = !this.searching
+            && this.session.data().product() != null
+            && this.tabControl != null
+            && host.focused() == this.tabControl;
+        boolean keepKeyboardFocus = host.isKeyboardFocusVisible();
         host.focus(null);
         this.bodySlot.clearChildren();
         this.navRow.clearChildren();
@@ -286,7 +291,12 @@ public final class ItemInfoScreen extends UiScreen {
             this.bodySlot.child(this.bookScroll);
             this.renderedBookLive = null;
         } else {
-            this.bodySlot.child(this.historyView);
+            var historyScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), this.historyView)
+                .scrollbarThickness(UiTokens.density().scrollbarThickness());
+            this.bodySlot.child(historyScroll);
+        }
+        if (restoreTabFocus) {
+            host.focus(this.tabControl, keepKeyboardFocus);
         }
     }
 

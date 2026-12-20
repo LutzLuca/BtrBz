@@ -628,6 +628,7 @@ public final class AlertScreen extends UiScreen {
             var observation = this.manager.currentObservation(alert);
             if (observation.isEmpty()) {
                 quote.label().text(Component.literal("Waiting for fresh market data.").withStyle(UiStyles.muted()));
+                quote.label().tooltip((Component) null);
                 continue;
             }
             boolean reached = alert.condition.isReached(observation.get());

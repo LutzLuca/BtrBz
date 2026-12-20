@@ -34,6 +34,7 @@ final class HistoryView extends UiFlow {
     private static final int SUMMARY_HEIGHT = 12;
     private static final int VOLUME_BAR_HEIGHT = 16;
     private static final int VOLUME_BAR_TOP_GAP = 6;
+    private static final int MIN_PRICE_CHART_HEIGHT = 72;
     private static final int MIN_VOLUME_BODY_HEIGHT = 230;
     private static final int COMPACT_WIDTH = 430;
 
@@ -79,7 +80,7 @@ final class HistoryView extends UiFlow {
         Consumer<HistoryRange> onSelectRange,
         Runnable onRefresh
     ) {
-        super(Axis.VERTICAL, UiSizing.fill(), UiSizing.fill());
+        super(Axis.VERTICAL, UiSizing.fill(), UiSizing.content());
         this.config = Objects.requireNonNull(config, "config");
         this.save = Objects.requireNonNull(save, "save");
         this.gap(5);
@@ -152,8 +153,8 @@ final class HistoryView extends UiFlow {
     private void applyLayout(int availableWidth, int availableHeight) {
         boolean compactToolbar = availableWidth < COMPACT_WIDTH;
         int toolbarHeight = compactToolbar ? TOOLBAR_HEIGHT * 2 + 4 : TOOLBAR_HEIGHT;
-        boolean showVolume = this.config.showVolume
-            && availableHeight - (toolbarHeight - TOOLBAR_HEIGHT) >= MIN_VOLUME_BODY_HEIGHT;
+        boolean volumeSpaceAvailable = availableHeight - (toolbarHeight - TOOLBAR_HEIGHT) >= MIN_VOLUME_BODY_HEIGHT;
+        boolean showVolume = this.config.showVolume && volumeSpaceAvailable;
 
         if (this.lastWidth == availableWidth
             && this.lastHeight == availableHeight
@@ -168,6 +169,11 @@ final class HistoryView extends UiFlow {
         this.lastCompactToolbar = compactToolbar;
         this.lastVolumeVisible = showVolume;
         this.hover.clearAll();
+
+        this.volumeToggle.active(volumeSpaceAvailable);
+        this.volumeToggle.tooltip(Component.literal(volumeSpaceAvailable
+            ? "Toggle secondary volume plot"
+            : "Increase window height to show volume plot"));
 
         this.toolbarSlot.clearChildren();
         if (compactToolbar) {
@@ -188,7 +194,7 @@ final class HistoryView extends UiFlow {
                 this.refreshButton).gap(4));
         }
 
-        int chartBudget = Math.max(24, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
+        int chartBudget = Math.max(MIN_PRICE_CHART_HEIGHT, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
         if (showVolume != this.mountedVolume || this.chartStack.children().isEmpty()) {
             this.chartStack.clearChildren();
             this.chartStack.child(this.priceChart);

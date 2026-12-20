@@ -127,6 +127,11 @@ public final class UiHost<R extends UiNode> {
         }
     }
 
+    public void focus(@Nullable UiNode target, boolean keyboardFocusVisible) {
+        this.focus(target);
+        this.keyboardFocusVisible = keyboardFocusVisible && this.focused != null;
+    }
+
     public void markLayoutDirty() {
         this.layoutDirty = true;
     }

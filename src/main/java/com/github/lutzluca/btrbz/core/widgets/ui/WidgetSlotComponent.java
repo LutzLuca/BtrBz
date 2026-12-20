@@ -10,6 +10,7 @@ import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.util.ARGB;
 
 /** Thin widget placement and chrome container over {@link UiTransform}. */
@@ -70,6 +71,16 @@ public final class WidgetSlotComponent extends UiTransform {
         this.visible(visible);
         this.setTransform(logicalWidth, logicalHeight, scale);
         return boundsChanged;
+    }
+
+    @Override
+    public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+        return this.visible && this.interactive();
+    }
+
+    @Override
+    public boolean onMouseScroll(double mouseX, double mouseY, double amount) {
+        return this.visible && this.interactive();
     }
 
     @Override

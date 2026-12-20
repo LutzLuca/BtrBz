@@ -248,7 +248,12 @@ public class UiScrollView extends UiNode {
         if (!this.interactive || this.maxScroll <= 0) {
             return false;
         }
-        this.scrollBy(-amount * WHEEL_SCROLL_DISTANCE, false, true);
+        double delta = -amount * WHEEL_SCROLL_DISTANCE;
+        double target = UiMath.clamp(this.scrollOffset + delta, 0.0, this.maxScroll);
+        if (target == this.scrollOffset) {
+            return false;
+        }
+        this.scrollBy(delta, false, true);
         return true;
     }
 

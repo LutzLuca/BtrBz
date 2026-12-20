@@ -262,6 +262,14 @@ public final class WidgetHost {
         return this.acceptsInput() && this.uiHost.keyPressed(input);
     }
 
+    public boolean containsPoint(double mouseX, double mouseY) {
+        if (!this.acceptsInput()) {
+            return false;
+        }
+        var hit = this.uiHost.root().childAt(mouseX, mouseY);
+        return hit != null && hit != this.uiHost.root();
+    }
+
     private boolean acceptsInput() {
         return this.uiHost != null && (!this.runtime || this.features.isActive());
     }

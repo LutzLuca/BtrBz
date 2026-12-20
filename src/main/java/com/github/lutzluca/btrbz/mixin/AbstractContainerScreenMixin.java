@@ -91,8 +91,9 @@ public abstract class AbstractContainerScreenMixin
     }
 
     @Inject(method = "getHoveredSlot", at = @At("HEAD"), cancellable = true)
-    private void suppressHoveredSlotWhileEditing(double mouseX, double mouseY, CallbackInfoReturnable<Slot> cir) {
-        if (this.btrbz$isEditing()) {
+    private void suppressHoveredSlot(double mouseX, double mouseY, CallbackInfoReturnable<Slot> cir) {
+        if (this.btrbz$isEditing()
+            || (ScreenTracker.inBazaar() && this.btrbz$host != null && this.btrbz$host.containsPoint(mouseX, mouseY))) {
             cir.setReturnValue(null);
         }
     }
