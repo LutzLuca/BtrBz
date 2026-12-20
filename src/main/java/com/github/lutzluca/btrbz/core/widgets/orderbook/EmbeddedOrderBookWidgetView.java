@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
-import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
@@ -9,7 +8,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
-import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
@@ -20,7 +18,6 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSid
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.ui.kit.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import java.util.ArrayList;
@@ -28,9 +25,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /** Dense numeric order book whose price actions belong to the sign workflow. */
@@ -49,8 +44,8 @@ final class EmbeddedOrderBookWidgetView
     private final UiLabel sideTitle = new UiLabel(Component.empty(), UiTokens.colors().buyOrder());
     private final UiFlow sides = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content());
     private final UiFlow stackedSides = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
-    private final Side buy = new Side(OrderSide.Buy);
-    private final Side sell = new Side(OrderSide.Sell);
+    private final OrderBookSideSection buy = createSide(OrderSide.Buy);
+    private final OrderBookSideSection sell = createSide(OrderSide.Sell);
 
     private OrderBookWidgetData.Snapshot data;
     private OrderBookDepth book;
@@ -137,10 +132,11 @@ final class EmbeddedOrderBookWidgetView
             Math.min(Math.max(1, this.config.visibleRows), fittingRows));
         int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, visibleRows);
 
-        this.buy.update(this.book.buy(), columns, rowHeight, viewportHeight, columnHeaderHeight, single,
-            this.workflowSide, this.actions);
-        this.sell.update(this.book.sell(), columns, rowHeight, viewportHeight, columnHeaderHeight, single,
-            this.workflowSide, this.actions);
+        var side = this.workflowSide;
+        this.buy.update(this.book.buy(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
+            !single, 0, level -> priceTooltip(level, side), this.actions);
+        this.sell.update(this.book.sell(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
+            !single, 0, level -> priceTooltip(level, side), this.actions);
 
         var sideNodes = new ArrayList<UiNode>(2);
         if (showBuy) {
@@ -158,6 +154,16 @@ final class EmbeddedOrderBookWidgetView
             this.sides.setChildren(sideNodes);
         }
         this.root.setChildren(List.of(this.header, stacked ? this.stackedSides : this.sides));
+    }
+
+    private static OrderBookSideSection createSide(OrderSide side) {
+        return new OrderBookSideSection(
+            side,
+            INSET,
+            SCROLLBAR_THICKNESS,
+            UiTokens.colors().scrollbar(),
+            true,
+            false);
     }
 
     private static String title(OrderSide side) {
@@ -178,135 +184,5 @@ final class EmbeddedOrderBookWidgetView
         tooltip.add(Component.literal("Ctrl-click: copy ").withStyle(UiStyles.label())
             .append(Component.literal(entry.priceText()).withStyle(UiStyles.money())));
         return tooltip;
-    }
-
-    private static final class Side extends UiNode {
-        private final Headers headers;
-        private final UiFlow rowFlow = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
-            .gap(WidgetLayoutTokens.LIST_GAP);
-        private final UiScrollView scroller;
-        private final RetainedRows<Long, OrderBookRow> retainedRows = new RetainedRows<>();
-        private List<OrderBookRow> rows = List.of();
-        private final UiLabel empty;
-        private final List<UiNode> children;
-
-        private Side(OrderSide side) {
-            this.headers = new Headers(side);
-            this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.fixed(1), this.rowFlow)
-                .scrollbarThickness(SCROLLBAR_THICKNESS)
-                .scrollbarColor(UiTokens.colors().scrollbar());
-            this.empty = new UiLabel(
-                Component.literal(side == OrderSide.Buy ? "No buy orders" : "No sell offers"),
-                UiTokens.colors().textMuted());
-            this.empty.margins(UiInsets.of(0, 0, INSET, 0));
-            this.children = List.of(this.headers, this.scroller);
-            this.attachChild(this.headers);
-            this.attachChild(this.scroller);
-            this.sizing(UiSizing.fixed(1), UiSizing.fixed(1));
-        }
-
-        private void update(
-            List<Level> levels,
-            OrderBookColumns columns,
-            int rowHeight,
-            int viewportHeight,
-            int headerHeight,
-            boolean single,
-            OrderType workflowSide,
-            Consumer<OrderBookAction> actions
-        ) {
-            this.rows = this.retainedRows.reconcile(levels,
-                level -> Double.doubleToLongBits(level.entry().price()),
-                (level, _) -> new OrderBookRow(level, this.scroller, true),
-                (row, level, index) -> row.update(level, columns, 0, rowHeight, priceTooltip(level, workflowSide),
-                    actions, index == 0));
-
-            var listRows = new ArrayList<UiNode>(this.rows);
-            if (levels.isEmpty()) {
-                this.empty.verticalSizing(UiSizing.fixed(rowHeight));
-                listRows.add(this.empty);
-            }
-            this.rowFlow.setChildren(listRows);
-            this.scroller.verticalSizing(UiSizing.fixed(viewportHeight));
-            this.headers.update(columns, headerHeight, !single);
-            this.sizing(UiSizing.fixed(columns.width()), UiSizing.fixed(headerHeight + viewportHeight));
-        }
-
-        @Override
-        public List<UiNode> children() {
-            return this.children;
-        }
-
-        @Override
-        protected void onLayout() {
-            int headerH = this.headers.measure(UiSize.of(this.width, this.height)).height();
-            this.headers.layout(this.x, this.y, this.width, headerH);
-            this.scroller.layout(this.x, this.y + headerH, this.width, Math.max(0, this.height - headerH));
-        }
-
-        @Override
-        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
-            if (!this.visible) {
-                return;
-            }
-            boolean suppress = !this.scroller.isPointerInsideViewport(mouseX, mouseY)
-                || this.scroller.thumbCaptured();
-            for (var row : this.rows) {
-                row.suppressHover(suppress);
-            }
-            super.draw(graphics, mouseX, mouseY, partialTick, delta);
-            this.headers.draw(graphics, mouseX, mouseY, partialTick, delta);
-            this.scroller.draw(graphics, mouseX, mouseY, partialTick, delta);
-        }
-    }
-
-    private static final class Headers extends UiNode {
-        private final OrderSide side;
-        private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
-        private final FormattedCharSequence title;
-        private final FormattedCharSequence price = Component.literal("Price").getVisualOrderText();
-        private final FormattedCharSequence quantity = Component.literal("Quantity").getVisualOrderText();
-        private final FormattedCharSequence orders = Component.literal("Orders").getVisualOrderText();
-        private OrderBookColumns columns;
-        private boolean showTitle;
-
-        private Headers(OrderSide side) {
-            this.side = side;
-            this.title = Component.literal(title(side)).getVisualOrderText();
-        }
-
-        private void update(OrderBookColumns columns, int height, boolean showTitle) {
-            this.columns = columns;
-            this.showTitle = showTitle;
-            this.sizing(UiSizing.fill(100), UiSizing.fixed(height));
-        }
-
-        @Override
-        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
-            if (!this.visible || this.columns == null) {
-                return;
-            }
-            var font = Minecraft.getInstance().font;
-            int headerY = this.y + (this.showTitle ? font.lineHeight + 1 : 0);
-            this.text.begin();
-            if (this.showTitle) {
-                int titleX = this.side == OrderSide.Buy ? INSET : this.width - INSET - font.width(this.title);
-                this.text.draw(graphics, font, this.title, this.x + titleX, this.y,
-                    UiStyles.argb(this.side.role()), false);
-            }
-            this.text.draw(graphics, font, this.price,
-                this.x + this.columns.priceTextX(this.side, font.width(this.price)), headerY,
-                UiTokens.colors().textSecondary(), false);
-            this.text.draw(graphics, font, this.quantity,
-                this.x + this.columns.quantityTextX(this.side, font.width(this.quantity)), headerY,
-                UiTokens.colors().textSecondary(), false);
-            if (this.columns.hasOrders()) {
-                this.text.draw(graphics, font, this.orders,
-                    this.x + this.columns.ordersTextX(this.side, font.width(this.orders)), headerY,
-                    UiTokens.colors().textSecondary(), false);
-            }
-            graphics.fill(this.x + INSET, this.y + this.height - 2,
-                this.x + this.width - INSET, this.y + this.height - 1, OrderBookStyles.dividerColor());
-        }
     }
 }

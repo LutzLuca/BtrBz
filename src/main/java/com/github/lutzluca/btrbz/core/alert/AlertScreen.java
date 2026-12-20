@@ -14,6 +14,8 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
@@ -235,10 +237,10 @@ public final class AlertScreen extends UiScreen {
         var colors = UiTokens.colors();
         var settings = card();
         settings.child(label("Alert type", colors.textSecondary()));
-        settings.child(segments(this.choices(this.editor.mode(), this::switchMode,
-            new Choice<>(Kind.Price, "Price", "Watch the instant buy or sell price."),
-            new Choice<>(Kind.Liquidity, "Liquidity",
-                "Watch quantities within your price limit. Hypixel provides the top 30 orders per side."))));
+        settings.child(this.segmentedChoices(this.editor.mode(), this::switchMode, List.of(
+            Segment.of(Kind.Price, "Price", Component.literal("Watch the instant buy or sell price.")),
+            Segment.of(Kind.Liquidity, "Liquidity", Component.literal(
+                "Watch quantities within your price limit. Hypixel provides the top 30 orders per side.")))));
 
         var trade = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
         var target = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
@@ -246,14 +248,15 @@ public final class AlertScreen extends UiScreen {
 
         if (this.editor.mode() == Kind.Price) {
             trade.child(label("Price to watch", colors.textSecondary()));
-            trade.child(segments(this.choices(this.editor.source(), this.editor::source,
-                new Choice<>(PriceSource.Buy, "Buy price", "Lowest sell offer"),
-                new Choice<>(PriceSource.Sell, "Sell price", "Highest buy order"))));
+            trade.child(this.segmentedChoices(this.editor.source(), this.editor::source, List.of(
+                Segment.of(PriceSource.Buy, "Buy price", Component.literal("Lowest sell offer")),
+                Segment.of(PriceSource.Sell, "Sell price", Component.literal("Highest buy order")))));
             target.child(label("Alert when", colors.textSecondary()));
-            target.child(segments(this.choices(this.editor.direction(), this.editor::direction,
-                new Choice<>(Direction.Below, Direction.Below.label(), "At or below your target, including equality"),
-                new Choice<>(Direction.Above, Direction.Above.label(),
-                    "At or above your target, including equality"))));
+            target.child(this.segmentedChoices(this.editor.direction(), this.editor::direction, List.of(
+                Segment.of(Direction.Below, Direction.Below.label(),
+                    Component.literal("At or below your target, including equality")),
+                Segment.of(Direction.Above, Direction.Above.label(),
+                    Component.literal("At or above your target, including equality")))));
         } else {
             trade.child(label("I want to", colors.textSecondary()));
             Consumer<LiquiditySide> select = side -> {
@@ -262,11 +265,11 @@ public final class AlertScreen extends UiScreen {
                     ? "Maximum price per item" : "Minimum price per item"));
             };
             select.accept(this.editor.liquiditySide());
-            trade.child(segments(this.choices(this.editor.liquiditySide(), select,
-                new Choice<>(LiquiditySide.SellOffers, "Buy instantly",
-                    "Buy from sell offers at or below your maximum price."),
-                new Choice<>(LiquiditySide.BuyOrders, "Sell instantly",
-                    "Sell to buy orders at or above your minimum price."))));
+            trade.child(this.segmentedChoices(this.editor.liquiditySide(), select, List.of(
+                Segment.of(LiquiditySide.SellOffers, "Buy instantly",
+                    Component.literal("Buy from sell offers at or below your maximum price.")),
+                Segment.of(LiquiditySide.BuyOrders, "Sell instantly",
+                    Component.literal("Sell to buy orders at or above your minimum price.")))));
             target.child(label("Item quantity", colors.textSecondary()));
             var quantity = new UiTextBox("e.g. 1,250")
                 .maxLength(32)
@@ -302,15 +305,22 @@ public final class AlertScreen extends UiScreen {
             });
         settings.child(expression);
 
-        var choices = this.choices(this.editor.lifecycle(), this.editor::lifecycle,
-            new Choice<>(AlertLifecycle.Once, AlertLifecycle.Once.label(), AlertLifecycle.Once.description()),
-            new Choice<>(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(), AlertLifecycle.Repeat.description()));
         settings.child(label("Trigger again", colors.textSecondary()));
-        settings.child(this.contentWidth < 360
-            ? UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(4)
+        if (this.contentWidth < 360) {
+            var choices = this.choices(this.editor.lifecycle(), this.editor::lifecycle,
+                new Choice<>(AlertLifecycle.Once, AlertLifecycle.Once.label(), AlertLifecycle.Once.description()),
+                new Choice<>(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(),
+                    AlertLifecycle.Repeat.description()));
+            settings.child(UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(4)
                 .child(choices[0].horizontalSizing(UiSizing.fill(100)))
-                .child(choices[1].horizontalSizing(UiSizing.fill(100)))
-            : row(choices));
+                .child(choices[1].horizontalSizing(UiSizing.fill(100))));
+        } else {
+            settings.child(this.segmentedChoices(this.editor.lifecycle(), this.editor::lifecycle, List.of(
+                Segment.of(AlertLifecycle.Once, AlertLifecycle.Once.label(),
+                    Component.literal(AlertLifecycle.Once.description())),
+                Segment.of(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(),
+                    Component.literal(AlertLifecycle.Repeat.description())))));
+        }
 
         this.previewValue = new UiWrappedLabel(Component.empty(), colors.textPrimary());
         this.previewValue.margins(UiInsets.both(0, 3));
@@ -322,6 +332,18 @@ public final class AlertScreen extends UiScreen {
         this.saveButton.sizing(UiSizing.fill(100), UiSizing.fixed(22));
         settings.child(this.saveButton);
         return settings;
+    }
+
+    private <E> UiKitSegmentedControl<E> segmentedChoices(
+        E selected,
+        Consumer<E> select,
+        List<Segment<E>> segments
+    ) {
+        return UiKitSegmentedControl.fill(segments, selected, value -> {
+            select.accept(value);
+            this.setError("");
+            this.refreshPreview();
+        });
     }
 
     @SafeVarargs
@@ -876,17 +898,7 @@ public final class AlertScreen extends UiScreen {
     }
 
     private static UiFlow row(UiNode... children) {
-        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
-            .verticalAlignment(UiAlign.Vertical.CENTER)
-            .gap(6);
-        for (var child : children) {
-            row.child(child);
-        }
-        return row;
-    }
-
-    private static UiFlow segments(UiKitButton... buttons) {
-        return splitRow(buttons[0], buttons[1]);
+        return UiFlow.row(children).gap(6);
     }
 
     private static UiFlow splitRow(UiNode first, UiNode second) {

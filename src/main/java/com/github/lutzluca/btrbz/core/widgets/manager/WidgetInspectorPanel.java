@@ -1,0 +1,501 @@
+package com.github.lutzluca.btrbz.core.widgets.manager;
+
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiCheckbox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
+import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.WidgetId;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/** Floating widget inspector panel with draggable header and focus preservation across rebuilds. */
+final class WidgetInspectorPanel {
+    private static final int INSPECTOR_WIDTH = 236;
+    private static final int MARGIN = 8;
+
+    private final WidgetStateStore stateStore;
+    private final Callbacks callbacks;
+
+    private @Nullable UiHost<UiFlow> host;
+    private @Nullable UiScrollView scroll;
+    private double scrollOffset;
+    private WidgetBounds bounds = new WidgetBounds(0, 0, 1, 1);
+    private @Nullable Position position;
+    private final Map<String, UiNode> focusTargets = new HashMap<>();
+
+    WidgetInspectorPanel(WidgetStateStore stateStore, Callbacks callbacks) {
+        this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
+        this.callbacks = Objects.requireNonNull(callbacks, "callbacks");
+    }
+
+    @Nullable
+    UiHost<UiFlow> host() {
+        return this.host;
+    }
+
+    boolean contains(double x, double y) {
+        return this.host != null && this.bounds.contains(x, y);
+    }
+
+    boolean hasOverlays() {
+        return this.host != null && this.host.hasOverlays();
+    }
+
+    boolean isCapturingMouse() {
+        return this.host != null && this.host.isCapturingMouse();
+    }
+
+    void clearFocus() {
+        if (this.host != null) {
+            this.host.focus(null);
+        }
+    }
+
+    void reset() {
+        this.position = null;
+        this.scrollOffset = 0;
+        this.dispose();
+    }
+
+    void dispose() {
+        if (this.host != null) {
+            this.host.dispose();
+            this.host = null;
+            this.scroll = null;
+        }
+        this.focusTargets.clear();
+    }
+
+    void rebuild(
+        boolean open,
+        boolean collapsed,
+        List<WidgetDefinition<?, ?, ?>> editableWidgets,
+        @Nullable WidgetDefinition<?, ?, ?> selected,
+        boolean resetArmed
+    ) {
+        String focusedKey = this.captureFocusedKey();
+        boolean keepKeyboardFocus = this.host != null && this.host.isKeyboardFocusVisible();
+
+        if (this.scroll != null) {
+            this.scrollOffset = this.scroll.scrollOffset();
+        }
+        this.dispose();
+        if (!open || collapsed) {
+            return;
+        }
+
+        var colors = UiTokens.colors();
+        var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100))
+            .padding(UiInsets.of(6))
+            .gap(4);
+        root.surface(UiKitSurfaces.borderedCard(
+            colors.surface(), colors.border(), UiTokens.density().panelRadius()));
+
+        var header = new InspectorHeader()
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        header.child(new UiLabel(
+            Component.literal("Widgets").withStyle(UiStyles.heading()),
+            colors.textPrimary()));
+        header.child(UiFlow.spacer());
+        var collapseBtn = UiKitButton.compactIcon(
+            UiIcons.MINUS, 8, Component.literal("Collapse inspector"), this.callbacks::onCollapse);
+        this.registerFocus("header.collapse", collapseBtn);
+        header.child(collapseBtn);
+        root.child(header);
+        root.child(new UiDivider());
+
+        var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 8, 0, 10))
+            .gap(5);
+
+        this.appendWidgetList(body, editableWidgets, selected == null ? null : selected.getId());
+
+        if (selected != null) {
+            body.child(new UiDivider());
+            this.appendSelectedControls(body, selected, resetArmed);
+        }
+
+        body.child(new UiDivider());
+        this.appendGlobalControls(body);
+
+        this.scroll = new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), body)
+            .restoreScrollOffset(this.scrollOffset);
+        root.child(this.scroll);
+
+        this.host = new UiHost<>(root, 0, 0, INSPECTOR_WIDTH, 200);
+        if (focusedKey != null) {
+            var restored = this.focusTargets.get(focusedKey);
+            if (restored != null) {
+                this.host.focus(restored, keepKeyboardFocus);
+            }
+        }
+    }
+
+    void render(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        WidgetCanvas canvas,
+        int topInset,
+        boolean modalInPlace
+    ) {
+        if (this.host == null) {
+            return;
+        }
+        int width = Math.min(INSPECTOR_WIDTH, canvas.width());
+        int right = canvas.x() + canvas.width() - width;
+        int bottom = canvas.y() + canvas.height();
+        int top = Math.min(bottom - 1, canvas.y() + Math.max(MARGIN, topInset + (modalInPlace ? 32 : 0)));
+        int availableHeight = bottom - top;
+        int height = Math.min(340, availableHeight - availableHeight / 6);
+        int x = this.position == null ? right - MARGIN : this.position.x();
+        int y = this.position == null ? top : this.position.y();
+        x = Math.clamp(x, canvas.x(), right);
+        y = Math.clamp(y, top, bottom - height);
+
+        this.bounds = new WidgetBounds(x, y, width, height);
+        this.host.moveAndResize(x, y, width, height);
+        this.host.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    void renderTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        if (this.host != null && this.bounds.contains(mouseX, mouseY)) {
+            this.host.renderTooltip(graphics, mouseX, mouseY);
+        }
+    }
+
+    boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+        if (this.host != null && (this.host.hasOverlays() || this.bounds.contains(event.x(), event.y()))) {
+            this.host.mouseClicked(event, doubled);
+            return true;
+        }
+        return false;
+    }
+
+    boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (this.host != null && this.host.isCapturingMouse()) {
+            this.host.mouseDragged(event, deltaX, deltaY);
+            return true;
+        }
+        return false;
+    }
+
+    boolean mouseReleased(MouseButtonEvent event) {
+        if (this.host != null && this.host.isCapturingMouse()) {
+            this.host.mouseReleased(event);
+            return true;
+        }
+        return false;
+    }
+
+    boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (this.host != null && this.bounds.contains(mouseX, mouseY)) {
+            this.host.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+            return true;
+        }
+        return false;
+    }
+
+    boolean keyPressed(KeyEvent event) {
+        return this.host != null && this.host.keyPressed(event);
+    }
+
+    boolean charTyped(CharacterEvent event) {
+        return this.host != null && this.host.charTyped(event);
+    }
+
+    private void appendWidgetList(
+        UiFlow body,
+        List<WidgetDefinition<?, ?, ?>> editableWidgets,
+        @Nullable WidgetId selectedId
+    ) {
+        var colors = UiTokens.colors();
+        var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
+        for (var widget : editableWidgets) {
+            var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+                .verticalAlignment(UiAlign.Vertical.CENTER)
+                .gap(4);
+            var id = widget.getId();
+            boolean visible = this.callbacks.isCanvasVisible(id);
+            boolean active = this.stateStore.isActive(widget);
+            var dot = Component.literal(UiGlyphs.DOT + " ")
+                .withStyle(UiStyles.color(active ? colors.success() : colors.textDisabled()));
+            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName())
+                .withStyle(UiStyles.color(visible ? colors.textPrimary() : colors.textMuted())));
+            var button = UiKitButton.text(label, _ -> this.callbacks.onSelectWidget(id));
+            button.horizontalSizing(UiSizing.expand(100));
+            button.leftAligned(true);
+            button.selected(id.equals(selectedId));
+            this.registerFocus("widget.select." + id, button);
+            row.child(button);
+
+            var eyeBtn = UiKitButton.compactIcon(
+                visible ? UiIcons.EYE : UiIcons.EYE_OFF, 12,
+                Component.literal(visible ? "Hide from preview" : "Show in preview"),
+                () -> this.callbacks.onToggleCanvasVisibility(id));
+            this.registerFocus("widget.vis." + id, eyeBtn);
+            row.child(eyeBtn);
+            widgetList.child(row);
+        }
+        body.child(widgetList);
+    }
+
+    private void appendSelectedControls(UiFlow body, WidgetDefinition<?, ?, ?> selected, boolean resetArmed) {
+        var colors = UiTokens.colors();
+        body.child(new UiLabel(
+            Component.literal(selected.getDisplayName()).withStyle(UiStyles.heading()),
+            colors.textPrimary()));
+
+        var enabledToggle = new UiCheckbox(
+            Component.literal("Enabled"),
+            this.stateStore.isActive(selected),
+            checked -> {
+                this.stateStore.setActive(selected, checked, false);
+                this.callbacks.onStateChanged(true);
+            });
+        enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported screens."));
+        this.registerFocus("selected.enabled", enabledToggle);
+        body.child(enabledToggle);
+
+        var profileKeys = selected.placementProfileKeys();
+        String currentProfile = this.callbacks.currentProfile(selected);
+        if (profileKeys.size() > 1) {
+            var profileBtn = UiKitButton.text(
+                Component.literal("Profile: " + selected.placementProfileLabel(currentProfile)),
+                _ -> {
+                    int idx = profileKeys.indexOf(currentProfile);
+                    String next = profileKeys.get((idx + 1) % profileKeys.size());
+                    this.callbacks.onSelectProfile(selected.getId(), next);
+                });
+            profileBtn.horizontalSizing(UiSizing.fill(100));
+            profileBtn.tooltip(WidgetTooltips.wrapped("Switch which screen placement profile is being edited."));
+            this.registerFocus("selected.profile", profileBtn);
+            body.child(profileBtn);
+        }
+
+        boolean customScale = this.stateStore.hasWidgetScaleOverride(selected);
+        var overrideToggle = new UiCheckbox(
+            Component.literal("Custom scale"),
+            customScale,
+            checked -> {
+                this.stateStore.setWidgetScaleOverride(selected, checked, false);
+                this.callbacks.onStateChanged(true);
+            });
+        this.registerFocus("selected.customScale", overrideToggle);
+        body.child(overrideToggle);
+
+        if (customScale) {
+            var scaleSlider = new UiSlider(
+                WidgetScaleResolver.MIN_SCALE,
+                WidgetScaleResolver.MAX_SCALE,
+                0.05,
+                this.stateStore.widgetScale(selected),
+                value -> Component.literal(String.format(Locale.ROOT, "Scale %.2fx", value)),
+                value -> {
+                    this.stateStore.setWidgetScale(selected, value, false);
+                    this.callbacks.onStateChanged(false);
+                });
+            this.registerFocus("selected.scale", scaleSlider);
+            body.child(scaleSlider);
+        }
+
+        WidgetBackgroundEditor.append(
+            body,
+            "selected.bg",
+            "Custom background",
+            this.stateStore.hasBackgroundOverride(selected),
+            () -> this.stateStore.backgroundColor(selected),
+            enabled -> {
+                this.stateStore.setBackgroundOverride(selected, enabled, false);
+                this.callbacks.onStateChanged(true);
+            },
+            argb -> {
+                this.stateStore.setBackgroundColor(selected, argb, false);
+                this.callbacks.onStateChanged(false);
+            },
+            this::registerFocus);
+
+        var settingsPanel = this.stateStore.isIsolated()
+            ? null
+            : selected.settingsPanel(() -> this.callbacks.onStateChanged(false));
+        if (settingsPanel != null) {
+            body.child(new UiDivider());
+            body.child(new UiLabel(Component.literal("Settings"), colors.textMuted()));
+            body.child(settingsPanel);
+        }
+
+        var resetRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(4);
+        var resetPos = UiKitButton.text("Reset pos", () -> {
+            this.stateStore.resetPlacement(selected, currentProfile, false);
+            this.callbacks.onStateChanged(false);
+        });
+        resetPos.horizontalSizing(UiSizing.expand(50));
+        this.registerFocus("selected.resetPos", resetPos);
+
+        var resetAll = UiKitButton.text(
+            resetArmed
+                ? Component.literal("Confirm reset").withStyle(UiStyles.color(colors.error()))
+                : Component.literal("Reset all"),
+            _ -> this.callbacks.onResetAllClicked(selected));
+        resetAll.horizontalSizing(UiSizing.expand(50));
+        this.registerFocus("selected.resetAll", resetAll);
+
+        resetRow.child(resetPos);
+        resetRow.child(resetAll);
+        body.child(resetRow);
+    }
+
+    private void appendGlobalControls(UiFlow body) {
+        var colors = UiTokens.colors();
+        body.child(new UiLabel(Component.literal("Global"), colors.textMuted()));
+
+        var globalScale = new UiSlider(
+            WidgetScaleResolver.MIN_SCALE,
+            WidgetScaleResolver.MAX_SCALE,
+            0.05,
+            this.stateStore.globalFineTuneScale(),
+            value -> Component.literal(String.format(Locale.ROOT, "Global scale %.2fx", value)),
+            value -> {
+                this.stateStore.setGlobalFineTuneScale(value, false);
+                this.callbacks.onStateChanged(false);
+            });
+        this.registerFocus("global.scale", globalScale);
+        body.child(globalScale);
+
+        var altDrag = new UiCheckbox(
+            Component.literal("Alt-drag in Bazaar"),
+            this.stateStore.runtimeDragging(),
+            checked -> {
+                this.stateStore.setRuntimeDragging(checked, false);
+                this.callbacks.onStateChanged(false);
+            });
+        this.registerFocus("global.altDrag", altDrag);
+        body.child(altDrag);
+
+        var showLauncher = new UiCheckbox(
+            Component.literal("Show edit launcher"),
+            this.stateStore.managerLauncherVisible(),
+            checked -> {
+                this.stateStore.setManagerLauncherVisible(checked, false);
+                this.callbacks.onStateChanged(false);
+            });
+        this.registerFocus("global.showLauncher", showLauncher);
+        body.child(showLauncher);
+
+        WidgetBackgroundEditor.append(
+            body,
+            "global.bg",
+            "Global background",
+            this.stateStore.hasGlobalBackgroundOverride(),
+            this.stateStore::globalBackgroundColor,
+            enabled -> {
+                this.stateStore.setGlobalBackgroundOverride(enabled, false);
+                this.callbacks.onStateChanged(true);
+            },
+            argb -> {
+                this.stateStore.setGlobalBackgroundColor(argb, false);
+                this.callbacks.onStateChanged(false);
+            },
+            this::registerFocus);
+    }
+
+    private void registerFocus(String key, UiNode node) {
+        this.focusTargets.put(key, node);
+    }
+
+    private @Nullable String captureFocusedKey() {
+        if (this.host == null || this.host.focused() == null) {
+            return null;
+        }
+        var current = this.host.focused();
+        for (var entry : this.focusTargets.entrySet()) {
+            if (entry.getValue() == current) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    interface Callbacks {
+        boolean isCanvasVisible(WidgetId id);
+
+        String currentProfile(WidgetDefinition<?, ?, ?> definition);
+
+        void onCollapse();
+
+        void onSelectWidget(WidgetId id);
+
+        void onToggleCanvasVisibility(WidgetId id);
+
+        void onSelectProfile(WidgetId id, String profile);
+
+        void onResetAllClicked(WidgetDefinition<?, ?, ?> selected);
+
+        void onStateChanged(boolean rebuildInspector);
+    }
+
+    private record Position(int x, int y) {}
+
+    private final class InspectorHeader extends UiFlow {
+        private double grabX;
+        private double grabY;
+
+        private InspectorHeader() {
+            super(Axis.HORIZONTAL, UiSizing.fill(100), UiSizing.content());
+        }
+
+        @Override
+        public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+            if (!InputCompat.isPrimaryClick(event)) {
+                return false;
+            }
+            this.grabX = event.x() - WidgetInspectorPanel.this.bounds.x();
+            this.grabY = event.y() - WidgetInspectorPanel.this.bounds.y();
+            return true;
+        }
+
+        @Override
+        public boolean onMouseDrag(MouseButtonEvent event, double deltaX, double deltaY) {
+            WidgetInspectorPanel.this.position = new Position(
+                (int) Math.round(event.x() - this.grabX),
+                (int) Math.round(event.y() - this.grabY));
+            return true;
+        }
+
+        @Override
+        public boolean onMouseUp(MouseButtonEvent event) {
+            return true;
+        }
+    }
+}

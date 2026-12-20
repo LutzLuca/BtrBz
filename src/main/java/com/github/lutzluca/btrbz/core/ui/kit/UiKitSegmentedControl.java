@@ -156,7 +156,9 @@ public final class UiKitSegmentedControl<T> extends UiNode {
             var tip = nextHover >= 0 ? this.segments.get(nextHover).tooltip() : null;
             this.tooltip(tip == null
                 ? List.<ClientTooltipComponent>of()
-                : List.of(ClientTooltipComponent.create(tip.getVisualOrderText())));
+                : Minecraft.getInstance().font.split(tip, 220).stream()
+                    .map(ClientTooltipComponent::create)
+                    .toList());
         }
 
         var font = Minecraft.getInstance().font;
