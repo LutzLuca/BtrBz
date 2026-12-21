@@ -33,7 +33,6 @@ final class OrderBookSideSection extends UiNode {
     private final UiScrollView scroller;
     private final RetainedRows<Long, OrderBookRow> retainedRows = new RetainedRows<>();
     private final UiLabel empty;
-    private final UiNode scrollPadding = UiFlow.vertical(UiSizing.fill(100), UiSizing.fixed(1));
     private final List<UiNode> children;
     private final boolean compactRows;
 
@@ -74,7 +73,6 @@ final class OrderBookSideSection extends UiNode {
         int viewportHeight,
         int headerHeight,
         boolean showTitle,
-        int scrollLevelCount,
         Function<Level, List<Component>> tooltipFactory,
         Consumer<OrderBookAction> actions
     ) {
@@ -89,12 +87,6 @@ final class OrderBookSideSection extends UiNode {
         if (levels.isEmpty()) {
             this.empty.verticalSizing(UiSizing.fixed(rowHeight));
             listRows.add(this.empty);
-        }
-        int paddingRows = scrollLevelCount - Math.max(1, levels.size());
-        if (paddingRows > 0) {
-            this.scrollPadding.verticalSizing(UiSizing.fixed(
-                paddingRows * (rowHeight + WidgetLayoutTokens.LIST_GAP) - WidgetLayoutTokens.LIST_GAP));
-            listRows.add(this.scrollPadding);
         }
 
         this.rowFlow.setChildren(listRows);

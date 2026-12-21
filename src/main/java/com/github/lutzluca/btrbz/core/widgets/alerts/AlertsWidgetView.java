@@ -55,13 +55,9 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         var label = Component.literal("Alerts").withStyle(UiStyles.heading())
             .append(Component.literal(" " + data.entries().size()).withStyle(UiStyles.muted()));
         int headerWidth = 14 + 3 + 7 + 4 + font.width(label) + 10;
-        int width = headerWidth;
-        if (!config.collapsed) {
-            for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
-                width = Math.max(width, Math.min(Math.max(80, config.contentWidth),
-                    font.width(UiStyles.productName(entry.nativeName(), false)) + 36));
-            }
-        }
+        int width = config.collapsed
+            ? headerWidth
+            : Math.max(headerWidth, Math.max(100, config.contentWidth));
         this.root.horizontalSizing(UiSizing.fixed(width));
 
         var children = new ArrayList<UiNode>();
@@ -88,9 +84,9 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
                 item.gap(3);
                 item.child(new UiItem(entry.stack(), 12));
                 item.child(new Text(name, width - 32));
-                item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition)));
                 boolean current = session.product().map(product -> product.productId().equals(entry.productId()))
                     .orElse(false);
+                item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition, current)));
                 if (current) {
                     item.surface((graphics, node) -> graphics.fill(
                         node.x(), node.y(), node.x() + node.width(), node.y() + node.height(),
@@ -123,7 +119,12 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         this.root.setChildren(children);
     }
 
-    private static List<Component> tooltip(AlertsWidgetData.Entry entry, Component name, Component condition) {
+    private static List<Component> tooltip(
+        AlertsWidgetData.Entry entry,
+        Component name,
+        Component condition,
+        boolean current
+    ) {
         var lines = new ArrayList<Component>();
         lines.add(name);
         lines.add(condition);
@@ -132,7 +133,9 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         lines.add(Component.literal("Triggered " + TIME.format(Instant.ofEpochMilli(entry.reachedAt())))
             .withStyle(UiStyles.muted()));
         lines.add(AlertNotice.triggeredText(entry.observation()));
-        lines.add(Component.literal("Click to open in the Bazaar").withStyle(UiStyles.action()));
+        lines.add(current
+            ? Component.literal("Currently open in the Bazaar").withStyle(UiStyles.muted())
+            : Component.literal("Click to open in the Bazaar").withStyle(UiStyles.action()));
         return lines;
     }
 

@@ -32,8 +32,6 @@ public final class OrderBookDepthTable extends UiNode {
     private final List<UiNode> children = List.of(this.buy, this.sell);
     private final Consumer<OrderBookAction> actions;
     private boolean stacked;
-    private boolean synchronizing;
-    private OrderBookSideSection scrollLeader = this.buy;
 
     public OrderBookDepthTable(DoubleConsumer onSelectPrice) {
         this.actions = action -> {
@@ -44,9 +42,6 @@ public final class OrderBookDepthTable extends UiNode {
         this.attachChild(this.buy);
         this.attachChild(this.sell);
         this.sizing(UiSizing.fixed(1), UiSizing.fixed(1));
-        this.buy.scroller().onScroll((offset, instant) -> this.synchronizeScroll(this.buy, this.sell, offset, instant));
-        this.sell.scroller()
-            .onScroll((offset, instant) -> this.synchronizeScroll(this.sell, this.buy, offset, instant));
     }
 
     public void resetScroll() {
@@ -111,16 +106,24 @@ public final class OrderBookDepthTable extends UiNode {
         int fittingRows = Math.max(1, (maximumViewport + WidgetLayoutTokens.LIST_GAP)
             / (rowHeight + WidgetLayoutTokens.LIST_GAP));
         int levelCount = Math.max(book.buy().size(), book.sell().size());
-        int visibleRows = Math.min(Math.max(1, levelCount), fittingRows);
-        int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, visibleRows);
-        int height = headerHeight + viewportHeight;
+        int sharedVisibleRows = Math.min(Math.max(1, levelCount), fittingRows);
+        int buyVisibleRows = this.stacked
+            ? Math.min(Math.max(1, book.buy().size()), fittingRows)
+            : sharedVisibleRows;
+        int sellVisibleRows = this.stacked
+            ? Math.min(Math.max(1, book.sell().size()), fittingRows)
+            : sharedVisibleRows;
+        int buyViewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, buyVisibleRows);
+        int sellViewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, sellVisibleRows);
 
         boolean hasTotal = columns.hasTotal();
-        this.buy.update(book.buy(), columns, book.maximum(), rowHeight, viewportHeight, headerHeight,
-            true, levelCount, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
-        this.sell.update(book.sell(), columns, book.maximum(), rowHeight, viewportHeight, headerHeight,
-            true, levelCount, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
-        int tableHeight = this.stacked ? height * 2 + SIDE_GAP : height;
+        this.buy.update(book.buy(), columns, book.maximum(), rowHeight, buyViewportHeight, headerHeight,
+            true, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
+        this.sell.update(book.sell(), columns, book.maximum(), rowHeight, sellViewportHeight, headerHeight,
+            true, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
+        int buyHeight = headerHeight + buyViewportHeight;
+        int sellHeight = headerHeight + sellViewportHeight;
+        int tableHeight = this.stacked ? buyHeight + sellHeight + SIDE_GAP : Math.max(buyHeight, sellHeight);
         this.sizing(UiSizing.fixed(contentWidth), UiSizing.fixed(tableHeight));
     }
 
@@ -141,26 +144,6 @@ public final class OrderBookDepthTable extends UiNode {
             } else {
                 cursorX += size.width() + SIDE_GAP;
             }
-        }
-        var follower = this.scrollLeader == this.buy ? this.sell : this.buy;
-        this.synchronizeScroll(this.scrollLeader, follower, this.scrollLeader.scroller().scrollOffset(), true);
-    }
-
-    private void synchronizeScroll(
-        OrderBookSideSection source,
-        OrderBookSideSection follower,
-        double offset,
-        boolean instant
-    ) {
-        if (this.synchronizing) {
-            return;
-        }
-        this.scrollLeader = source;
-        this.synchronizing = true;
-        try {
-            follower.scroller().scrollToOffset(offset, instant);
-        } finally {
-            this.synchronizing = false;
         }
     }
 

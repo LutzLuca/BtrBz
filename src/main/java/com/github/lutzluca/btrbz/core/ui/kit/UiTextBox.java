@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -12,6 +13,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import org.jetbrains.annotations.Nullable;
 
 /** Validated themed UiNode wrapper around vanilla EditBox. */
 public final class UiTextBox extends UiNode {
@@ -23,6 +25,7 @@ public final class UiTextBox extends UiNode {
     private Predicate<String> insertionFilter = _ -> true;
     private Consumer<String> onChanged = _ -> {};
     private Runnable onBlur = () -> {};
+    private @Nullable Runnable onSubmit;
     private boolean syncing;
 
     public UiTextBox(String hint) {
@@ -84,6 +87,11 @@ public final class UiTextBox extends UiNode {
         return this;
     }
 
+    public UiTextBox onSubmit(Runnable onSubmit) {
+        this.onSubmit = onSubmit;
+        return this;
+    }
+
     private void handleTextChange(String next) {
         if (this.syncing) {
             return;
@@ -139,6 +147,11 @@ public final class UiTextBox extends UiNode {
 
     @Override
     public boolean onKeyPress(KeyEvent event) {
+        if (this.onSubmit != null
+            && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
+            this.onSubmit.run();
+            return true;
+        }
         return this.editBox.keyPressed(event);
     }
 

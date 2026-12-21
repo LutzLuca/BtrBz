@@ -11,8 +11,8 @@ public final class OrderBookPriceWidgetSettings {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
-            (c, v) -> c.contentWidth = v, 240, 440,
-            "Controls the total width used when both price sides are visible.");
+            (c, v) -> c.contentWidth = v, 140, 440,
+            "Controls the total preferred width of the order book widget.");
 
         WidgetSettingsPanel.integer(panel, "Levels per side", binding, c -> c.visibleRows,
             (c, v) -> c.visibleRows = v, 1, 10,

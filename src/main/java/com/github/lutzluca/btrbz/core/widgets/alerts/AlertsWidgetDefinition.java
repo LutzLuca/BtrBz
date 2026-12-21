@@ -53,6 +53,12 @@ public final class AlertsWidgetDefinition {
                     case Action.Dismiss dismiss -> manager.dismiss(dismiss.id());
                     case Action.Open open -> manager.inbox().stream()
                         .filter(event -> event.id().equals(open.id())).findFirst().ifPresent(event -> {
+                            boolean alreadyOpen = current.product()
+                                .map(product -> product.productId().equals(event.alert().product.productId()))
+                                .orElse(false);
+                            if (alreadyOpen) {
+                                return;
+                            }
                             GameUtils.setScreen(null);
                             GameUtils
                                 .runCommand("bz " + data.refreshIndexedProduct(event.alert().product).strippedName());
@@ -61,9 +67,9 @@ public final class AlertsWidgetDefinition {
             })
             .settingsPanel(binding -> {
                 var panel = WidgetSettingsPanel.panel();
-                WidgetSettingsPanel.integer(panel, "Maximum width", binding, value -> value.contentWidth,
-                    (value, width) -> value.contentWidth = width, 80, 160,
-                    "Limit widget width. Hover a shortened product name to read the full alert condition.");
+                WidgetSettingsPanel.integer(panel, "Widget width", binding, value -> value.contentWidth,
+                    (value, width) -> value.contentWidth = width, 100, 240,
+                    "Set the expanded widget width. Hover a shortened product name to read the full alert condition.");
                 WidgetSettingsPanel.bool(panel, "Collapsed", binding, value -> value.collapsed,
                     (value, collapsed) -> value.collapsed = collapsed, "Show only the Alerts header and count.");
                 return panel;

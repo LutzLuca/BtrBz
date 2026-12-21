@@ -39,14 +39,14 @@ class OrderBookWidgetTest {
     }
 
     @Test
-    void oneVisibleSideUsesHalfWidthAndTwoSidesUseFullWidth() {
+    void embeddedContentWidthUsesConfiguredTotalWidthForOneOrTwoSides() {
         var sellWorkflow = book(Optional.of(BazaarWidgetViewData.OrderSide.Sell));
 
-        assertEquals(198, OrderBookWidget.embeddedContentWidth(
+        assertEquals(220, OrderBookWidget.embeddedContentWidth(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant), sellWorkflow));
         assertEquals(1, OrderBookWidget.embeddedVisibleSideCount(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant), sellWorkflow));
-        assertEquals(400, OrderBookWidget.embeddedContentWidth(
+        assertEquals(220, OrderBookWidget.embeddedContentWidth(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both), sellWorkflow));
         assertEquals(2, OrderBookWidget.embeddedVisibleSideCount(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both), sellWorkflow));

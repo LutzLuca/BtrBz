@@ -252,11 +252,12 @@ public final class ItemInfoScreen extends UiScreen {
         var data = this.session.data();
         boolean hasProduct = data.product() != null;
         var palette = UiTokens.colors();
+        this.quotes.visible(!this.searching && hasProduct);
         if (this.footerRow != null) {
             this.footerRow.visible(!this.searching && hasProduct);
-            host.ensureLayout();
-            this.bodyHeight = this.bodySlot.height();
         }
+        host.ensureLayout();
+        this.bodyHeight = this.bodySlot.height();
         this.searchToggleButton.message(Component.literal(this.searching && hasProduct ? "Back" : "Search")
             .withStyle(UiStyles.color(palette.textPrimary())));
 
@@ -288,16 +289,24 @@ public final class ItemInfoScreen extends UiScreen {
 
         this.navRow.child(this.tabControl).child(UiFlow.spacer());
         if (this.activeTab == Tab.OrderBook) {
-            if (this.innerWidth >= 430 && this.depthControl != null && this.ordersToggleButton != null) {
-                this.navRow.child(this.depthControl).child(this.ordersToggleButton);
+            if (this.depthControl != null && this.ordersToggleButton != null) {
+                if (this.innerWidth >= 430) {
+                    this.navRow.child(this.depthControl).child(this.ordersToggleButton);
+                } else {
+                    var controlsRow = UiFlow.row(this.depthControl, this.ordersToggleButton)
+                        .gap(6)
+                        .margins(UiInsets.of(2, 4, 0, 0));
+                    this.bodySlot.child(controlsRow);
+                }
             }
             var bookWrap = UiFlow.vertical(UiSizing.fill(), UiSizing.content())
                 .padding(UiInsets.of(4, 0, 0, 0))
                 .horizontalAlignment(UiAlign.Horizontal.CENTER)
                 .child(this.bookTable);
-            this.bookScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), bookWrap)
+            this.bookScroll = new UiScrollView(UiSizing.fill(), UiSizing.expand(), bookWrap)
                 .scrollbarThickness(UiTokens.density().scrollbarThickness());
             this.bodySlot.child(this.bookScroll);
+            host.ensureLayout();
             this.renderedBookLive = null;
         } else {
             var historyScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), this.historyView)
@@ -413,7 +422,10 @@ public final class ItemInfoScreen extends UiScreen {
         } else if (!this.searching && data.product() != null) {
             int availHeight = this.bodyHeight;
             if (this.activeTab == Tab.OrderBook) {
-                this.refreshOrderBook(data, Math.max(60, availHeight - 4));
+                int bookHeight = this.bookScroll != null && this.bookScroll.height() > 0
+                    ? this.bookScroll.height()
+                    : availHeight;
+                this.refreshOrderBook(data, Math.max(60, bookHeight - 4));
             } else {
                 this.historyView.update(data, this.innerWidth, availHeight);
             }

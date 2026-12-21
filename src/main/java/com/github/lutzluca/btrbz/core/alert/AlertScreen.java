@@ -69,6 +69,7 @@ public final class AlertScreen extends UiScreen {
     private final List<ActiveQuote> activeQuotes = new ArrayList<>();
 
     private Tab tab;
+    private Tab returnTab;
     private int contentWidth;
     private int resultHeight;
     private String error = "";
@@ -85,9 +86,8 @@ public final class AlertScreen extends UiScreen {
     private @Nullable UiLabel sellQuote;
     private @Nullable UiWrappedLabel previewValue;
     private UiWrappedLabel feedback;
-    private UiKitButton activeTabButton;
-    private UiKitButton inboxTabButton;
-    private @Nullable UiKitButton historyButton;
+    private @Nullable UiKitSegmentedControl<Tab> tabControl;
+    private @Nullable UiKitSegmentedControl<Kind> alertTypeControl;
     private @Nullable UiKitButton dismissAllButton;
     private @Nullable UiKitButton saveButton;
 
@@ -108,9 +108,13 @@ public final class AlertScreen extends UiScreen {
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
         this.tab = manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active;
+        this.returnTab = this.tab;
     }
 
     public void preselectProduct(IndexedProduct product) {
+        if (this.tab != Tab.Editor) {
+            this.returnTab = this.tab;
+        }
         this.editor.select(this.data.refreshIndexedProduct(Objects.requireNonNull(product, "product")));
         this.tab = Tab.Editor;
     }
@@ -121,6 +125,12 @@ public final class AlertScreen extends UiScreen {
 
     public void openInbox() {
         this.tab = Tab.Inbox;
+        this.returnTab = Tab.Inbox;
+    }
+
+    public void openWatching() {
+        this.tab = Tab.Active;
+        this.returnTab = Tab.Active;
     }
 
     @Override
@@ -144,7 +154,7 @@ public final class AlertScreen extends UiScreen {
         var title = new UiLabel(
             Component.literal(this.tab == Tab.Editor
                 ? this.editor.editingId() == null ? "New alert" : "Edit alert"
-                : this.tab == Tab.History ? "Alert history" : "Alerts").withStyle(UiStyles.heading()),
+                : "Alerts").withStyle(UiStyles.heading()),
             colors.textPrimary());
         var close = UiKitButton.subtleIcon(
             UiIcons.CLOSE, 9,
@@ -155,7 +165,7 @@ public final class AlertScreen extends UiScreen {
         if (this.tab == Tab.Editor) {
             var cancel = UiKitButton.subtle("Cancel", () -> {
                 this.editor.reset();
-                this.switchTab(this.manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active);
+                this.switchTab(this.returnTab);
             });
             cancel.tooltip(Component.literal("Discard this draft and return to your alerts"));
             heading.child(cancel);
@@ -164,19 +174,24 @@ public final class AlertScreen extends UiScreen {
         panel.child(heading);
         panel.child(new UiDivider());
 
-        this.historyButton = null;
+        this.tabControl = null;
         this.dismissAllButton = null;
         if (this.tab != Tab.Editor) {
-            this.inboxTabButton = UiKitButton.tab("Inbox", () -> this.switchTab(Tab.Inbox));
-            this.activeTabButton = UiKitButton.tab("Watching", () -> this.switchTab(Tab.Active));
+            this.tabControl = UiKitSegmentedControl.tabs(
+                List.of(
+                    Segment.of(Tab.Inbox, this.tabLabel(Tab.Inbox)),
+                    Segment.of(Tab.Active, this.tabLabel(Tab.Active)),
+                    Segment.of(Tab.History, this.tabLabel(Tab.History))),
+                this.tab,
+                this::switchTab);
+            this.tabControl.horizontalSizing(UiSizing.expand(100));
             var create = UiKitButton.primary("New alert", () -> {
                 this.editor.reset();
+                this.returnTab = this.tab;
                 this.switchTab(Tab.Editor);
                 this.focusSearch();
             });
-            var tabs = splitRow(this.inboxTabButton, this.activeTabButton);
-            tabs.horizontalSizing(UiSizing.expand(100));
-            panel.child(row(tabs, create));
+            panel.child(row(this.tabControl, create));
         }
 
         this.content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
@@ -186,17 +201,12 @@ public final class AlertScreen extends UiScreen {
             .scrollbarThickness(3);
         panel.child(this.scroller);
 
-        if (this.tab != Tab.Editor) {
-            this.historyButton = UiKitButton.text("History", () -> this.switchTab(Tab.History));
-            var footer = row(this.historyButton);
-            if (this.tab == Tab.Inbox) {
-                this.dismissAllButton = UiKitButton.text("Dismiss all", this::dismissAll);
-                this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
-                    "Move these alerts to History and stop their reminders. "
-                        + "Repeating watches resume after dismissal."));
-                footer.child(this.dismissAllButton);
-            }
-            panel.child(footer);
+        if (this.tab == Tab.Inbox) {
+            this.dismissAllButton = UiKitButton.text("Dismiss all", this::dismissAll);
+            this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
+                "Move these alerts to History and stop their reminders. "
+                    + "Repeating watches resume after dismissal."));
+            panel.child(row(this.dismissAllButton));
         }
 
         this.feedback = new UiWrappedLabel(Component.literal(this.error), colors.error());
@@ -218,6 +228,7 @@ public final class AlertScreen extends UiScreen {
         this.buyQuote = null;
         this.sellQuote = null;
         this.previewValue = null;
+        this.alertTypeControl = null;
         this.saveButton = null;
 
         if (this.tab != Tab.Editor) {
@@ -239,10 +250,11 @@ public final class AlertScreen extends UiScreen {
         var colors = UiTokens.colors();
         var settings = card();
         settings.child(label("Alert type", colors.textSecondary()));
-        settings.child(this.segmentedChoices(this.editor.mode(), this::switchMode, List.of(
+        this.alertTypeControl = this.segmentedChoices(this.editor.mode(), this::switchMode, List.of(
             Segment.of(Kind.Price, "Price", Component.literal("Watch the instant buy or sell price.")),
             Segment.of(Kind.Liquidity, "Liquidity", Component.literal(
-                "Watch quantities within your price limit. Hypixel provides the top 30 orders per side.")))));
+                "Watch quantities within your price limit. Hypixel provides the top 30 orders per side."))));
+        settings.child(this.alertTypeControl);
 
         var trade = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
         var target = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
@@ -444,9 +456,17 @@ public final class AlertScreen extends UiScreen {
 
     private void switchMode(Kind mode) {
         if (this.editor.mode() != mode) {
+            var host = this.uiHost();
+            boolean restoreFocus = host != null
+                && this.alertTypeControl != null
+                && host.focused() == this.alertTypeControl;
+            boolean keepKeyboard = host != null && host.isKeyboardFocusVisible();
             this.editor.mode(mode);
             this.error = "";
             this.rebuild();
+            if (restoreFocus && this.alertTypeControl != null) {
+                host.focus(this.alertTypeControl, keepKeyboard);
+            }
         }
     }
 
@@ -706,6 +726,9 @@ public final class AlertScreen extends UiScreen {
             return;
         }
         var selected = alert.get();
+        if (this.tab != Tab.Editor) {
+            this.returnTab = this.tab;
+        }
         this.editor.edit(id, this.data.refreshIndexedProduct(selected.product), selected.condition);
         this.editor.lifecycle(selected.lifecycle);
         this.error = "";
@@ -739,24 +762,42 @@ public final class AlertScreen extends UiScreen {
         if (this.tab == tab) {
             return;
         }
+        var host = this.uiHost();
+        boolean restoreTabFocus = host != null
+            && this.tabControl != null
+            && host.focused() == this.tabControl
+            && tab != Tab.Editor;
+        boolean keepKeyboard = host != null && host.isKeyboardFocusVisible();
         this.tab = tab;
+        if (tab != Tab.Editor) {
+            this.returnTab = tab;
+        }
         this.error = "";
         this.rebuild();
+        if (restoreTabFocus && this.tabControl != null) {
+            host.focus(this.tabControl, keepKeyboard);
+        }
     }
 
     private void refreshTabs() {
-        if (this.tab != Tab.Editor) {
-            this.activeTabButton.message(Component.literal("Watching (" + this.manager.alerts().size() + ")"));
-            this.inboxTabButton.message(Component.literal("Inbox (" + this.manager.pendingCount() + ")"));
-            this.activeTabButton.selected(this.tab == Tab.Active);
-            this.inboxTabButton.selected(this.tab == Tab.Inbox);
-            if (this.historyButton != null) {
-                this.historyButton.selected(this.tab == Tab.History);
-            }
+        if (this.tab != Tab.Editor && this.tabControl != null) {
+            this.tabControl.updateLabel(Tab.Inbox, this.tabLabel(Tab.Inbox));
+            this.tabControl.updateLabel(Tab.Active, this.tabLabel(Tab.Active));
+            this.tabControl.updateLabel(Tab.History, this.tabLabel(Tab.History));
+            this.tabControl.select(this.tab);
             if (this.dismissAllButton != null) {
                 this.dismissAllButton.active(this.manager.pendingCount() > 0);
             }
         }
+    }
+
+    private String tabLabel(Tab candidate) {
+        return switch (candidate) {
+            case Inbox -> "Inbox (" + this.manager.pendingCount() + ")";
+            case Active -> "Watching (" + this.manager.alerts().size() + ")";
+            case History -> "History (" + this.manager.history().size() + ")";
+            case Editor -> "";
+        };
     }
 
     private void captureRevisions() {

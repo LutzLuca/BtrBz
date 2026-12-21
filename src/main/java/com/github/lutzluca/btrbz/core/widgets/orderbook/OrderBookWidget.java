@@ -20,9 +20,7 @@ final class OrderBookWidget {
         OrderBookPriceWidgetConfig options,
         OrderBookWidgetData.Snapshot book
     ) {
-        return embeddedVisibleSideCount(options, book) <= 1
-            ? Math.max(1, (options.contentWidth - 4) / 2)
-            : options.contentWidth;
+        return Math.max(1, options.contentWidth);
     }
 
     static int embeddedVisibleSideCount(

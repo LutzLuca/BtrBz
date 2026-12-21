@@ -7,6 +7,7 @@ import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -52,7 +53,7 @@ public final class UiKitSegmentedControl<T> extends UiNode {
         if (segments.isEmpty()) {
             throw new IllegalArgumentException("Segmented control requires at least one segment");
         }
-        this.segments = List.copyOf(segments);
+        this.segments = new ArrayList<>(segments);
         this.selected = Objects.requireNonNull(initial, "initial");
         this.style = Objects.requireNonNull(style, "style");
         this.equalWidth = equalWidth;
@@ -100,6 +101,23 @@ public final class UiKitSegmentedControl<T> extends UiNode {
 
     public void select(T value) {
         this.selected = Objects.requireNonNull(value, "value");
+    }
+
+    public void updateLabel(T value, String label) {
+        Objects.requireNonNull(value, "value");
+        Objects.requireNonNull(label, "label");
+        for (int index = 0; index < this.segments.size(); index++) {
+            var segment = this.segments.get(index);
+            if (segment.value().equals(value)) {
+                if (segment.label().equals(label)) {
+                    return;
+                }
+                this.segments.set(index, new Segment<>(segment.value(), label, segment.tooltip()));
+                this.cachedWidth = -1;
+                this.invalidateLayout();
+                return;
+            }
+        }
     }
 
     public UiKitSegmentedControl<T> showBaseline(boolean showBaseline) {

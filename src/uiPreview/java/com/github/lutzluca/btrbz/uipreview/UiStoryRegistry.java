@@ -101,9 +101,11 @@ public final class UiStoryRegistry {
             "screen/alerts-watching",
             UiStory.Category.Screens,
             "Alerts: Watching",
-            parent -> StorySurfaces.nativeScreen(
-                () -> AlertPreviewFixtures.create(parent, true),
-                screen -> StorySurfaces.pressButton(screen, "Watching"))));
+            parent -> StorySurfaces.nativeScreen(() -> {
+                var screen = AlertPreviewFixtures.create(parent, true);
+                screen.openWatching();
+                return screen;
+            }, _ -> {})));
 
         stories.add(new UiStory(
             "screen/alerts-editor",

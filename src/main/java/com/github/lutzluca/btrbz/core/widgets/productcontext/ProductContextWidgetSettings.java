@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.productcontext;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
@@ -9,10 +10,17 @@ public final class ProductContextWidgetSettings {
 
     public static UiNode create(WidgetConfigBinding<ProductContextWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
+        populate(panel, binding);
+        return panel;
+    }
+
+    private static void populate(UiFlow panel, WidgetConfigBinding<ProductContextWidgetConfig> binding) {
+        panel.clearChildren();
 
         WidgetSettingsPanel.enumeration(panel, "Display", binding, c -> c.mode, (c, v) -> c.mode = v,
             "Compact shows buy and sell prices and their difference. Detailed adds market totals and activity. "
-                + "The difference is the lowest sell offer minus the highest buy order, before fees.");
+                + "The difference is the lowest sell offer minus the highest buy order, before fees.",
+            () -> populate(panel, binding));
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
             (c, v) -> c.contentWidth = v, 180, 420,
@@ -29,16 +37,16 @@ public final class ProductContextWidgetSettings {
             "Multiply your sellable inventory count by the per-item price difference, before fees. "
                 + "Shown when the count is known and above zero. Ignores prices at other levels.");
 
-        WidgetSettingsPanel.bool(panel, "Detailed: whole-side totals", binding, c -> c.showBookTotals,
-            (c, v) -> c.showBookTotals = v,
-            "Show all active orders and listed items on each side of the market, "
-                + "including prices outside the visible rows.");
+        if (binding.current().mode == ProductContextWidgetConfig.Mode.Detailed) {
+            WidgetSettingsPanel.bool(panel, "Whole-side totals", binding, c -> c.showBookTotals,
+                (c, v) -> c.showBookTotals = v,
+                "Show all active orders and listed items on each side of the market, "
+                    + "including prices outside the visible rows.");
 
-        WidgetSettingsPanel.bool(panel, "Detailed: weekly activity", binding, c -> c.showWeeklyActivity,
-            (c, v) -> c.showWeeklyActivity = v,
-            "Estimate hourly activity by dividing Hypixel's weekly movement by 168. Weekly movement includes "
-                + "seven days of trades plus current orders. This does not measure trades in the last hour.");
-
-        return panel;
+            WidgetSettingsPanel.bool(panel, "Weekly activity", binding, c -> c.showWeeklyActivity,
+                (c, v) -> c.showWeeklyActivity = v,
+                "Estimate hourly activity by dividing Hypixel's weekly movement by 168. Weekly movement includes "
+                    + "seven days of trades plus current orders. This does not measure trades in the last hour.");
+        }
     }
 }

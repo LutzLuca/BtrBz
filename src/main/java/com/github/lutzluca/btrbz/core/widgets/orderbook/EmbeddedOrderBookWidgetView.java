@@ -134,9 +134,9 @@ final class EmbeddedOrderBookWidgetView
 
         var side = this.workflowSide;
         this.buy.update(this.book.buy(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
-            !single, 0, level -> priceTooltip(level, side), this.actions);
+            !single, level -> priceTooltip(level, side), this.actions);
         this.sell.update(this.book.sell(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
-            !single, 0, level -> priceTooltip(level, side), this.actions);
+            !single, level -> priceTooltip(level, side), this.actions);
 
         var sideNodes = new ArrayList<UiNode>(2);
         if (showBuy) {
