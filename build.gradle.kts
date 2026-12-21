@@ -52,6 +52,9 @@ repositories {
     maven("https://maven.terraformersmc.com/")
     maven("https://maven.wispforest.io")
     maven("https://jitpack.io")
+    flatDir {
+        dirs(rootProject.file("libs"))
+    }
 }
 
 fabricApi {
@@ -164,7 +167,13 @@ dependencies {
 
     implementation("dev.isxander:yet-another-config-lib:${getProp("yacl_version")}")
 
-    implementation("io.wispforest:owo-lib:${getProp("owo_version")}")
+    if (getProp("mc_version") == "26.3") {
+        implementation("io.wispforest:owo-lib:0.13.1+26.3")
+        include("io.wispforest:owo-lib:0.13.1+26.3")
+        implementation("io.wispforest:endec:0.1.12")
+    } else {
+        implementation("io.wispforest:owo-lib:${getProp("owo_version")}")
+    }
 
     compileOnly("com.terraformersmc:modmenu:${getProp("modmenu_version")}")
 }

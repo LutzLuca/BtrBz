@@ -99,7 +99,14 @@ public final class ItemInfoController implements AutoCloseable {
         if (registerHooks) {
             var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "item_info"));
             this.openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.btrbz.open_item_info", InputConstants.Type.KEYSYM, InputConstants.KEY_I, category));
+                "key.btrbz.open_item_info",
+                //? if >=26.3 {
+                InputConstants.Type.KEYBOARD,
+                //?} else {
+                /*InputConstants.Type.KEYSYM,
+                *///?}
+                InputConstants.KEY_I,
+                category));
             SlotHookRegistry.register(new BazaarSlotHook());
         } else {
             this.openKey = null;

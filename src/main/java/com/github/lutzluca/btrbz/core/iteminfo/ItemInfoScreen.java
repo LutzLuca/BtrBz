@@ -588,7 +588,13 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         private ExternalLinkConfirmScreen(ItemInfoScreen owner, ItemInfoSession session, String url) {
             super(confirmed -> {
                 if (confirmed && session.isCurrent()) {
-                    Try.run(() -> Util.getPlatform().openUri(URI.create(url)))
+                    Try.run(() -> {
+                        //? if >=26.3 {
+                        com.mojang.blaze3d.Blaze3D.openUri(URI.create(url));
+                        //?} else {
+                        /*net.minecraft.util.Util.getPlatform().openUri(url);
+                        *///?}
+                    })
                         .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
                             .append(Component.literal(url).withStyle(UiStyles.action()))));
@@ -602,7 +608,9 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 } else {
                     GameUtils.setScreen(null);
                 }
-            }, url, true);
+            }, Component.translatable("chat.link.confirmTrusted"),
+                Component.literal(url), URI.create(url),
+                net.minecraft.network.chat.CommonComponents.GUI_CANCEL, true);
             this.owner = owner;
             this.session = session;
         }

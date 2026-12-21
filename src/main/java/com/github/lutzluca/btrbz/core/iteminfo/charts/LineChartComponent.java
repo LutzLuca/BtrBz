@@ -297,8 +297,13 @@ public final class LineChartComponent extends BaseUIComponent {
             this.ensureGapTooltip(this.hoveredGap);
         }
         if (!this.hoverTooltip.isEmpty()) {
+            //? if >=26.3 {
             graphics.tooltip(Minecraft.getInstance().font, this.hoverTooltip, mouseX, mouseY,
+                HistoryHoverTooltip.POSITIONER, null, true);
+//?} else {
+            /*graphics.tooltip(Minecraft.getInstance().font, this.hoverTooltip, mouseX, mouseY,
                 HistoryHoverTooltip.POSITIONER, null);
+            *///?}
         }
     }
 

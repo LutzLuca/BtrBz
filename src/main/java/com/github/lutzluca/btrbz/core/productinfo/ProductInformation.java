@@ -235,7 +235,13 @@ public final class ProductInformation {
             confirmed -> {
                 if (confirmed) {
                     Try
-                        .run(() -> Util.getPlatform().openUri(new URI(link)))
+                        .run(() -> {
+                            //? if >=26.3 {
+                            com.mojang.blaze3d.Blaze3D.openUri(URI.create(link));
+                            //?} else {
+                            /*net.minecraft.util.Util.getPlatform().openUri(link);
+                            *///?}
+                        })
                         .onFailure(err -> Notifier.notifyPlayer(Component
                             .literal("Failed to open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
@@ -246,7 +252,9 @@ public final class ProductInformation {
 
                 var prev = ScreenTracker.get().getPrevInfo();
                 GameUtils.setScreen(prev != null ? prev.getScreen() : null);
-            }, link, true));
+            }, Component.translatable("chat.link.confirmTrusted"),
+            Component.literal(link), URI.create(link),
+            net.minecraft.network.chat.CommonComponents.GUI_CANCEL, true));
     }
 
     private record ProductLookup(
