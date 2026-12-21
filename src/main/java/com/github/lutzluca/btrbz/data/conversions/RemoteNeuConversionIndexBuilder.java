@@ -296,6 +296,9 @@ final class RemoteNeuConversionIndexBuilder {
             }
         }
         reader.endObject();
+        if (reader.peek() != JsonToken.END_DOCUMENT) {
+            throw new IOException("Trailing JSON content in Hypixel Bazaar response");
+        }
         if (catalog == null) {
             throw new IOException("Invalid Hypixel Bazaar response");
         }
@@ -405,98 +408,6 @@ final class RemoteNeuConversionIndexBuilder {
 
     private static boolean isLiveMetricBit(int bit) {
         return bit == 1 || bit == 3 || bit == 5 || bit == 7;
-    }
-
-    static BazaarMarketCatalog parseBazaarCatalog(JsonObject products) {
-        var active = new HashSet<String>();
-        var liveOrders = new HashSet<String>();
-        var skippedInactive = 0;
-        for (var entry : products.entrySet()) {
-            var productId = entry.getKey();
-            var value = entry.getValue();
-            if (value == null || !value.isJsonObject()) {
-                active.add(productId);
-                continue;
-            }
-
-            var product = value.getAsJsonObject();
-            if (isInactiveBazaarProduct(product)) {
-                skippedInactive++;
-                continue;
-            }
-
-            active.add(productId);
-            if (hasLiveMarketOrders(product)) {
-                liveOrders.add(productId);
-            }
-        }
-        return new BazaarMarketCatalog(Set.copyOf(active), Set.copyOf(liveOrders), skippedInactive);
-    }
-
-    static boolean isInactiveBazaarProduct(JsonObject product) {
-        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
-            return false;
-        }
-        var quickStatusElement = product.get("quick_status");
-        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
-            return false;
-        }
-
-        var quickStatus = quickStatusElement.getAsJsonObject();
-        return isZeroNumber(quickStatus, "sellPrice")
-            && isZeroNumber(quickStatus, "sellVolume")
-            && isZeroNumber(quickStatus, "sellMovingWeek")
-            && isZeroNumber(quickStatus, "sellOrders")
-            && isZeroNumber(quickStatus, "buyPrice")
-            && isZeroNumber(quickStatus, "buyVolume")
-            && isZeroNumber(quickStatus, "buyMovingWeek")
-            && isZeroNumber(quickStatus, "buyOrders");
-    }
-
-    static boolean hasLiveMarketOrders(JsonObject product) {
-        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
-            return true;
-        }
-        var quickStatusElement = product.get("quick_status");
-        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
-            return false;
-        }
-
-        var quickStatus = quickStatusElement.getAsJsonObject();
-        return isPositiveNumber(quickStatus, "sellVolume")
-            || isPositiveNumber(quickStatus, "sellOrders")
-            || isPositiveNumber(quickStatus, "buyVolume")
-            || isPositiveNumber(quickStatus, "buyOrders");
-    }
-
-    private static boolean hasSummaryEntries(JsonObject product, String key) {
-        var element = product.get(key);
-        if (element == null || !element.isJsonArray()) {
-            return false;
-        }
-        for (var entry : element.getAsJsonArray()) {
-            if (entry != null && entry.isJsonObject()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isZeroNumber(JsonObject obj, String key) {
-        var element = obj.get(key);
-        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            return false;
-        }
-        return element.getAsDouble() == 0.0;
-    }
-
-    private static boolean isPositiveNumber(JsonObject obj, String key) {
-        var element = obj.get(key);
-        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            return false;
-        }
-        var value = element.getAsDouble();
-        return Double.isFinite(value) && value > 0.0;
     }
 
     static Set<String> pruneStaleDuplicateNames(

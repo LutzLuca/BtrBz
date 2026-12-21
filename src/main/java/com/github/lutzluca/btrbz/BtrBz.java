@@ -443,6 +443,7 @@ public class BtrBz implements ClientModInitializer {
             this.alertDelivery.disconnect();
             this.toastNotifications.invalidate();
             SoundUtil.invalidatePending();
+            configStore.flushSync();
         });
 
         this.flipHelper = new FlipHelper(
@@ -612,6 +613,7 @@ public class BtrBz implements ClientModInitializer {
         this.utcDayTracker.close();
         this.clipboardTracker.close();
         this.resetSessionState();
+        ConfigStore.get().flushSync();
         log.debug("Deactivation cleanup completed: trackers stopped and session UI cleared");
     }
 

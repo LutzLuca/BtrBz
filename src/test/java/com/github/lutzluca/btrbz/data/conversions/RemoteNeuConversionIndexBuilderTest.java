@@ -1,8 +1,9 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
-import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.net.http.HttpHeaders;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -156,37 +157,41 @@ class RemoteNeuConversionIndexBuilderTest {
     }
 
     @Test
-    void filtersInactiveBazaarProductsWhileKeepingQuietActiveProducts() {
-        var productsJson = JsonParser.parseString("""
+    void filtersInactiveBazaarProductsWhileKeepingQuietActiveProducts() throws Exception {
+        String payload = """
             {
-              "ENCHANTMENT_LOOTING_7": {
-                "buy_summary": [],
-                "sell_summary": [],
-                "quick_status": {
-                  "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 0, "sellOrders": 0,
-                  "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
-                }
-              },
-              "ENCHANTMENT_LOOTING_NEW_7": {
-                "buy_summary": [{"amount": 1, "pricePerUnit": 25000000.0, "orders": 1}],
-                "sell_summary": [],
-                "quick_status": {
-                  "sellPrice": 22000000.0, "sellVolume": 10, "sellMovingWeek": 100, "sellOrders": 5,
-                  "buyPrice": 25000000.0, "buyVolume": 20, "buyMovingWeek": 200, "buyOrders": 10
-                }
-              },
-              "ENCHANTMENT_ULTIMATE_NO_PAIN_NO_GAIN_3": {
-                "buy_summary": [],
-                "sell_summary": [],
-                "quick_status": {
-                  "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 5, "sellOrders": 0,
-                  "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
+              "success": true,
+              "products": {
+                "ENCHANTMENT_LOOTING_7": {
+                  "buy_summary": [],
+                  "sell_summary": [],
+                  "quick_status": {
+                    "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 0, "sellOrders": 0,
+                    "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
+                  }
+                },
+                "ENCHANTMENT_LOOTING_NEW_7": {
+                  "buy_summary": [{"amount": 1, "pricePerUnit": 25000000.0, "orders": 1}],
+                  "sell_summary": [],
+                  "quick_status": {
+                    "sellPrice": 22000000.0, "sellVolume": 10, "sellMovingWeek": 100, "sellOrders": 5,
+                    "buyPrice": 25000000.0, "buyVolume": 20, "buyMovingWeek": 200, "buyOrders": 10
+                  }
+                },
+                "ENCHANTMENT_ULTIMATE_NO_PAIN_NO_GAIN_3": {
+                  "buy_summary": [],
+                  "sell_summary": [],
+                  "quick_status": {
+                    "sellPrice": 0.0, "sellVolume": 0, "sellMovingWeek": 5, "sellOrders": 0,
+                    "buyPrice": 0.0, "buyVolume": 0, "buyMovingWeek": 0, "buyOrders": 0
+                  }
                 }
               }
             }
-            """).getAsJsonObject();
+            """;
 
-        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalog(productsJson);
+        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+            new JsonReader(new StringReader(payload)));
 
         Assertions.assertEquals(
             Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_ULTIMATE_NO_PAIN_NO_GAIN_3"),
@@ -196,30 +201,40 @@ class RemoteNeuConversionIndexBuilderTest {
     }
 
     @Test
-    void doesNotTreatMalformedOrMissingMarketFieldsAsLiveOrders() {
-        var productsJson = JsonParser.parseString("""
+    void doesNotTreatMalformedOrMissingMarketFieldsAsLiveOrders() throws Exception {
+        String payload = """
             {
-              "MALFORMED_SUMMARY": {
-                "buy_summary": [null],
-                "sell_summary": [],
-                "quick_status": {
-                  "sellPrice": 1.0
-                }
-              },
-              "NEGATIVE_ORDERS": {
-                "buy_summary": [],
-                "sell_summary": [],
-                "quick_status": {
-                  "sellVolume": -1, "sellOrders": 0, "buyVolume": 0, "buyOrders": 0
+              "products": {
+                "MALFORMED_SUMMARY": {
+                  "buy_summary": [null],
+                  "sell_summary": [],
+                  "quick_status": {
+                    "sellPrice": 1.0
+                  }
+                },
+                "NEGATIVE_ORDERS": {
+                  "buy_summary": [],
+                  "sell_summary": [],
+                  "quick_status": {
+                    "sellVolume": -1, "sellOrders": 0, "buyVolume": 0, "buyOrders": 0
+                  }
                 }
               }
             }
-            """).getAsJsonObject();
+            """;
 
-        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalog(productsJson);
+        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+            new JsonReader(new StringReader(payload)));
 
         Assertions.assertEquals(Set.of("MALFORMED_SUMMARY", "NEGATIVE_ORDERS"), catalog.activeProductIds());
         Assertions.assertTrue(catalog.liveOrderProductIds().isEmpty());
+    }
+
+    @Test
+    void rejectsTrailingJsonAfterBazaarCatalogObject() {
+        String payload = "{\"products\":{}} {\"extra\":true}";
+        Assertions.assertThrows(IOException.class, () -> RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+            new JsonReader(new StringReader(payload))));
     }
 
     @Test
