@@ -1,10 +1,15 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
 import com.google.gson.JsonParser;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.http.HttpHeaders;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -248,6 +253,23 @@ class RemoteNeuConversionIndexBuilderTest {
                 "BOTH_LIVE_NEW",
                 "QUIET_UNIQUE"),
             products.keySet());
+    }
+
+    @Test
+    void closesRawStreamWhenGzipHeaderDecodingFails() {
+        var closed = new AtomicBoolean(false);
+        var raw = new ByteArrayInputStream(new byte[]{0x01, 0x02}) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                super.close();
+            }
+        };
+        var headers = HttpHeaders.of(Map.of("Content-Encoding", List.of("gzip")), (k, v) -> true);
+
+        Assertions.assertThrows(IOException.class,
+            () -> RemoteNeuConversionIndexBuilder.openBoundedResponseStream(raw, headers, 1024));
+        Assertions.assertTrue(closed.get(), "raw stream must be closed on gzip header failure");
     }
 
     private static ConversionIndex indexWithNeuCommit(

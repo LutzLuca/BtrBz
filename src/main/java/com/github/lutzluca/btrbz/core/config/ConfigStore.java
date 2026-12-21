@@ -8,17 +8,44 @@ import dev.isxander.yacl3.config.v2.api.ConfigClassHandler;
 import dev.isxander.yacl3.config.v2.api.serializer.GsonConfigSerializerBuilder;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.Nullable;
 
 @Slf4j
 public final class ConfigStore {
 
+    private static final long SAVE_DEBOUNCE_MS = 250L;
+
     private final ConfigClassHandler<Config> handler;
+    private final boolean debounced;
+    private final @Nullable ScheduledExecutorService debounceScheduler;
+    private final Object saveLock = new Object();
+    private final Object ioLock = new Object();
+    private boolean dirty;
+    private long scheduledGeneration;
+    private @Nullable ScheduledFuture<?> pendingSave;
 
     public ConfigStore(Path path) {
+        this(path, false);
+    }
+
+    ConfigStore(Path path, boolean debounced) {
         Objects.requireNonNull(path, "path cannot be null");
+        this.debounced = debounced;
+        this.debounceScheduler = debounced
+            ? Executors.newSingleThreadScheduledExecutor(runnable -> {
+                var thread = new Thread(runnable, "btrbz-config-debounce");
+                thread.setDaemon(true);
+                return thread;
+            })
+            : null;
         this.handler = ConfigClassHandler
             .createBuilder(Config.class)
             .serializer(config -> GsonConfigSerializerBuilder
@@ -45,7 +72,10 @@ public final class ConfigStore {
     }
 
     public boolean load() {
-        boolean loaded = this.handler.load();
+        boolean loaded;
+        synchronized (this.ioLock) {
+            loaded = this.handler.load();
+        }
         if (loaded) {
             log.info("Successfully loaded config");
         } else {
@@ -55,8 +85,74 @@ public final class ConfigStore {
     }
 
     public void save() {
-        log.trace("Saving config");
-        this.handler.save();
+        if (!this.debounced || this.debounceScheduler == null) {
+            log.trace("Saving config");
+            synchronized (this.ioLock) {
+                this.handler.save();
+            }
+            return;
+        }
+        synchronized (this.saveLock) {
+            this.dirty = true;
+            if (this.pendingSave == null) {
+                long generation = ++this.scheduledGeneration;
+                this.pendingSave = this.debounceScheduler.schedule(
+                    () -> this.dispatchDebouncedFlush(generation),
+                    SAVE_DEBOUNCE_MS,
+                    TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
+    /** Immediately writes any pending debounced config changes on the calling thread. */
+    public void flushSync() {
+        boolean shouldSave;
+        synchronized (this.saveLock) {
+            if (this.pendingSave != null) {
+                this.pendingSave.cancel(false);
+                this.pendingSave = null;
+            }
+            shouldSave = this.dirty;
+            this.dirty = false;
+        }
+        if (shouldSave) {
+            log.trace("Flushing config synchronously");
+            synchronized (this.ioLock) {
+                this.handler.save();
+            }
+        }
+    }
+
+    private void dispatchDebouncedFlush(long generation) {
+        synchronized (this.saveLock) {
+            if (this.scheduledGeneration == generation) {
+                this.pendingSave = null;
+            }
+        }
+        var client = Minecraft.getInstance();
+        if (client != null) {
+            client.execute(this::flushIfDirty);
+        } else {
+            this.flushIfDirty();
+        }
+    }
+
+    private void flushIfDirty() {
+        boolean shouldSave;
+        synchronized (this.saveLock) {
+            shouldSave = this.dirty;
+            this.dirty = false;
+            if (this.pendingSave != null) {
+                this.pendingSave.cancel(false);
+                this.pendingSave = null;
+            }
+        }
+        if (shouldSave) {
+            log.trace("Saving debounced config");
+            synchronized (this.ioLock) {
+                this.handler.save();
+            }
+        }
     }
 
     /** Saves immediately only when the updater reports a state change. */
@@ -70,9 +166,11 @@ public final class ConfigStore {
 
     // Constructing an independent store must not resolve the Fabric config directory.
     private static final class Production {
-        private static final ConfigStore INSTANCE = new ConfigStore(FabricLoader
-            .getInstance()
-            .getConfigDir()
-            .resolve(BtrBz.MOD_ID + ".json"));
+        private static final ConfigStore INSTANCE = new ConfigStore(
+            FabricLoader
+                .getInstance()
+                .getConfigDir()
+                .resolve(BtrBz.MOD_ID + ".json"),
+            true);
     }
 }

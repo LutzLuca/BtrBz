@@ -1,6 +1,8 @@
 package com.github.lutzluca.btrbz.mixin;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
+import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -25,12 +27,15 @@ public abstract class SlotItemProjectionMixin {
 
     @Inject(method = "getItem", at = @At("RETURN"), cancellable = true)
     private void projectItem(CallbackInfoReturnable<ItemStack> cir) {
-        if (!Minecraft.getInstance().isSameThread() || !BtrBz.isRunning()) {
+        if (!BtrBz.isRunning() || !Minecraft.getInstance().isSameThread()) {
             return;
         }
 
+        var menu = ScreenTracker.get().getCurrInfo().getMenuType().orElse(null);
         var slot = (Slot) (Object) this;
-        if (!this.btrbz$isCurrentMenuSlot(slot)) {
+        if (!SlotHookRegistry.mayProject(menu, slot.getContainerSlot())
+            || GameUtils.isPlayerInventorySlot(slot)
+            || !this.btrbz$isCurrentMenuSlot(slot)) {
             return;
         }
 

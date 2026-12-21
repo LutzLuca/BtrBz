@@ -45,6 +45,8 @@ public final class UiKitButton extends UiNode {
 
     private @Nullable Component cachedMessage;
     private FormattedCharSequence cachedText = FormattedCharSequence.EMPTY;
+    private boolean cachedHasText;
+    private int cachedRenderedWidth;
     private int cachedTextWidth = -1;
     private long cachedRevision = -1;
 
@@ -274,20 +276,27 @@ public final class UiKitButton extends UiNode {
         }
 
         var font = Minecraft.getInstance().font;
-        boolean hasText = !this.message.getString().isEmpty();
         int iconW = this.icon == null ? 0 : this.iconSize;
-        int gap = this.icon != null && hasText ? ICON_GAP : 0;
-        int maxTextW = Math.max(0, this.width - CONTENT_INSET * 2 - iconW - gap);
         long revision = TextRenderRevision.current();
 
-        if (this.cachedMessage != this.message || this.cachedTextWidth != maxTextW || this.cachedRevision != revision) {
+        if (this.cachedMessage != this.message
+            || this.cachedTextWidth != this.width
+            || this.cachedRevision != revision) {
             this.cachedMessage = this.message;
-            this.cachedTextWidth = maxTextW;
+            this.cachedTextWidth = this.width;
             this.cachedRevision = revision;
-            this.cachedText = hasText ? UiText.ellipsize(this.message, maxTextW) : FormattedCharSequence.EMPTY;
+            this.cachedHasText = !this.message.getString().isEmpty();
+            int gap = this.icon != null && this.cachedHasText ? ICON_GAP : 0;
+            int maxTextW = Math.max(0, this.width - CONTENT_INSET * 2 - iconW - gap);
+            this.cachedText = this.cachedHasText
+                ? UiText.ellipsize(this.message, maxTextW)
+                : FormattedCharSequence.EMPTY;
+            this.cachedRenderedWidth = this.cachedHasText ? font.width(this.cachedText) : 0;
         }
 
-        int contentW = iconW + gap + (hasText ? font.width(this.cachedText) : 0);
+        boolean hasText = this.cachedHasText;
+        int gap = this.icon != null && hasText ? ICON_GAP : 0;
+        int contentW = iconW + gap + this.cachedRenderedWidth;
         int contentX = this.leftAligned
             ? this.x + CONTENT_INSET + 2
             : this.x + (this.width - contentW) / 2;

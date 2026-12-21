@@ -327,11 +327,15 @@ final class ProductResolver {
 
         private static final boolean LOG_UNKNOWN_RUNTIME_EVIDENCE = Boolean.getBoolean(
             "btrbz.conversions.logUnknownRuntimeEvidence");
+        private static final int MAX_LOGGED_KEYS = 4096;
 
         private final Set<String> loggedKeys = ConcurrentHashMap.newKeySet();
 
         void unknownCustomDataId(String productId, String displayName) {
-            this.logUnknownRuntimeEvidenceOnce(
+            if (!LOG_UNKNOWN_RUNTIME_EVIDENCE || !log.isDebugEnabled()) {
+                return;
+            }
+            this.logDebugOnce(
                 "UNKNOWN_ID|%s|%s".formatted(productId, displayName),
                 "Observed custom_data id '{}' for display name '{}', but it is not present in the conversion index",
                 productId,
@@ -339,6 +343,9 @@ final class ProductResolver {
         }
 
         void nameMismatch(String rawProductId, String parsedName, IndexedProduct resolved) {
+            if (!log.isDebugEnabled()) {
+                return;
+            }
             this.logDebugOnce(
                 "MISMATCH|%s|%s|%s|%s".formatted(
                     rawProductId,
@@ -361,6 +368,9 @@ final class ProductResolver {
         }
 
         void ambiguousName(String displayName) {
+            if (!log.isDebugEnabled()) {
+                return;
+            }
             this.logDebugOnce(
                 "AMBIGUOUS|%s".formatted(displayName),
                 "Ambiguous Bazaar product display name '{}'; refusing to choose a product id",
@@ -368,7 +378,10 @@ final class ProductResolver {
         }
 
         void unresolvedName(String displayName) {
-            this.logUnknownRuntimeEvidenceOnce(
+            if (!LOG_UNKNOWN_RUNTIME_EVIDENCE || !log.isDebugEnabled()) {
+                return;
+            }
+            this.logDebugOnce(
                 "UNRESOLVED|%s".formatted(displayName),
                 "Could not resolve Bazaar product '{}'",
                 displayName);
@@ -382,22 +395,17 @@ final class ProductResolver {
                 rawProductId);
         }
 
-        private void logUnknownRuntimeEvidenceOnce(String key, String message, Object... args) {
-            if (!LOG_UNKNOWN_RUNTIME_EVIDENCE) {
+        private void logDebugOnce(String key, String message, Object... args) {
+            if (!log.isDebugEnabled()) {
                 return;
             }
-
-            this.logDebugOnce(key, message, args);
-        }
-
-        private void logDebugOnce(String key, String message, Object... args) {
-            if (this.loggedKeys.add(key) && log.isDebugEnabled()) {
+            if (this.loggedKeys.size() < MAX_LOGGED_KEYS && this.loggedKeys.add(key)) {
                 log.debug(message, args);
             }
         }
 
         private void logWarnOnce(String key, String message, Object... args) {
-            if (this.loggedKeys.add(key)) {
+            if (this.loggedKeys.size() < MAX_LOGGED_KEYS && this.loggedKeys.add(key)) {
                 log.warn(message, args);
             }
         }

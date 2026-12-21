@@ -60,10 +60,15 @@ public final class LineChartComponent extends UiNode {
     private ChartScale.YAxis yAxis = ChartScale.yAxis(0, 1, 2, false);
     private List<RenderedTick> yTicks = List.of();
     private List<RenderedTimeTick> timeTicks = List.of();
-    private List<Segment> segments = List.of();
-    private List<Dot> dots = List.of();
+    private GuiCompat.RectBatch chromeRects = GuiCompat.RectBatch.EMPTY;
+    private GuiCompat.LineSegmentBatch segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
+    private GuiCompat.RectBatch dotRects = GuiCompat.RectBatch.EMPTY;
     private List<RenderedGap> gaps = List.of();
     private boolean hasData;
+    private @Nullable String cachedEmptyText;
+    private long cachedEmptyRevision = -1;
+    private FormattedCharSequence cachedEmptySequence = FormattedCharSequence.EMPTY;
+    private int cachedEmptyWidth;
 
     private @Nullable HistoryPoint tooltipPoint;
     private @Nullable ChartSeriesLayout.Gap tooltipGap;
@@ -184,70 +189,41 @@ public final class LineChartComponent extends UiNode {
         int plotBottom = this.y + this.height - this.bottomMargin();
         int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
 
-        graphics.fill(plotLeft, plotTop, plotRight, plotBottom, plotFill);
-
-        // Lightly shade wide shared missing intervals so breaks are self-explanatory.
-        int gapFill = UiTokens.withAlpha(palette.surface(), 0.45);
-        for (var gap : this.gaps) {
-            int gx1 = Math.max(plotLeft + 1, this.x + gap.left());
-            int gx2 = Math.min(plotRight - 1, this.x + gap.right());
-            if (gx2 > gx1) {
-                graphics.fill(gx1, plotTop + 1, gx2, plotBottom - 1, gapFill);
-            }
-        }
-
-        // Open L-axis framing: crisp left/bottom axes, soft top/right hairline.
-        int axisColor = UiTokens.withAlpha(palette.border(), 0.55);
-        int softEdge = UiTokens.withAlpha(palette.border(), 0.16);
-        graphics.fill(plotLeft, plotTop, plotLeft + 1, plotBottom, axisColor);
-        graphics.fill(plotLeft, plotBottom - 1, plotRight, plotBottom, axisColor);
-        graphics.fill(plotLeft, plotTop, plotRight, plotTop + 1, softEdge);
-        graphics.fill(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
+        GuiCompat.drawRectBatch(graphics, this.chromeRects, this.x, this.y);
 
         this.text.begin();
-        int hGridColor = UiTokens.withAlpha(palette.border(), 0.28);
-        for (var tick : this.yTicks) {
+        for (int i = 0, size = this.yTicks.size(); i < size; i++) {
+            var tick = this.yTicks.get(i);
             int lineY = this.y + tick.y();
-            graphics.fill(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
-            graphics.fill(plotLeft - TICK_MARK_LENGTH, lineY, plotLeft, lineY + 1, axisColor);
             this.text.draw(graphics, font, tick.label(),
                 plotLeft - TICK_MARK_LENGTH - LABEL_GUTTER_GAP - tick.width(), lineY - 4,
                 palette.textSecondary(), false);
         }
 
-        int vGridColor = UiTokens.withAlpha(palette.border(), 0.12);
-        for (var tick : this.timeTicks) {
-            int lineX = this.x + tick.x();
-            graphics.fill(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
-            if (this.timeAxisVisible && tick.label() != null) {
-                graphics.fill(lineX, plotBottom, lineX + 1, plotBottom + 2, axisColor);
-                this.text.draw(graphics, font, tick.label(),
-                    this.x + tick.labelX(), plotBottom + 4, palette.textMuted(), false);
+        if (this.timeAxisVisible) {
+            for (int i = 0, size = this.timeTicks.size(); i < size; i++) {
+                var tick = this.timeTicks.get(i);
+                if (tick.label() != null) {
+                    this.text.draw(graphics, font, tick.label(),
+                        this.x + tick.labelX(), plotBottom + 4, palette.textMuted(), false);
+                }
             }
         }
 
         // Label wide shared gaps near the top of the shaded zone.
-        for (var gap : this.gaps) {
+        int gapLabelColor = UiTokens.withAlpha(palette.textMuted(), 0.85);
+        for (int i = 0, size = this.gaps.size(); i < size; i++) {
+            var gap = this.gaps.get(i);
             if (gap.label() != null) {
                 int gx1 = Math.max(plotLeft + 2, this.x + gap.left());
                 int gx2 = Math.min(plotRight - 2, this.x + gap.right());
                 int labelX = gx1 + Math.max(0, (gx2 - gx1 - gap.labelWidth()) / 2);
-                this.text.draw(graphics, font, gap.label(), labelX, plotTop + 6,
-                    UiTokens.withAlpha(palette.textMuted(), 0.85), false);
+                this.text.draw(graphics, font, gap.label(), labelX, plotTop + 6, gapLabelColor, false);
             }
         }
 
-        float stroke = this.volume ? 1.0f : 1.75f;
-        for (var segment : this.segments) {
-            GuiCompat.drawLineSegment(graphics,
-                this.x + segment.x1(), this.y + segment.y1(),
-                this.x + segment.x2(), this.y + segment.y2(),
-                stroke, segment.color());
-        }
-        for (var dot : this.dots) {
-            graphics.fill(this.x + dot.x() - 1, this.y + dot.y() - 1,
-                this.x + dot.x() + 2, this.y + dot.y() + 2, dot.color());
-        }
+        GuiCompat.drawLineSegments(graphics, this.segmentBatch, this.x, this.y);
+        GuiCompat.drawRectBatch(graphics, this.dotRects, this.x, this.y);
 
         var hoveredPoint = this.hover.point();
         if (hoveredPoint != null && this.hasData && this.isWithinWindow(hoveredPoint.timestamp())) {
@@ -264,10 +240,16 @@ public final class LineChartComponent extends UiNode {
                 : (this.showBuyOrders || this.showSellOffers
                     ? "No samples in this range"
                     : "Select Buy orders or Sell offers");
-            var seq = Component.literal(message).getVisualOrderText();
-            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - font.width(seq)) / 2);
+            long revision = TextRenderRevision.current();
+            if (!message.equals(this.cachedEmptyText) || this.cachedEmptyRevision != revision) {
+                this.cachedEmptyText = message;
+                this.cachedEmptyRevision = revision;
+                this.cachedEmptySequence = Component.literal(message).getVisualOrderText();
+                this.cachedEmptyWidth = font.width(this.cachedEmptySequence);
+            }
+            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - this.cachedEmptyWidth) / 2);
             int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
-            this.text.draw(graphics, font, seq, textX, textY, palette.textMuted(), false);
+            this.text.draw(graphics, font, this.cachedEmptySequence, textX, textY, palette.textMuted(), false);
         }
     }
 
@@ -345,8 +327,35 @@ public final class LineChartComponent extends UiNode {
         }
 
         this.hasData = pointCount > 0;
-        this.segments = List.copyOf(lines);
-        this.dots = List.copyOf(singleDots);
+        int segCount = lines.size();
+        if (segCount == 0) {
+            this.segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
+        } else {
+            int[] sx1 = new int[segCount];
+            int[] sy1 = new int[segCount];
+            int[] sx2 = new int[segCount];
+            int[] sy2 = new int[segCount];
+            int[] scolor = new int[segCount];
+            for (int i = 0; i < segCount; i++) {
+                var seg = lines.get(i);
+                sx1[i] = seg.x1();
+                sy1[i] = seg.y1();
+                sx2[i] = seg.x2();
+                sy2[i] = seg.y2();
+                scolor[i] = seg.color();
+            }
+            this.segmentBatch = GuiCompat.LineSegmentBatch.build(
+                sx1, sy1, sx2, sy2, scolor, segCount, this.volume ? 1.0f : 1.75f);
+        }
+        if (singleDots.isEmpty()) {
+            this.dotRects = GuiCompat.RectBatch.EMPTY;
+        } else {
+            var dotBuilder = new GuiCompat.RectBatch.Builder(singleDots.size());
+            for (var dot : singleDots) {
+                dotBuilder.add(dot.x() - 1, dot.y() - 1, dot.x() + 2, dot.y() + 2, dot.color());
+            }
+            this.dotRects = dotBuilder.build();
+        }
 
         var renderedY = new ArrayList<RenderedTick>(this.yAxis.ticks().size());
         for (var tick : this.yAxis.ticks()) {
@@ -356,6 +365,54 @@ public final class LineChartComponent extends UiNode {
         this.yTicks = List.copyOf(renderedY);
         this.timeTicks = this.buildTimeTicks(font);
         this.gaps = this.buildGaps(font);
+        this.chromeRects = this.buildChromeRects(palette);
+    }
+
+    private GuiCompat.RectBatch buildChromeRects(UiTokens.Colors palette) {
+        int plotLeft = this.leftGutter;
+        int plotTop = TOP_MARGIN;
+        int plotRight = this.width - RIGHT_MARGIN;
+        int plotBottom = this.height - this.bottomMargin();
+
+        var builder = new GuiCompat.RectBatch.Builder(
+            8 + this.gaps.size() + this.yTicks.size() * 2 + this.timeTicks.size() * 2);
+
+        int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
+        builder.add(plotLeft, plotTop, plotRight, plotBottom, plotFill);
+
+        int gapFill = UiTokens.withAlpha(palette.surface(), 0.45);
+        for (var gap : this.gaps) {
+            int gx1 = Math.max(plotLeft + 1, gap.left());
+            int gx2 = Math.min(plotRight - 1, gap.right());
+            if (gx2 > gx1) {
+                builder.add(gx1, plotTop + 1, gx2, plotBottom - 1, gapFill);
+            }
+        }
+
+        int axisColor = UiTokens.withAlpha(palette.border(), 0.55);
+        int softEdge = UiTokens.withAlpha(palette.border(), 0.16);
+        builder.add(plotLeft, plotTop, plotLeft + 1, plotBottom, axisColor);
+        builder.add(plotLeft, plotBottom - 1, plotRight, plotBottom, axisColor);
+        builder.add(plotLeft, plotTop, plotRight, plotTop + 1, softEdge);
+        builder.add(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
+
+        int hGridColor = UiTokens.withAlpha(palette.border(), 0.28);
+        for (var tick : this.yTicks) {
+            int lineY = tick.y();
+            builder.add(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
+            builder.add(plotLeft - TICK_MARK_LENGTH, lineY, plotLeft, lineY + 1, axisColor);
+        }
+
+        int vGridColor = UiTokens.withAlpha(palette.border(), 0.12);
+        for (var tick : this.timeTicks) {
+            int lineX = tick.x();
+            builder.add(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
+            if (this.timeAxisVisible && tick.label() != null) {
+                builder.add(lineX, plotBottom, lineX + 1, plotBottom + 2, axisColor);
+            }
+        }
+
+        return builder.build();
     }
 
     private ChartScale.YAxis computeAxis(int componentHeight) {

@@ -313,6 +313,33 @@ class ConfigStoreTest {
             Assertions.assertEquals(1.5, firstReloaded.config().tax);
             Assertions.assertEquals(4.5, secondReloaded.config().tax);
         }
+
+        @Test
+        void debouncedStorePersistsUpdatesViaFlushSyncAndTimer() throws InterruptedException {
+            var path = ConfigStoreTest.this.tempDir.resolve("debounced.json");
+            var store = new ConfigStore(path, true);
+            store.config().tax = 2.25;
+            store.save();
+            store.flushSync();
+
+            var reloaded = new ConfigStore(path);
+            Assertions.assertTrue(reloaded.load());
+            Assertions.assertEquals(2.25, reloaded.config().tax);
+
+            store.config().tax = 3.75;
+            store.save();
+            long deadline = System.nanoTime() + 2_000_000_000L;
+            while (System.nanoTime() < deadline) {
+                var check = new ConfigStore(path);
+                if (check.load() && check.config().tax == 3.75) {
+                    break;
+                }
+                Thread.sleep(25L);
+            }
+            var afterTimer = new ConfigStore(path);
+            Assertions.assertTrue(afterTimer.load());
+            Assertions.assertEquals(3.75, afterTimer.config().tax);
+        }
     }
 
     private static Alert createAlert() {

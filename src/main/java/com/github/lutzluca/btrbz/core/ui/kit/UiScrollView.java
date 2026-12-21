@@ -328,8 +328,16 @@ public class UiScrollView extends UiNode {
         GuiCompat.pushConservativeScissor(graphics, clipLeft, clipTop, clipRight, clipBottom);
         graphics.pose().pushMatrix();
         try {
-            graphics.pose().translate(0f, -this.renderedOffset());
-            this.child.draw(graphics, childMouseX, childMouseY, partialTick, delta);
+            float offset = this.renderedOffset();
+            graphics.pose().translate(0f, -offset);
+            if (this.child instanceof UiFlow flow && flow.isVertical()) {
+                int visibleTop = clipTop + (int) Math.floor(offset);
+                int visibleBottom = clipBottom + (int) Math.ceil(offset);
+                flow.drawVisibleVerticalRange(
+                    graphics, childMouseX, childMouseY, partialTick, delta, visibleTop, visibleBottom);
+            } else {
+                this.child.draw(graphics, childMouseX, childMouseY, partialTick, delta);
+            }
         } finally {
             graphics.pose().popMatrix();
             GuiCompat.popScissor(graphics);

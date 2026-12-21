@@ -118,4 +118,47 @@ class UtilsTest {
     void rejectsInvalidNumbers(String input) {
         Assertions.assertTrue(Utils.parseUsFormattedNumber(input).isFailure());
     }
+
+    @Test
+    void cleanDisplayNameFastPathReturnsSameInstance() {
+        var clean = "Enchanted Diamond Block";
+        Assertions.assertSame(clean, Utils.cleanDisplayName(clean));
+    }
+
+    @Test
+    void cleanDisplayNameSlowPathStripsFormattingAndCollapsesWhitespace() {
+        Assertions.assertAll(
+            () -> Assertions.assertEquals("", Utils.cleanDisplayName(null)),
+            () -> Assertions.assertEquals("", Utils.cleanDisplayName("   \t\n  ")),
+            () -> Assertions.assertEquals("Enchanted Diamond",
+                Utils.cleanDisplayName("  \u00a7a\u00a7lEnchanted   \t\nDiamond  ")),
+            () -> Assertions.assertEquals("\u00a7zInvalid Code",
+                Utils.cleanDisplayName("\u00a7zInvalid  Code")),
+            () -> Assertions.assertEquals("Trailing \u00a7",
+                Utils.cleanDisplayName("Trailing \u00a7")),
+            () -> Assertions.assertEquals("Unicode Space",
+                Utils.cleanDisplayName("Unicode\u2003Space")));
+    }
+
+    @Test
+    void stripScoreboardFormattingCodesHandlesDoubleSectionAndLineBreaks() {
+        Assertions.assertAll(
+            () -> Assertions.assertEquals("aX", Utils.stripScoreboardFormattingCodes("\u00a7\u00a7aX")),
+            () -> Assertions.assertEquals("Line\u00a7\nNext",
+                Utils.stripScoreboardFormattingCodes("Line\u00a7\nNext")),
+            () -> Assertions.assertEquals("Trail\u00a7",
+                Utils.stripScoreboardFormattingCodes("  Trail\u00a7")));
+    }
+
+    @Test
+    void interleavingParseAndFormatCallsDoesNotLeakThreadLocalFormatterState() {
+        Assertions.assertEquals(new BigDecimal("1234.56"),
+            Utils.parseUsFormattedNumber("1,234.56").get());
+        Assertions.assertEquals("1.24", Utils.formatDecimal(1.235, 2, true));
+        Assertions.assertEquals("1.5k", Utils.formatCompact(1500.0));
+        Assertions.assertEquals(new BigDecimal("12345"),
+            Utils.parseUsFormattedNumber("12,345").get());
+        Assertions.assertEquals("1234.56", Utils.formatDecimal(1234.56, 2, false));
+        Assertions.assertEquals("1,234.56", Utils.formatDecimal(1234.56, 2, true));
+    }
 }

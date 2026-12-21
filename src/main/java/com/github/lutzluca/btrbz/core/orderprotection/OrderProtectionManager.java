@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import lombok.extern.slf4j.Slf4j;
@@ -50,7 +51,12 @@ public class OrderProtectionManager {
     private final BazaarData bazaarData;
     private final WeakHashMap<ItemStack, PendingOrderData> validationCache = new WeakHashMap<>();
     private final WeakHashMap<ItemStack, ValidationResult> validationFailureCache = new WeakHashMap<>();
-    private @Nullable ValidationSettings validationSettings;
+    private boolean hasValidationSettings;
+    private boolean cachedEnabled;
+    private boolean cachedBlockPercentage;
+    private boolean cachedBlockOpposing;
+    private double cachedMaxBuyPercentage;
+    private double cachedMaxSellPercentage;
 
     private @Nullable BiConsumer<ItemStack, Optional<PendingOrderData>> setOrderCallback = null;
 
@@ -131,20 +137,33 @@ public class OrderProtectionManager {
     }
 
     private void invalidateChangedSettings() {
-        var settings = ValidationSettings.from(ConfigStore.get().config().orderProtection);
-
-        if (!settings.equals(this.validationSettings)) {
+        var cfg = ConfigStore.get().config().orderProtection;
+        if (!this.hasValidationSettings
+            || this.cachedEnabled != cfg.enabled
+            || this.cachedBlockPercentage != cfg.blockUndercutPercentage
+            || this.cachedBlockOpposing != cfg.blockUndercutOfOpposing
+            || Double.compare(this.cachedMaxBuyPercentage, cfg.maxBuyOrderUndercut) != 0
+            || Double.compare(this.cachedMaxSellPercentage, cfg.maxSellOfferUndercut) != 0) {
             this.clearValidationCache();
-            this.validationSettings = settings;
+            this.hasValidationSettings = true;
+            this.cachedEnabled = cfg.enabled;
+            this.cachedBlockPercentage = cfg.blockUndercutPercentage;
+            this.cachedBlockOpposing = cfg.blockUndercutOfOpposing;
+            this.cachedMaxBuyPercentage = cfg.maxBuyOrderUndercut;
+            this.cachedMaxSellPercentage = cfg.maxSellOfferUndercut;
         }
     }
 
     private Optional<ValidationResult> getValidationResult(ItemStack stack) {
+        if (this.validationCache.isEmpty() && this.validationFailureCache.isEmpty()) {
+            return Optional.empty();
+        }
         this.invalidateChangedSettings();
-        return Optional
-            .ofNullable(this.validationCache.get(stack))
-            .map(PendingOrderData::validationResult)
-            .or(() -> Optional.ofNullable(this.validationFailureCache.get(stack)));
+        var pending = this.validationCache.get(stack);
+        if (pending != null) {
+            return Optional.of(pending.validationResult());
+        }
+        return Optional.ofNullable(this.validationFailureCache.get(stack));
     }
 
     private void dispatchSetOrder(ItemStack stack, Optional<PendingOrderData> data) {
@@ -216,6 +235,16 @@ public class OrderProtectionManager {
         private ConfirmationHook() {}
 
         @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(CONFIRMATION_MENUS);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CONFIRMATION_SLOT_INDEX;
+        }
+
+        @Override
         public boolean matches(SlotView view) {
             return !view.playerInventorySlot()
                 && view.slotIdx() == CONFIRMATION_SLOT_INDEX
@@ -263,24 +292,6 @@ public class OrderProtectionManager {
     public record PendingOrderData(
         OutstandingOrderInfo orderInfo, ValidationResult validationResult
     ) {}
-
-    private record ValidationSettings(
-        boolean enabled,
-        boolean blockPercentage,
-        boolean blockOpposing,
-        double maxBuyPercentage,
-        double maxSellPercentage
-    ) {
-
-        static ValidationSettings from(OrderProtectionConfig cfg) {
-            return new ValidationSettings(
-                cfg.enabled,
-                cfg.blockUndercutPercentage,
-                cfg.blockUndercutOfOpposing,
-                cfg.maxBuyOrderUndercut,
-                cfg.maxSellOfferUndercut);
-        }
-    }
 
     static final class OrderValidator {
 

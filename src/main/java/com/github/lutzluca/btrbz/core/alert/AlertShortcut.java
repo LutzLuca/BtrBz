@@ -13,6 +13,7 @@ import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiFunction;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
@@ -38,6 +39,16 @@ public final class AlertShortcut implements SlotHook {
         this.productContext = Objects.requireNonNull(productContext);
         this.createScreen = Objects.requireNonNull(createScreen);
         SlotHookRegistry.register(this);
+    }
+
+    @Override
+    public Set<BazaarMenuType> displayMenus() {
+        return Set.of(BazaarMenuType.Item);
+    }
+
+    @Override
+    public int displaySlotIndex() {
+        return ALERT_SLOT;
     }
 
     @Override

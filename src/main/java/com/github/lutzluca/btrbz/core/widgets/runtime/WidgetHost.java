@@ -58,6 +58,10 @@ public final class WidgetHost {
     private long textRevision = TextRenderRevision.current();
 
     private final Set<Integer> capturedMouseButtons = new HashSet<>();
+    private final Set<WidgetId> scratchAttached = new HashSet<>();
+    private final List<WidgetSlotComponent> scratchOrderedSlots = new ArrayList<>();
+    private final List<WidgetRenderResult> scratchResults = new ArrayList<>();
+    private final List<RuntimeWidgetHit> scratchHits = new ArrayList<>();
 
     private @Nullable UiHost<WidgetCanvasComponent> uiHost;
     private List<RuntimeWidgetHit> runtimeWidgetHits = List.of();
@@ -123,13 +127,18 @@ public final class WidgetHost {
 
         WidgetSession runtimeSession = this.runtime ? this.currentSession(screen) : null;
 
-        var attached = new HashSet<WidgetId>();
-        var orderedSlots = new ArrayList<WidgetSlotComponent>();
-        var results = new ArrayList<WidgetRenderResult>();
-        var hits = new ArrayList<RuntimeWidgetHit>();
+        var attached = this.scratchAttached;
+        var orderedSlots = this.scratchOrderedSlots;
+        var results = this.scratchResults;
+        var hits = this.scratchHits;
+        attached.clear();
+        orderedSlots.clear();
+        results.clear();
+        hits.clear();
         boolean geometryChanged = false;
 
-        for (var definition : this.definitions) {
+        for (int i = 0, size = this.definitions.size(); i < size; i++) {
+            var definition = this.definitions.get(i);
             boolean enabled = this.stateStore.isActive(definition);
             boolean requested = options.shouldRender(definition.getId(), enabled);
 
@@ -162,7 +171,7 @@ public final class WidgetHost {
         }
 
         this.detachMissing(attached);
-        this.runtimeWidgetHits = List.copyOf(hits);
+        this.runtimeWidgetHits = hits.isEmpty() ? List.of() : List.copyOf(hits);
 
         this.uiHost.root().synchronizeSlots(orderedSlots, geometryChanged);
         this.uiHost.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
@@ -172,7 +181,7 @@ public final class WidgetHost {
             this.uiHost.renderTooltip(graphics, mouseX, mouseY);
         }
 
-        return List.copyOf(results);
+        return results.isEmpty() ? List.of() : List.copyOf(results);
     }
 
     public void dispose() {
@@ -320,7 +329,7 @@ public final class WidgetHost {
             if (preparedCaching && cached != null
                 && cached.stamp().matches(
                     session, screenCanvas, options, profile, mountedWidget.dependencies)) {
-                return cached.prepared().withoutGeometryChange();
+                return cached.prepared();
             }
 
             if (preparedCaching && log.isTraceEnabled()) {
@@ -452,7 +461,7 @@ public final class WidgetHost {
                     session.id(), session.contextRevision(),
                     canvas.x(), canvas.y(), canvas.width(), canvas.height(), options,
                     placementProfile, revisions, TextRenderRevision.current()),
-                prepared)
+                prepared.withoutGeometryChange())
             : null;
     }
 
@@ -510,6 +519,12 @@ public final class WidgetHost {
     }
 
     private void detachMissing(Set<WidgetId> attached) {
+        if (this.mounted.isEmpty()) {
+            return;
+        }
+        if (this.mounted.size() == attached.size() && attached.containsAll(this.mounted.keySet())) {
+            return;
+        }
         for (var id : List.copyOf(this.mounted.keySet())) {
             if (!attached.contains(id)) {
                 this.detach(id);

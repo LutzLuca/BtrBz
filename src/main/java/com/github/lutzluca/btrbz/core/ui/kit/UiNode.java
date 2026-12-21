@@ -14,6 +14,18 @@ import org.jetbrains.annotations.Nullable;
 
 /** Base node in BtrBz's lightweight vanilla-backed UI tree with unified coordinate mapping and lifecycle. */
 public abstract class UiNode {
+    private static final ClassValue<Boolean> OVERRIDES_UPDATE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("update", float.class, int.class, int.class)
+                    .getDeclaringClass() != UiNode.class;
+            } catch (NoSuchMethodException _) {
+                return true;
+            }
+        }
+    };
+
     protected @Nullable UiNode parent;
     protected @Nullable UiHost<?> host;
 
@@ -29,6 +41,7 @@ public abstract class UiNode {
     protected UiSurface surface = UiSurface.EMPTY;
     protected @Nullable CursorType cursor;
     protected List<ClientTooltipComponent> tooltip = List.of();
+    private boolean subtreeNeedsUpdate = OVERRIDES_UPDATE.get(this.getClass());
 
     public @Nullable UiNode parent() {
         return this.parent;
@@ -74,8 +87,19 @@ public abstract class UiNode {
     void attach(@Nullable UiNode parent, @Nullable UiHost<?> host) {
         this.parent = parent;
         this.host = host;
-        for (var child : this.children()) {
-            child.attach(this, host);
+        this.invalidateMeasureCache();
+        if (this.subtreeNeedsUpdate && parent != null) {
+            parent.markSubtreeNeedsUpdate();
+        }
+        var kids = this.children();
+        for (int i = 0, size = kids.size(); i < size; i++) {
+            kids.get(i).attach(this, host);
+        }
+    }
+
+    private void markSubtreeNeedsUpdate() {
+        for (var node = this; node != null && !node.subtreeNeedsUpdate; node = node.parent) {
+            node.subtreeNeedsUpdate = true;
         }
     }
 
@@ -86,6 +110,7 @@ public abstract class UiNode {
         }
         this.parent = null;
         this.host = null;
+        this.invalidateMeasureCache();
         if (previousHost != null) {
             previousHost.onNodeDetached(this);
         }
@@ -204,6 +229,7 @@ public abstract class UiNode {
     }
 
     public void invalidateLayout() {
+        this.invalidateMeasureCache();
         if (this.host != null) {
             this.host.markLayoutDirty();
         }
@@ -261,15 +287,40 @@ public abstract class UiNode {
         return this.parent.inheritedScale() * this.parent.childScale();
     }
 
+    private long measurePassId = -1;
+    private int lastMeasureAvailW;
+    private int lastMeasureAvailH;
+    private @Nullable UiSize lastMeasureSize;
+
+    private void invalidateMeasureCache() {
+        this.measurePassId = -1;
+        this.lastMeasureSize = null;
+    }
+
     public UiSize measure(UiSize available) {
         if (!this.visible) {
             return UiSize.ZERO;
+        }
+        long passId = this.host != null ? this.host.layoutPassId() : -1L;
+        if (passId > 0
+            && this.measurePassId == passId
+            && this.lastMeasureAvailW == available.width()
+            && this.lastMeasureAvailH == available.height()
+            && this.lastMeasureSize != null) {
+            return this.lastMeasureSize;
         }
         int innerW = Math.max(0, available.width() - this.margins.horizontal());
         int innerH = Math.max(0, available.height() - this.margins.vertical());
         int w = this.resolveWidth(innerW, innerH);
         int h = this.resolveHeight(w, innerH);
-        return UiSize.of(w, h);
+        var size = UiSize.of(w, h);
+        if (passId > 0) {
+            this.measurePassId = passId;
+            this.lastMeasureAvailW = available.width();
+            this.lastMeasureAvailH = available.height();
+            this.lastMeasureSize = size;
+        }
+        return size;
     }
 
     protected int resolveWidth(int availableWidth, int availableHeight) {
@@ -334,13 +385,21 @@ public abstract class UiNode {
     }
 
     public void update(float delta, int mouseX, int mouseY) {
-        if (!this.visible) {
+        if (!this.visible || !this.subtreeNeedsUpdate) {
+            return;
+        }
+        var kids = this.children();
+        int size = kids.size();
+        if (size == 0) {
             return;
         }
         int childMouseX = (int) Math.floor(this.toChildX(mouseX));
         int childMouseY = (int) Math.floor(this.toChildY(mouseY));
-        for (var child : this.children()) {
-            child.update(delta, childMouseX, childMouseY);
+        for (int i = 0; i < size; i++) {
+            var child = kids.get(i);
+            if (child.visible && child.subtreeNeedsUpdate) {
+                child.update(delta, childMouseX, childMouseY);
+            }
         }
     }
 

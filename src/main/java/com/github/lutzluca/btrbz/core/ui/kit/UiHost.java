@@ -23,6 +23,7 @@ public final class UiHost<R extends UiNode> {
     private int width;
     private int height;
     private boolean layoutDirty = true;
+    private long layoutPassId;
 
     private @Nullable UiNode focused;
     private boolean keyboardFocusVisible;
@@ -134,6 +135,11 @@ public final class UiHost<R extends UiNode> {
 
     public void markLayoutDirty() {
         this.layoutDirty = true;
+        this.layoutPassId++;
+    }
+
+    long layoutPassId() {
+        return this.layoutPassId;
     }
 
     public void moveAndResize(int x, int y, int width, int height) {
@@ -154,6 +160,7 @@ public final class UiHost<R extends UiNode> {
             return;
         }
         this.layoutDirty = false;
+        this.layoutPassId++;
         this.root.layout(this.x, this.y, this.width, this.height);
         for (var overlay : this.overlays) {
             overlay.content().layout(this.x, this.y, this.width, this.height);

@@ -2,7 +2,9 @@ package com.github.lutzluca.btrbz.core.orderbook;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.utils.GameUtils;
@@ -11,6 +13,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
@@ -19,6 +22,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 /** Annotates only the native Create Buy Order / Create Sell Offer price-level lore. */
 public final class NativeOrderBookHint {
@@ -28,6 +32,21 @@ public final class NativeOrderBookHint {
     private final BazaarProductContext productContext;
     private final TrackedOrderManager orders;
     private final Supplier<OrderBookHintConfig> config;
+
+    private @Nullable String cachedMatchesProductId;
+    private long cachedMatchesOrdersRevision = Long.MIN_VALUE;
+    private @Nullable OrderBookMatches cachedMatches;
+
+    private @Nullable ItemStack cachedStack;
+    private @Nullable OrderType cachedSide;
+    private @Nullable String cachedProductId;
+    private long cachedOrdersRevision = Long.MIN_VALUE;
+    private boolean cachedShowRemaining;
+    private long cachedTextRevision = Long.MIN_VALUE;
+    private int cachedSourceLineCount = -1;
+    private @Nullable List<AnnotationOp> cachedOps;
+
+    private record AnnotationOp(int index, boolean insert, Component line) {}
 
     public NativeOrderBookHint(
         BazaarProductContext productContext,
@@ -68,9 +87,51 @@ public final class NativeOrderBookHint {
             return;
         }
 
-        var product = ProductIdentity.fromIndex(openedProduct);
-        annotate(lines, OrderBookMatches.from(product, this.orders.currentOrders()), side,
-            settings.showRemainingInNativeBook, UiStyles.primary());
+        var matches = this.matchesFor(openedProduct);
+        if (matches.isEmpty()) {
+            return;
+        }
+
+        long ordersRev = this.orders.dataChanges().revision();
+        long textRev = TextRenderRevision.current();
+        boolean showRemaining = settings.showRemainingInNativeBook;
+        if (this.cachedOps != null
+            && this.cachedStack == stack
+            && this.cachedSide == side
+            && this.cachedOrdersRevision == ordersRev
+            && this.cachedShowRemaining == showRemaining
+            && this.cachedTextRevision == textRev
+            && this.cachedSourceLineCount == lines.size()
+            && openedProduct.productId().equals(this.cachedProductId)) {
+            applyOps(lines, this.cachedOps);
+            return;
+        }
+
+        int sourceSize = lines.size();
+        var ops = computeOps(lines, matches, side, showRemaining, UiStyles.primary());
+        this.cachedStack = stack;
+        this.cachedSide = side;
+        this.cachedProductId = openedProduct.productId();
+        this.cachedOrdersRevision = ordersRev;
+        this.cachedShowRemaining = showRemaining;
+        this.cachedTextRevision = textRev;
+        this.cachedSourceLineCount = sourceSize;
+        this.cachedOps = ops;
+        applyOps(lines, ops);
+    }
+
+    private OrderBookMatches matchesFor(IndexedProduct openedProduct) {
+        long ordersRev = this.orders.dataChanges().revision();
+        if (this.cachedMatches != null
+            && this.cachedMatchesOrdersRevision == ordersRev
+            && openedProduct.productId().equals(this.cachedMatchesProductId)) {
+            return this.cachedMatches;
+        }
+        var matches = OrderBookMatches.from(ProductIdentity.fromIndex(openedProduct), this.orders.currentOrders());
+        this.cachedMatchesProductId = openedProduct.productId();
+        this.cachedMatchesOrdersRevision = ordersRev;
+        this.cachedMatches = matches;
+        return matches;
     }
 
     static void annotate(
@@ -80,6 +141,21 @@ public final class NativeOrderBookHint {
         boolean remaining,
         Style primary
     ) {
+        if (matches.isEmpty()) {
+            return;
+        }
+        applyOps(lines, computeOps(lines, matches, side, remaining, primary));
+    }
+
+    private static List<AnnotationOp> computeOps(
+        List<Component> lines,
+        OrderBookMatches matches,
+        OrderType side,
+        boolean remaining,
+        Style primary
+    ) {
+        List<AnnotationOp> ops = null;
+        int offset = 0;
         for (int index = 0; index < lines.size(); index++) {
             var original = lines.get(index);
             var price = price(original.getString(), side);
@@ -101,13 +177,34 @@ public final class NativeOrderBookHint {
                     ? "~" + Utils.formatDecimal(match.remaining().getAsLong(), 0, true)
                         + (match.remaining().getAsLong() == 1 ? " item left" : " items left")
                     : "Remaining unknown";
-                lines.add(++index, Component.literal("  - Your orders: ").withStyle(ChatFormatting.GRAY)
+                var inserted = Component.literal("  - Your orders: ").withStyle(ChatFormatting.GRAY)
                     .append(Component.literal(Utils.formatDecimal(match.count(), 0, true)).withStyle(primary))
                     .append(Component.literal(", ").withStyle(ChatFormatting.GRAY))
-                    .append(Component.literal(items).withStyle(primary)));
+                    .append(Component.literal(items).withStyle(primary));
+                if (ops == null) {
+                    ops = new ArrayList<>(4);
+                }
+                ops.add(new AnnotationOp(index + 1 + offset, true, inserted));
+                offset++;
             } else {
-                lines.set(index, original.copy().append(
-                    Component.literal(" (" + Utils.formatDecimal(match.count(), 0, true) + ")").withStyle(primary)));
+                var replaced = original.copy().append(
+                    Component.literal(" (" + Utils.formatDecimal(match.count(), 0, true) + ")").withStyle(primary));
+                if (ops == null) {
+                    ops = new ArrayList<>(4);
+                }
+                ops.add(new AnnotationOp(index + offset, false, replaced));
+            }
+        }
+        return ops == null ? List.of() : ops;
+    }
+
+    private static void applyOps(List<Component> lines, List<AnnotationOp> ops) {
+        for (int i = 0, size = ops.size(); i < size; i++) {
+            var op = ops.get(i);
+            if (op.insert()) {
+                lines.add(op.index(), op.line());
+            } else {
+                lines.set(op.index(), op.line());
             }
         }
     }
@@ -117,6 +214,14 @@ public final class NativeOrderBookHint {
      * Sell: {@code - <price> coin(s) each | <volume>x from <count> offer(s)}
      */
     static OptionalDouble price(String line, OrderType side) {
+        int start = 0;
+        int len = line.length();
+        while (start < len && line.charAt(start) == ' ') {
+            start++;
+        }
+        if (start >= len || line.charAt(start) != '-') {
+            return OptionalDouble.empty();
+        }
         var parts = StringUtils.split(line, ' ');
         String relation = side == OrderType.Buy ? "in" : "from";
         String unit = side == OrderType.Buy ? "order" : "offer";

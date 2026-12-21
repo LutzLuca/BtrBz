@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import lombok.Getter;
@@ -34,19 +36,31 @@ public final class ConversionIndexService {
     private final List<Runnable> indexChangeListeners = new ArrayList<>();
     private final List<Consumer<ConversionEvent>> conversionEventListeners = new ArrayList<>();
     private final AtomicBoolean refreshInFlight = new AtomicBoolean(false);
-    private final Map<ItemStack, Map<String, ProductIdentity>> resolvedStackCache = new WeakHashMap<>();
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        var thread = new Thread(runnable, "btrbz-conversion-io");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Map<ItemStack, Map<ResolvedStackKey, ProductIdentity>> resolvedStackCache = new WeakHashMap<>();
 
     @Getter
     private final CacheToken changes = CacheToken.named("conversion-index");
 
     @Getter
     private volatile ConversionIndex currentIndex;
+    private volatile @Nullable ConversionIndex ioIndex;
     private volatile ConversionStatus.IndexLoadSource activeLoadSource;
     private volatile long indexRevision;
     private volatile Optional<String> lastSuccessfulRefreshAt = Optional.empty();
     private volatile Optional<ConversionRefreshException> lastFailure = Optional.empty();
 
-    private record RemoteRefreshResult(
+    private record ResolvedStackKey(
+        boolean includeFormattedEvidence,
+        String cleanedName,
+        @Nullable String formattedNameEvidence
+    ) {}
+
+    record RemoteRefreshResult(
         ConversionIndex index,
         boolean changed,
         Optional<ConversionRefreshException> persistFailure
@@ -69,7 +83,24 @@ public final class ConversionIndexService {
     }
 
     public void loadConversionIndex() {
-        var result = ConversionLoader.loadSync();
+        CompletableFuture
+            .supplyAsync(() -> {
+                var result = ConversionLoader.loadSync();
+                result.onSuccess(loadResult -> {
+                    if (this.ioIndex == null) {
+                        this.ioIndex = loadResult.index();
+                    }
+                });
+                return result;
+            }, this.ioExecutor)
+            .thenAccept(result -> Minecraft.getInstance().execute(() -> this.applyInitialLoadResult(result)));
+    }
+
+    void applyInitialLoadResult(Try<ConversionLoader.LoadResult> result) {
+        if (this.activeLoadSource == ConversionStatus.IndexLoadSource.RemoteRefresh) {
+            log.debug("Ignoring initial conversion index load because a remote refresh is already active");
+            return;
+        }
         if (result.isSuccess()) {
             var loadResult = result.get();
             this.applyIndex(loadResult.index(), loadResult.source());
@@ -111,7 +142,7 @@ public final class ConversionIndexService {
             this.currentIndex.neuCommit().orElse("unknown"));
 
         CompletableFuture
-            .supplyAsync(() -> Try.of(() -> this.prepareRemoteRefresh(force)))
+            .supplyAsync(() -> Try.of(() -> this.prepareRemoteRefresh(force)), this.ioExecutor)
             .thenAccept(result -> Minecraft.getInstance().execute(() -> {
                 try {
                     result
@@ -156,15 +187,43 @@ public final class ConversionIndexService {
         return this.stackResolver.resolve(productId);
     }
 
+    public void prewarmStackFixer() {
+        ProductStackResolver.prewarmFixerAsync();
+    }
+
+    public void prewarmProductStacks(Iterable<String> productIds) {
+        this.stackResolver.prewarmAsync(productIds);
+    }
+
     public ProductIdentity resolveProduct(ItemStack stack) {
         return this.resolveProduct(stack, stack.getHoverName().getString());
     }
 
     public ProductIdentity resolveProduct(ItemStack stack, String displayNameEvidence) {
-        return this.resolveProduct(
+        var revision = this.indexRevision;
+        var cleanedName = Utils.cleanDisplayName(displayNameEvidence);
+        var fastKey = new ResolvedStackKey(false, cleanedName, null);
+        synchronized (this.resolvedStackCache) {
+            var cached = this.resolvedStackCache
+                .getOrDefault(stack, Map.of())
+                .get(fastKey);
+            if (cached != null && revision == this.indexRevision) {
+                return cached;
+            }
+        }
+
+        var resolved = this.resolveProduct(
             stack,
-            displayNameEvidence,
+            cleanedName,
             GameUtils.matchingCustomNameLegacy(stack, displayNameEvidence).orElse(null));
+        synchronized (this.resolvedStackCache) {
+            if (revision == this.indexRevision) {
+                this.resolvedStackCache
+                    .computeIfAbsent(stack, _ -> new HashMap<>())
+                    .put(fastKey, resolved);
+            }
+        }
+        return resolved;
     }
 
     public ProductIdentity resolveProduct(
@@ -173,9 +232,8 @@ public final class ConversionIndexService {
         @Nullable String formattedNameEvidence
     ) {
         var revision = this.indexRevision;
-        var evidenceKey = Utils.cleanDisplayName(displayNameEvidence)
-            + "|"
-            + Optional.ofNullable(formattedNameEvidence).orElse("");
+        var cleanedName = Utils.cleanDisplayName(displayNameEvidence);
+        var evidenceKey = new ResolvedStackKey(true, cleanedName, formattedNameEvidence);
         // ItemStack identity is stable for current call sites. If reused stacks start mutating
         // custom data or lore in place, key this cache by an identity fingerprint instead.
         synchronized (this.resolvedStackCache) {
@@ -189,7 +247,7 @@ public final class ConversionIndexService {
 
         var resolved = this.resolver.resolveProduct(
             stack,
-            Utils.cleanDisplayName(displayNameEvidence),
+            cleanedName,
             formattedNameEvidence);
         synchronized (this.resolvedStackCache) {
             if (revision == this.indexRevision) {
@@ -221,15 +279,24 @@ public final class ConversionIndexService {
         this.conversionEventListeners.add(listener);
     }
 
+    ConversionIndex baseIndexForRemoteRefresh() {
+        var loaded = this.ioIndex;
+        if (loaded != null && !loaded.isEmpty()) {
+            return loaded;
+        }
+        return this.currentIndex;
+    }
+
     private RemoteRefreshResult prepareRemoteRefresh(boolean allowPartial) throws ConversionRefreshException {
         var build = RemoteNeuConversionIndexBuilder.build(
-            this.currentIndex,
+            this.baseIndexForRemoteRefresh(),
             SharedConstants.getCurrentVersion().dataVersion().version(),
             allowPartial);
         if (!build.changed()) {
             return new RemoteRefreshResult(build.index(), false, Optional.empty());
         }
 
+        this.ioIndex = build.index();
         var persistResult = ConversionLoader.persistIndex(build.index());
         var persistFailure = persistResult
             .failed()
@@ -242,7 +309,7 @@ public final class ConversionIndexService {
         return new RemoteRefreshResult(build.index(), true, persistFailure);
     }
 
-    private void applyRemoteRefresh(RemoteRefreshResult result, boolean manual) {
+    void applyRemoteRefresh(RemoteRefreshResult result, boolean manual) {
         this.lastSuccessfulRefreshAt = Optional.of(Instant.now().toString());
         this.lastFailure = result.persistFailure();
         if (result.changed()) {

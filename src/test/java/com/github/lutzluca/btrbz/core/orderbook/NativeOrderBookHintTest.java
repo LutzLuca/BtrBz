@@ -16,6 +16,8 @@ class NativeOrderBookHintTest {
     void parsesOnlyCompleteNativeLevelLinesForTheCorrectSide() {
         Assertions.assertEquals(9_798_500.1,
             NativeOrderBookHint.price("- 9,798,500.1 coins each | 41x in 9 orders", OrderType.Buy).orElseThrow());
+        Assertions.assertEquals(9_798_500.1,
+            NativeOrderBookHint.price("  - 9,798,500.1 coins each | 41x in 9 orders", OrderType.Buy).orElseThrow());
         Assertions.assertEquals(1,
             NativeOrderBookHint.price("- 1 coin each | 1x from 1 offer", OrderType.Sell).orElseThrow());
         for (String invalid : List.of(

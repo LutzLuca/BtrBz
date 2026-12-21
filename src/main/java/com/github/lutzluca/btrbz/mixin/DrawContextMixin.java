@@ -3,6 +3,8 @@ package com.github.lutzluca.btrbz.mixin;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
+import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -27,7 +29,7 @@ public class DrawContextMixin {
             UiIcons.CLAIMABLE.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
-        if (!BtrBz.isActive()) {
+        if (!BtrBz.isActive() || !ScreenTracker.inBazaar()) {
             return;
         }
 
@@ -39,17 +41,19 @@ public class DrawContextMixin {
             icon.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
-        var info = BtrBz.orderProtectionManager().getVisualOrderInfo(stack);
-        if (info.isPresent()) {
-            var pending = info.get();
-            var overridden = pending.getRight();
-            var blocked = pending.getLeft().protect();
+        if (ScreenTracker.inMenu(BazaarMenuType.BuyOrderConfirmation, BazaarMenuType.SellOfferConfirmation)) {
+            var info = BtrBz.orderProtectionManager().getVisualOrderInfo(stack);
+            if (info.isPresent()) {
+                var pending = info.get();
+                var overridden = pending.getRight();
+                var blocked = pending.getLeft().protect();
 
-            var icon = !blocked || overridden ? UiIcons.GREEN_CHECK : UiIcons.RED_CROSS;
-            int iconX = x + 16 - iconSize;
-            int iconY = y;
+                var icon = !blocked || overridden ? UiIcons.GREEN_CHECK : UiIcons.RED_CROSS;
+                int iconX = x + 16 - iconSize;
+                int iconY = y;
 
-            icon.draw(context, iconX, iconY, iconSize, 0xFFFFFFFF);
+                icon.draw(context, iconX, iconY, iconSize, 0xFFFFFFFF);
+            }
         }
     }
 }

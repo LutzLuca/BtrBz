@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.compat.mc.TextCompat;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -13,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Stepped themed slider that intentionally leaves mouse-wheel events to enclosing scroll containers.
@@ -32,6 +34,10 @@ public final class UiSlider extends UiNode {
     private double value;
     private boolean active = true;
     private boolean dragging;
+    private double cachedLabelValue = Double.NaN;
+    private long cachedLabelRevision = -1;
+    private FormattedCharSequence cachedLabelText = FormattedCharSequence.EMPTY;
+    private int cachedLabelWidth;
 
     public UiSlider(
         double min,
@@ -179,10 +185,17 @@ public final class UiSlider extends UiNode {
         graphics.fill(thumbX, thumbTop, thumbX + thumbWidth, thumbBottom, thumbColor);
 
         var font = Minecraft.getInstance().font;
-        var label = this.formatter.apply(this.value);
-        int textX = this.x + (this.width - font.width(label)) / 2;
+        long revision = TextRenderRevision.current();
+        if (Double.compare(this.cachedLabelValue, this.value) != 0 || this.cachedLabelRevision != revision) {
+            this.cachedLabelValue = this.value;
+            this.cachedLabelRevision = revision;
+            var label = this.formatter.apply(this.value);
+            this.cachedLabelText = label.getVisualOrderText();
+            this.cachedLabelWidth = font.width(this.cachedLabelText);
+        }
+        int textX = this.x + (this.width - this.cachedLabelWidth) / 2;
         int textY = this.y + 4;
         int textColor = this.active ? colors.textPrimary() : colors.textDisabled();
-        this.retained.draw(graphics, font, label.getVisualOrderText(), textX, textY, textColor, false);
+        this.retained.draw(graphics, font, this.cachedLabelText, textX, textY, textColor, false);
     }
 }

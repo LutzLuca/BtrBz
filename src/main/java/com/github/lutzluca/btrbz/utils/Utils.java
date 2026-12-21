@@ -12,32 +12,126 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import org.apache.commons.lang3.tuple.Pair;
 
 public final class Utils {
 
-    private static final Pattern LEGACY_FORMATTING_CODE = Pattern.compile("(?i)\u00a7[0-9A-FK-OR]");
-    private static final Pattern SCOREBOARD_FORMATTING_TOKEN = Pattern.compile("\u00a7.");
+    private static final ThreadLocal<DecimalFormat> US_DECIMAL_FORMAT = ThreadLocal.withInitial(() -> {
+        var format = (DecimalFormat) NumberFormat.getNumberInstance(Locale.US);
+        format.setParseBigDecimal(true);
+        return format;
+    });
 
     private Utils() {}
 
+    private static boolean isLegacyFormattingChar(char ch) {
+        return (ch >= '0' && ch <= '9')
+            || (ch >= 'a' && ch <= 'f')
+            || (ch >= 'A' && ch <= 'F')
+            || (ch >= 'k' && ch <= 'o')
+            || (ch >= 'K' && ch <= 'O')
+            || ch == 'r'
+            || ch == 'R';
+    }
+
     public static String stripFormattingCodes(String text) {
-        return text == null ? "" : LEGACY_FORMATTING_CODE.matcher(text).replaceAll("");
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        int first = text.indexOf('\u00a7');
+        if (first < 0) {
+            return text;
+        }
+        int len = text.length();
+        var sb = new StringBuilder(len);
+        sb.append(text, 0, first);
+        for (int i = first; i < len; i++) {
+            char ch = text.charAt(i);
+            if (ch == '\u00a7' && i + 1 < len && isLegacyFormattingChar(text.charAt(i + 1))) {
+                i++;
+                continue;
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 
     public static String stripScoreboardFormattingCodes(String text) {
-        return SCOREBOARD_FORMATTING_TOKEN.matcher(stripFormattingCodes(text)).replaceAll("").trim();
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        int first = text.indexOf('\u00a7');
+        if (first < 0) {
+            return text.trim();
+        }
+        int len = text.length();
+        var sb = new StringBuilder(len);
+        sb.append(text, 0, first);
+        for (int i = first; i < len; i++) {
+            char ch = text.charAt(i);
+            if (ch == '\u00a7' && i + 1 < len && text.charAt(i + 1) != '\n' && text.charAt(i + 1) != '\r') {
+                i++;
+                continue;
+            }
+            sb.append(ch);
+        }
+        return sb.toString().trim();
     }
 
     public static String cleanDisplayName(String displayName) {
-        if (displayName == null) {
+        if (displayName == null || displayName.isEmpty()) {
             return "";
         }
+        int len = displayName.length();
+        // Fast path: check if already clean (no section sign, no leading/trailing/repeated/non-space whitespace).
+        boolean needsRewrite = false;
+        boolean prevSpace = true;
+        for (int i = 0; i < len; i++) {
+            char ch = displayName.charAt(i);
+            if (ch == '\u00a7') {
+                needsRewrite = true;
+                break;
+            }
+            if (ch == ' ') {
+                if (prevSpace) {
+                    needsRewrite = true;
+                    break;
+                }
+                prevSpace = true;
+            } else if (Character.isWhitespace(ch)) {
+                needsRewrite = true;
+                break;
+            } else {
+                prevSpace = false;
+            }
+        }
+        if (!needsRewrite && !prevSpace) {
+            return displayName;
+        }
 
-        return stripFormattingCodes(displayName)
-            .replaceAll("\\s+", " ")
-            .trim();
+        var sb = new StringBuilder(len);
+        boolean inWhitespace = true;
+        for (int i = 0; i < len; i++) {
+            char ch = displayName.charAt(i);
+            if (ch == '\u00a7' && i + 1 < len && isLegacyFormattingChar(displayName.charAt(i + 1))) {
+                i++;
+                continue;
+            }
+            if (Character.isWhitespace(ch)) {
+                if (!inWhitespace) {
+                    sb.append(' ');
+                    inWhitespace = true;
+                }
+            } else {
+                sb.append(ch);
+                inWhitespace = false;
+            }
+        }
+        int end = sb.length();
+        if (end > 0 && sb.charAt(end - 1) == ' ') {
+            sb.setLength(end - 1);
+        }
+        return sb.toString();
     }
 
     public static String normalizeDisplayName(String displayName) {
@@ -48,7 +142,8 @@ public final class Utils {
         if (places < 0) {
             throw new IllegalArgumentException("Decimal places must be non-negative");
         }
-        NumberFormat formatter = NumberFormat.getNumberInstance(Locale.US);
+        DecimalFormat formatter = US_DECIMAL_FORMAT.get();
+        formatter.setRoundingMode(RoundingMode.HALF_EVEN);
         formatter.setMinimumFractionDigits(places);
         formatter.setMaximumFractionDigits(places);
         formatter.setGroupingUsed(groupings);
@@ -60,8 +155,11 @@ public final class Utils {
     public static Try<BigDecimal> parseUsFormattedNumber(String text) {
         return Try.of(() -> {
             String token = text.trim();
-            var format = (DecimalFormat) NumberFormat.getNumberInstance(Locale.US);
-            format.setParseBigDecimal(true);
+            var format = US_DECIMAL_FORMAT.get();
+            format.setGroupingUsed(true);
+            format.setMinimumFractionDigits(0);
+            format.setMaximumFractionDigits(Integer.MAX_VALUE);
+            format.setRoundingMode(RoundingMode.HALF_EVEN);
             var position = new ParsePosition(0);
             var number = format.parse(token, position);
 
@@ -146,7 +244,8 @@ public final class Utils {
     public static String formatCompact(double value) {
         int places = Math.abs(value) >= 1_000_000_000 ? 2 : 1;
         var compact = compactValue(value, places);
-        var formatter = NumberFormat.getNumberInstance(Locale.US);
+        var formatter = US_DECIMAL_FORMAT.get();
+        formatter.setRoundingMode(RoundingMode.HALF_EVEN);
         formatter.setMinimumFractionDigits(0);
         formatter.setMaximumFractionDigits(places);
         formatter.setGroupingUsed(false);

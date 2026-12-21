@@ -36,6 +36,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
     private List<Component> marketCandidates;
 
     private @Nullable UiItem item;
+    private List<UiNode> itemView = List.of();
     private @Nullable LayoutKey lastLayoutKey;
     private @Nullable DrawLayout drawLayout;
     private int drawLayoutWidth = -1;
@@ -67,6 +68,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
         var previousItem = this.item;
         this.item = BazaarUi.reconcileItem(this.item, itemStack, ICON_SIZE);
         if (this.item != previousItem) {
+            this.itemView = this.item == null ? List.of() : List.of(this.item);
             if (this.item != null) {
                 this.attachChild(this.item);
             }
@@ -92,7 +94,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
 
     @Override
     public List<UiNode> children() {
-        return this.item == null ? List.of() : List.of(this.itemComponent());
+        return this.itemView;
     }
 
     @Override

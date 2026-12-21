@@ -25,6 +25,7 @@ import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
@@ -304,6 +305,11 @@ public class BazaarOrderActions {
         @Override
         public boolean requiresMarketData() {
             return false;
+        }
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(BazaarMenuType.Orders);
         }
 
         @Override

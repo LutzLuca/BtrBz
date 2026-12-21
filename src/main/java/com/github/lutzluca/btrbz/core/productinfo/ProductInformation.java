@@ -23,7 +23,9 @@ import io.vavr.control.Try;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -51,6 +53,19 @@ public final class ProductInformation {
     private @Nullable ProductInfoConfig.Site cachedProductInfoSite = null;
     private long cachedTextRevision = -1;
 
+    private @Nullable ItemStack lastTooltipStack;
+    private int lastTooltipCount;
+    private @Nullable ProductInfoContextResolver.MenuContext lastTooltipMenu;
+    private long lastTooltipMarketRev = -1;
+    private long lastTooltipIndexRev = -1;
+    private boolean lastTooltipRequireMatchingName;
+    private @Nullable ProductLookup lastTooltipLookup;
+
+    private @Nullable ItemStack lastEssenceStack;
+    private @Nullable ProductInfoContextResolver.MenuContext lastEssenceMenu;
+    private long lastEssenceIndexRev = -1;
+    private @Nullable ProductInfoContextResolver.EssenceCost lastEssenceCost;
+
     public ProductInformation(
         BazaarData bazaarData,
         BazaarProductContext productContext,
@@ -61,7 +76,11 @@ public final class ProductInformation {
         this.config = config;
         this.contextResolver = new ProductInfoContextResolver(bazaarData);
         this.priceCache = new PriceCache();
-        ScreenTracker.registerOnSwitch(_ -> this.priceCache.clear());
+        ScreenTracker.registerOnSwitch(_ -> {
+            this.priceCache.clear();
+            this.lastTooltipStack = null;
+            this.lastEssenceStack = null;
+        });
         this.registerSlotHooks();
         this.registerTooltipDisplay();
     }
@@ -114,36 +133,45 @@ public final class ProductInformation {
                 return;
             }
             var cfg = this.config.get();
-            if (!cfg.enabled || !cfg.ctrlShiftEnabled || !this.shouldApplyCtrlShiftClick(stack)) {
+            if (!cfg.enabled) {
                 return;
             }
-            lines.add(Component.empty());
-            lines.add(Component.literal("CTRL").withStyle(UiStyles.key())
-                .append(Component.literal("+").withStyle(UiStyles.muted()))
-                .append(Component.literal("SHIFT").withStyle(UiStyles.key()))
-                .append(Component.literal(" Click ").withStyle(UiStyles.label()))
-                .append(Component.literal("to view on ").withStyle(UiStyles.muted())
-                    .withStyle(style -> style.withBold(false)))
-                .append(Component.literal(cfg.site.displayName()).withStyle(UiStyles.action())));
-        });
-        ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isActive()) {
+            boolean wantCtrlShift = cfg.ctrlShiftEnabled;
+            boolean wantPrice = cfg.priceTooltipEnabled;
+            boolean wantEssence = cfg.essenceCostEnabled;
+            if (!wantCtrlShift && !wantPrice && !wantEssence) {
                 return;
             }
-            var cfg = this.config.get();
-            if (!cfg.enabled || !cfg.priceTooltipEnabled && !cfg.essenceCostEnabled) {
-                return;
+
+            var hoveredSlot = GameUtils.hoveredSlot(stack).orElse(null);
+            boolean playerInvStack = hoveredSlot != null
+                ? GameUtils.isPlayerInventorySlot(hoveredSlot)
+                : this.isStackInPlayerInventoryFallback(stack);
+            var menu = (hoveredSlot != null && !playerInvStack) ? this.menuContext(hoveredSlot) : null;
+
+            boolean ctrlShiftEligible = wantCtrlShift && this.isCtrlShiftContextEnabled(playerInvStack);
+            ProductLookup lookup = (ctrlShiftEligible || wantPrice)
+                ? this.cachedTooltipLookup(stack, menu, cfg.requireMatchingName)
+                : null;
+
+            if (ctrlShiftEligible && lookup != null && lookup.marketProductId().isPresent()) {
+                lines.add(Component.empty());
+                lines.add(Component.literal("CTRL").withStyle(UiStyles.key())
+                    .append(Component.literal("+").withStyle(UiStyles.muted()))
+                    .append(Component.literal("SHIFT").withStyle(UiStyles.key()))
+                    .append(Component.literal(" Click ").withStyle(UiStyles.label()))
+                    .append(Component.literal("to view on ").withStyle(UiStyles.muted())
+                        .withStyle(style -> style.withBold(false)))
+                    .append(Component.literal(cfg.site.displayName()).withStyle(UiStyles.action())));
             }
-            var menu = this.menuContext(stack);
-            if (cfg.priceTooltipEnabled) {
-                var lookup = this.lookup(stack, menu);
-                if (lookup != null && lookup.prices() != null) {
-                    ProductInfoTooltip.append(lines, lookup.prices(), lookup.quantity(),
-                        Minecraft.getInstance().hasShiftDown());
-                }
+
+            if (wantPrice && lookup != null && lookup.prices() != null) {
+                ProductInfoTooltip.append(lines, lookup.prices(), lookup.quantity(),
+                    Minecraft.getInstance().hasShiftDown());
             }
-            if (cfg.essenceCostEnabled) {
-                var cost = this.contextResolver.resolveEssenceCost(stack, menu);
+
+            if (wantEssence) {
+                var cost = this.cachedEssenceCost(stack, menu);
                 var prices = cost != null ? this.priceCache.get(cost.product()) : null;
                 if (prices != null) {
                     ProductInfoTooltip.appendEssenceCost(lines, prices, cost.count());
@@ -152,15 +180,49 @@ public final class ProductInformation {
         });
     }
 
-    private boolean shouldApplyCtrlShiftClick(ItemStack stack) {
-        if (!this.isCtrlShiftEnabled()) {
-            return false;
+    private @Nullable ProductLookup cachedTooltipLookup(
+        ItemStack stack,
+        @Nullable ProductInfoContextResolver.MenuContext menu,
+        boolean requireMatchingName
+    ) {
+        long marketRev = this.bazaarData.marketChanges().revision();
+        long indexRev = this.bazaarData.indexChanges().revision();
+        int count = stack.getCount();
+        if (this.lastTooltipStack == stack
+            && this.lastTooltipCount == count
+            && this.lastTooltipMarketRev == marketRev
+            && this.lastTooltipIndexRev == indexRev
+            && this.lastTooltipRequireMatchingName == requireMatchingName
+            && Objects.equals(this.lastTooltipMenu, menu)) {
+            return this.lastTooltipLookup;
         }
+        var result = this.lookup(stack, menu);
+        this.lastTooltipStack = stack;
+        this.lastTooltipCount = count;
+        this.lastTooltipMenu = menu;
+        this.lastTooltipMarketRev = marketRev;
+        this.lastTooltipIndexRev = indexRev;
+        this.lastTooltipRequireMatchingName = requireMatchingName;
+        this.lastTooltipLookup = result;
+        return result;
+    }
 
-        var lookup = this.lookup(stack);
-        return lookup != null
-            && this.isCtrlShiftContextEnabled(this.isStackInPlayerInventory(stack))
-            && lookup.marketProductId().isPresent();
+    private @Nullable ProductInfoContextResolver.EssenceCost cachedEssenceCost(
+        ItemStack stack,
+        @Nullable ProductInfoContextResolver.MenuContext menu
+    ) {
+        long indexRev = this.bazaarData.indexChanges().revision();
+        if (this.lastEssenceStack == stack
+            && this.lastEssenceIndexRev == indexRev
+            && Objects.equals(this.lastEssenceMenu, menu)) {
+            return this.lastEssenceCost;
+        }
+        var cost = this.contextResolver.resolveEssenceCost(stack, menu);
+        this.lastEssenceStack = stack;
+        this.lastEssenceMenu = menu;
+        this.lastEssenceIndexRev = indexRev;
+        this.lastEssenceCost = cost;
+        return cost;
     }
 
     private boolean isCtrlShiftEnabled() {
@@ -183,15 +245,6 @@ public final class ProductInformation {
             this.menuContext(view.playerInventorySlot() ? null : view.getSlot()));
     }
 
-    private @Nullable ProductLookup lookup(ItemStack stack) {
-        return this.lookup(stack, this.menuContext(stack));
-    }
-
-    private @Nullable ProductInfoContextResolver.MenuContext menuContext(ItemStack stack) {
-        return this.menuContext(GameUtils.hoveredSlot(stack)
-            .filter(slot -> !GameUtils.isPlayerInventorySlot(slot)).orElse(null));
-    }
-
     private @Nullable ProductInfoContextResolver.MenuContext menuContext(@Nullable Slot menuSlot) {
         var info = ScreenTracker.get().getCurrInfo();
         var screen = info.getGenericContainerScreen().orElse(null);
@@ -210,12 +263,7 @@ public final class ProductInformation {
             : null;
     }
 
-    private boolean isStackInPlayerInventory(ItemStack stack) {
-        var hoveredSlot = GameUtils.hoveredSlot(stack);
-        if (hoveredSlot.isPresent()) {
-            return GameUtils.isPlayerInventorySlot(hoveredSlot.get());
-        }
-
+    private boolean isStackInPlayerInventoryFallback(ItemStack stack) {
         var player = Minecraft.getInstance().player;
         if (player == null) {
             return false;
@@ -271,6 +319,16 @@ public final class ProductInformation {
     private final class InfoSiteButtonHook implements SlotHook {
 
         private InfoSiteButtonHook() {}
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(BazaarMenuType.Item);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CUSTOM_ITEM_IDX;
+        }
 
         @Override
         public boolean matches(SlotView view) {

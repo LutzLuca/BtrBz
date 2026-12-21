@@ -49,6 +49,10 @@ public final class OrderBookMatches {
         return new OrderBookMatches(levels);
     }
 
+    public boolean isEmpty() {
+        return this.levels.isEmpty();
+    }
+
     public Match at(OrderType side, double price) {
         return this.levels.getOrDefault(new Key(side, price), NONE);
     }
