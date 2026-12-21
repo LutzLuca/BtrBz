@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.compat.mc.TextCompat;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
@@ -39,6 +40,12 @@ final class OrderBookRow extends UiNode {
     private FormattedCharSequence quantity = FormattedCharSequence.EMPTY;
     private FormattedCharSequence orders = FormattedCharSequence.EMPTY;
     private FormattedCharSequence depth = FormattedCharSequence.EMPTY;
+    private int markerWidth;
+    private int priceWidth;
+    private int quantityWidth;
+    private int ordersWidth;
+    private int depthWidth;
+    private long cachedWidthRevision = -1;
     private long maximum;
     private boolean hoverSuppressed;
     private boolean bestLevel;
@@ -83,6 +90,7 @@ final class OrderBookRow extends UiNode {
         this.orders = orderText.getVisualOrderText();
 
         this.depth = Component.literal(level.depthText()).getVisualOrderText();
+        this.cachedWidthRevision = -1;
         this.tooltip(WidgetTooltips.wrapped(tooltip));
         this.sizing(UiSizing.fill(100), UiSizing.fixed(height));
     }
@@ -186,21 +194,30 @@ final class OrderBookRow extends UiNode {
         }
 
         var font = Minecraft.getInstance().font;
-        int priceX = this.columns.priceTextX(side, font.width(this.price));
-        int quantityX = this.columns.quantityTextX(side, font.width(this.quantity));
-        int ordersX = this.columns.ordersTextX(side, font.width(this.orders));
-        int depthX = this.columns.totalTextX(side, font.width(this.depth));
+        long revision = TextRenderRevision.current();
+        if (this.cachedWidthRevision != revision) {
+            this.cachedWidthRevision = revision;
+            this.markerWidth = font.width(this.marker);
+            this.priceWidth = font.width(this.price);
+            this.quantityWidth = font.width(this.quantity);
+            this.ordersWidth = font.width(this.orders);
+            this.depthWidth = font.width(this.depth);
+        }
+        int priceX = this.columns.priceTextX(side, this.priceWidth);
+        int quantityX = this.columns.quantityTextX(side, this.quantityWidth);
+        int ordersX = this.columns.ordersTextX(side, this.ordersWidth);
+        int depthX = this.columns.totalTextX(side, this.depthWidth);
         int middleY = this.y + (this.height - font.lineHeight) / 2;
         int priceColor = this.priceColor(side);
         this.text.begin();
         if (this.level.hint().isPresent()) {
-            this.text.draw(graphics, font, this.marker, this.x + priceX - font.width(this.marker) - MARKER_GAP,
+            this.text.draw(graphics, font, this.marker, this.x + priceX - this.markerWidth - MARKER_GAP,
                 middleY, UiTokens.colors().matched(), false);
         }
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {
             graphics.fill(this.x + priceX, middleY + font.lineHeight,
-                this.x + priceX + font.width(this.price), middleY + font.lineHeight + 1,
+                this.x + priceX + this.priceWidth, middleY + font.lineHeight + 1,
                 priceColor);
         }
         this.text.draw(graphics, font, this.quantity, this.x + quantityX, middleY,

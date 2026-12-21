@@ -51,7 +51,12 @@ public class OrderProtectionManager {
     private final BazaarData bazaarData;
     private final WeakHashMap<ItemStack, PendingOrderData> validationCache = new WeakHashMap<>();
     private final WeakHashMap<ItemStack, ValidationResult> validationFailureCache = new WeakHashMap<>();
-    private @Nullable ValidationSettings validationSettings;
+    private boolean hasValidationSettings;
+    private boolean cachedEnabled;
+    private boolean cachedBlockPercentage;
+    private boolean cachedBlockOpposing;
+    private double cachedMaxBuyPercentage;
+    private double cachedMaxSellPercentage;
 
     private @Nullable BiConsumer<ItemStack, Optional<PendingOrderData>> setOrderCallback = null;
 
@@ -132,11 +137,20 @@ public class OrderProtectionManager {
     }
 
     private void invalidateChangedSettings() {
-        var settings = ValidationSettings.from(ConfigStore.get().config().orderProtection);
-
-        if (!settings.equals(this.validationSettings)) {
+        var cfg = ConfigStore.get().config().orderProtection;
+        if (!this.hasValidationSettings
+            || this.cachedEnabled != cfg.enabled
+            || this.cachedBlockPercentage != cfg.blockUndercutPercentage
+            || this.cachedBlockOpposing != cfg.blockUndercutOfOpposing
+            || Double.compare(this.cachedMaxBuyPercentage, cfg.maxBuyOrderUndercut) != 0
+            || Double.compare(this.cachedMaxSellPercentage, cfg.maxSellOfferUndercut) != 0) {
             this.clearValidationCache();
-            this.validationSettings = settings;
+            this.hasValidationSettings = true;
+            this.cachedEnabled = cfg.enabled;
+            this.cachedBlockPercentage = cfg.blockUndercutPercentage;
+            this.cachedBlockOpposing = cfg.blockUndercutOfOpposing;
+            this.cachedMaxBuyPercentage = cfg.maxBuyOrderUndercut;
+            this.cachedMaxSellPercentage = cfg.maxSellOfferUndercut;
         }
     }
 
@@ -278,24 +292,6 @@ public class OrderProtectionManager {
     public record PendingOrderData(
         OutstandingOrderInfo orderInfo, ValidationResult validationResult
     ) {}
-
-    private record ValidationSettings(
-        boolean enabled,
-        boolean blockPercentage,
-        boolean blockOpposing,
-        double maxBuyPercentage,
-        double maxSellPercentage
-    ) {
-
-        static ValidationSettings from(OrderProtectionConfig cfg) {
-            return new ValidationSettings(
-                cfg.enabled,
-                cfg.blockUndercutPercentage,
-                cfg.blockUndercutOfOpposing,
-                cfg.maxBuyOrderUndercut,
-                cfg.maxSellOfferUndercut);
-        }
-    }
 
     static final class OrderValidator {
 

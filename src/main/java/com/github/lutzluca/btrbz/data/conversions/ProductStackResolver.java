@@ -69,8 +69,9 @@ final class ProductStackResolver {
         this.templates.bindScope(index, registryAccess);
         var ids = List.copyOf(uniqueIds);
         CompletableFuture.runAsync(() -> {
+            var ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess);
             for (var id : ids) {
-                if (!this.prewarmTemplate(index, registryAccess, id)) {
+                if (!this.prewarmTemplate(index, registryAccess, ops, id)) {
                     return;
                 }
             }
@@ -80,6 +81,7 @@ final class ProductStackResolver {
     private boolean prewarmTemplate(
         ConversionIndex index,
         RegistryAccess registryAccess,
+        RegistryOps<Tag> ops,
         String productId
     ) {
         var stackData = index.productStackData(productId).filter(data -> ProductStackResolver.isCompatible(
@@ -98,7 +100,7 @@ final class ProductStackResolver {
                 productId,
                 stackData,
                 legacyStackData,
-                RegistryOps.create(NbtOps.INSTANCE, registryAccess)));
+                ops));
     }
 
     private Optional<ItemStackTemplate> resolveTemplate(

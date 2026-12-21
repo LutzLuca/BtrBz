@@ -12,8 +12,11 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
 import io.vavr.control.Try;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.lang.reflect.Type;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.charset.StandardCharsets;
@@ -24,20 +27,15 @@ import java.util.Map;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
 
 @Slf4j
 final class ConversionLoader {
 
     static final Gson GSON = new GsonBuilder()
         .registerTypeAdapter(ProductNameSource.class, new ProductNameSourceJsonAdapter())
-        .setPrettyPrinting()
         .create();
 
-    private static final Identifier BUNDLED_INDEX_ID = Identifier.fromNamespaceAndPath(
-        BtrBz.MOD_ID,
-        "conversion-index.json");
+    private static final String BUNDLED_INDEX_RESOURCE = "/assets/" + BtrBz.MOD_ID + "/conversion-index.json";
 
     private ConversionLoader() {}
 
@@ -111,10 +109,10 @@ final class ConversionLoader {
 
     static Try<Path> persistIndex(ConversionIndex index) {
         var snapshot = IndexSnapshot.fromIndex(index);
-        return atomicDumpToFile(localIndexPath(), GSON.toJson(snapshot));
+        return atomicWriteSnapshot(localIndexPath(), snapshot);
     }
 
-    private static Try<Path> atomicDumpToFile(Path path, String content) {
+    private static Try<Path> atomicWriteSnapshot(Path path, IndexSnapshot snapshot) {
         return Try.of(() -> {
             var target = path.toAbsolutePath();
             var parent = target.getParent();
@@ -127,7 +125,9 @@ final class ConversionLoader {
                 : Files.createTempFile("btrbz-", ".tmp");
 
             try {
-                Files.writeString(tmp, content);
+                try (var writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                    GSON.toJson(snapshot, writer);
+                }
                 return Files.move(
                     tmp,
                     target,
@@ -142,9 +142,11 @@ final class ConversionLoader {
     }
 
     private static Try<ConversionIndex> loadFromLocalCache() {
-        return Try
-            .of(() -> Files.readString(localIndexPath(), StandardCharsets.UTF_8))
-            .flatMap(ConversionLoader::parseIndex);
+        return Try.of(() -> {
+            try (var reader = Files.newBufferedReader(localIndexPath(), StandardCharsets.UTF_8)) {
+                return parseIndex(reader);
+            }
+        });
     }
 
     private static Path localIndexPath() {
@@ -155,35 +157,28 @@ final class ConversionLoader {
             .resolve("conversion-index.json");
     }
 
-    private static Try<ConversionIndex> loadFromBundledSeed() {
+    static Try<ConversionIndex> loadFromBundledSeed() {
         return Try
-            .of(() -> Minecraft
-                .getInstance()
-                .getResourceManager()
-                .getResource(BUNDLED_INDEX_ID)
-                .orElseThrow(() -> new IOException("Bundled conversion index resource not found"))
-                .open())
-            .flatMap(ConversionLoader::readStream)
-            .flatMap(ConversionLoader::parseIndex)
+            .of(() -> {
+                try (InputStream is = ConversionLoader.class.getResourceAsStream(BUNDLED_INDEX_RESOURCE)) {
+                    if (is == null) {
+                        throw new IOException(
+                            "Bundled conversion index resource not found: " + BUNDLED_INDEX_RESOURCE);
+                    }
+                    try (Reader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                        return parseIndex(reader);
+                    }
+                }
+            })
             .onFailure(err -> log.error("Bundled conversion index unavailable", err));
     }
 
-    private static Try<ConversionIndex> parseIndex(String content) {
-        return Try.of(() -> {
-            var snapshot = GSON.fromJson(content, IndexSnapshot.class);
-            if (snapshot == null) {
-                throw new IOException("Conversion index parsed to null");
-            }
-            return snapshot.toIndex();
-        });
-    }
-
-    private static Try<String> readStream(InputStream stream) {
-        return Try.of(() -> {
-            try (InputStream is = stream) {
-                return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-            }
-        });
+    private static ConversionIndex parseIndex(Reader reader) throws IOException {
+        var snapshot = GSON.fromJson(reader, IndexSnapshot.class);
+        if (snapshot == null) {
+            throw new IOException("Conversion index parsed to null");
+        }
+        return snapshot.toIndex();
     }
 
     private static final class ProductNameSourceJsonAdapter

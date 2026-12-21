@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.cache.CacheToken;
 
 import com.github.lutzluca.btrbz.utils.ClientTickDispatcher;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -15,6 +16,7 @@ public final class ClipboardTracker implements AutoCloseable {
     private static final int POLL_TICKS = 5;
 
     private final Supplier<String> valueSupplier;
+    private final BooleanSupplier shouldPoll;
     @Getter
     @Accessors(fluent = true)
     private final CacheToken changes = CacheToken.named("external.clipboard");
@@ -26,7 +28,12 @@ public final class ClipboardTracker implements AutoCloseable {
     private ClientTickDispatcher.TaskHandle taskHandle;
 
     public ClipboardTracker(Supplier<String> valueSupplier) {
+        this(valueSupplier, () -> true);
+    }
+
+    public ClipboardTracker(Supplier<String> valueSupplier, BooleanSupplier shouldPoll) {
         this.valueSupplier = Objects.requireNonNull(valueSupplier, "valueSupplier");
+        this.shouldPoll = Objects.requireNonNull(shouldPoll, "shouldPoll");
     }
 
     public void initialize() {
@@ -35,7 +42,9 @@ public final class ClipboardTracker implements AutoCloseable {
         }
 
         this.initialized = true;
-        this.readInitial();
+        if (this.shouldPoll.getAsBoolean()) {
+            this.readInitial();
+        }
     }
 
     public void start() {
@@ -49,6 +58,9 @@ public final class ClipboardTracker implements AutoCloseable {
 
     public boolean poll() {
         this.requireInitialized();
+        if (!this.shouldPoll.getAsBoolean()) {
+            return false;
+        }
 
         try {
             String next = Objects.requireNonNullElse(this.valueSupplier.get(), "");
@@ -71,6 +83,13 @@ public final class ClipboardTracker implements AutoCloseable {
 
             return false;
         }
+    }
+
+    public boolean pollIfRunning() {
+        if (this.taskHandle == null) {
+            return false;
+        }
+        return this.poll();
     }
 
     public String value() {

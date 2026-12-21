@@ -87,6 +87,7 @@ public abstract class UiNode {
     void attach(@Nullable UiNode parent, @Nullable UiHost<?> host) {
         this.parent = parent;
         this.host = host;
+        this.invalidateMeasureCache();
         if (this.subtreeNeedsUpdate && parent != null) {
             parent.markSubtreeNeedsUpdate();
         }
@@ -109,6 +110,7 @@ public abstract class UiNode {
         }
         this.parent = null;
         this.host = null;
+        this.invalidateMeasureCache();
         if (previousHost != null) {
             previousHost.onNodeDetached(this);
         }
@@ -227,6 +229,7 @@ public abstract class UiNode {
     }
 
     public void invalidateLayout() {
+        this.invalidateMeasureCache();
         if (this.host != null) {
             this.host.markLayoutDirty();
         }
@@ -284,15 +287,40 @@ public abstract class UiNode {
         return this.parent.inheritedScale() * this.parent.childScale();
     }
 
+    private long measurePassId = -1;
+    private int lastMeasureAvailW;
+    private int lastMeasureAvailH;
+    private @Nullable UiSize lastMeasureSize;
+
+    private void invalidateMeasureCache() {
+        this.measurePassId = -1;
+        this.lastMeasureSize = null;
+    }
+
     public UiSize measure(UiSize available) {
         if (!this.visible) {
             return UiSize.ZERO;
+        }
+        long passId = this.host != null ? this.host.layoutPassId() : -1L;
+        if (passId > 0
+            && this.measurePassId == passId
+            && this.lastMeasureAvailW == available.width()
+            && this.lastMeasureAvailH == available.height()
+            && this.lastMeasureSize != null) {
+            return this.lastMeasureSize;
         }
         int innerW = Math.max(0, available.width() - this.margins.horizontal());
         int innerH = Math.max(0, available.height() - this.margins.vertical());
         int w = this.resolveWidth(innerW, innerH);
         int h = this.resolveHeight(w, innerH);
-        return UiSize.of(w, h);
+        var size = UiSize.of(w, h);
+        if (passId > 0) {
+            this.measurePassId = passId;
+            this.lastMeasureAvailW = available.width();
+            this.lastMeasureAvailH = available.height();
+            this.lastMeasureSize = size;
+        }
+        return size;
     }
 
     protected int resolveWidth(int availableWidth, int availableHeight) {

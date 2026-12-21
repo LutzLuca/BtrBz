@@ -61,6 +61,11 @@ public final class ProductInformation {
     private boolean lastTooltipRequireMatchingName;
     private @Nullable ProductLookup lastTooltipLookup;
 
+    private @Nullable ItemStack lastEssenceStack;
+    private @Nullable ProductInfoContextResolver.MenuContext lastEssenceMenu;
+    private long lastEssenceIndexRev = -1;
+    private @Nullable ProductInfoContextResolver.EssenceCost lastEssenceCost;
+
     public ProductInformation(
         BazaarData bazaarData,
         BazaarProductContext productContext,
@@ -74,6 +79,7 @@ public final class ProductInformation {
         ScreenTracker.registerOnSwitch(_ -> {
             this.priceCache.clear();
             this.lastTooltipStack = null;
+            this.lastEssenceStack = null;
         });
         this.registerSlotHooks();
         this.registerTooltipDisplay();
@@ -165,7 +171,7 @@ public final class ProductInformation {
             }
 
             if (wantEssence) {
-                var cost = this.contextResolver.resolveEssenceCost(stack, menu);
+                var cost = this.cachedEssenceCost(stack, menu);
                 var prices = cost != null ? this.priceCache.get(cost.product()) : null;
                 if (prices != null) {
                     ProductInfoTooltip.appendEssenceCost(lines, prices, cost.count());
@@ -199,6 +205,24 @@ public final class ProductInformation {
         this.lastTooltipRequireMatchingName = requireMatchingName;
         this.lastTooltipLookup = result;
         return result;
+    }
+
+    private @Nullable ProductInfoContextResolver.EssenceCost cachedEssenceCost(
+        ItemStack stack,
+        @Nullable ProductInfoContextResolver.MenuContext menu
+    ) {
+        long indexRev = this.bazaarData.indexChanges().revision();
+        if (this.lastEssenceStack == stack
+            && this.lastEssenceIndexRev == indexRev
+            && Objects.equals(this.lastEssenceMenu, menu)) {
+            return this.lastEssenceCost;
+        }
+        var cost = this.contextResolver.resolveEssenceCost(stack, menu);
+        this.lastEssenceStack = stack;
+        this.lastEssenceMenu = menu;
+        this.lastEssenceIndexRev = indexRev;
+        this.lastEssenceCost = cost;
+        return cost;
     }
 
     private boolean isCtrlShiftEnabled() {

@@ -60,7 +60,8 @@ public final class GameUtils {
     }
 
     public static @Nullable Screen screen() {
-        return Minecraft.getInstance().gui.screen();
+        var client = Minecraft.getInstance();
+        return client == null || client.gui == null ? null : client.gui.screen();
     }
 
     public static List<String> getLore(ItemStack item) {
@@ -149,7 +150,10 @@ public final class GameUtils {
         return ScreenTracker.get().getCurrInfo().getGenericContainerScreen()
             .map(
                 screen -> screen instanceof AbstractContainerScreenAccessor accessor ? accessor.getHoveredSlot() : null)
-            .filter(slot -> ItemStack.matches(slot.getItem(), stack));
+            .filter(slot -> {
+                var slotStack = slot.getItem();
+                return slotStack == stack || ItemStack.matches(slotStack, stack);
+            });
     }
 
     public static boolean isPlayerInventorySlot(@Nullable Slot slot) {
@@ -173,7 +177,12 @@ public final class GameUtils {
             .filter(line -> line.startsWith("Purse") || line.startsWith("Piggy"))
             .findFirst()
             .flatMap(line -> {
-                var remainder = line.replaceFirst("Purse:|Piggy:", "").trim();
+                String remainder;
+                if (line.startsWith("Purse:") || line.startsWith("Piggy:")) {
+                    remainder = line.substring(6).trim();
+                } else {
+                    remainder = line.trim();
+                }
                 var spaceIdx = remainder.indexOf(' ');
                 var amountToken = spaceIdx == -1 ? remainder : remainder.substring(0, spaceIdx);
 

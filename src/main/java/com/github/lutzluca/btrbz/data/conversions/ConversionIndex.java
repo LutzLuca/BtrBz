@@ -112,6 +112,7 @@ public final class ConversionIndex {
         var indexed = new LinkedHashMap<String, IndexedProduct>(this.products.size());
         var allList = new ArrayList<IndexedProduct>(this.products.size());
         var entries = new SearchEntry[this.products.size()];
+        var nameIndex = new HashMap<String, List<IndexedProduct>>(this.products.size());
         int idx = 0;
         for (var mapEntry : this.products.entrySet()) {
             var productId = mapEntry.getKey();
@@ -124,11 +125,16 @@ public final class ConversionIndex {
                 indexedProduct,
                 normalizedName,
                 splitSingleSpaces(normalizedName));
+            if (!normalizedName.isEmpty()) {
+                nameIndex.computeIfAbsent(normalizedName, _ -> new ArrayList<>())
+                    .add(indexedProduct);
+            }
         }
+        nameIndex.replaceAll((_, refs) -> Collections.unmodifiableList(refs));
         this.indexedProducts = Collections.unmodifiableMap(indexed);
         this.allProductsList = List.copyOf(allList);
         this.searchEntries = entries;
-        this.normalizedNameIndex = buildNameIndex(this.products, this.indexedProducts);
+        this.normalizedNameIndex = Collections.unmodifiableMap(nameIndex);
     }
 
     public static ConversionIndex empty() {
@@ -243,23 +249,6 @@ public final class ConversionIndex {
         }
 
         return new ConversionSourceCounts(neu, derived);
-    }
-
-    private static Map<String, List<IndexedProduct>> buildNameIndex(
-        Map<String, ConversionProductEntry> products,
-        Map<String, IndexedProduct> indexedProducts
-    ) {
-        var index = new HashMap<String, List<IndexedProduct>>();
-        products.forEach((productId, entry) -> {
-            var normalized = Utils.normalizeDisplayName(entry.strippedName());
-            if (normalized.isEmpty()) {
-                return;
-            }
-            index.computeIfAbsent(normalized, _ -> new ArrayList<>())
-                .add(indexedProducts.get(productId));
-        });
-        index.replaceAll((_, refs) -> Collections.unmodifiableList(refs));
-        return Collections.unmodifiableMap(index);
     }
 
     private static String[] splitSingleSpaces(String normalized) {

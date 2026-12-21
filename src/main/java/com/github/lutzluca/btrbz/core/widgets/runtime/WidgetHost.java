@@ -329,7 +329,7 @@ public final class WidgetHost {
             if (preparedCaching && cached != null
                 && cached.stamp().matches(
                     session, screenCanvas, options, profile, mountedWidget.dependencies)) {
-                return cached.prepared().withoutGeometryChange();
+                return cached.prepared();
             }
 
             if (preparedCaching && log.isTraceEnabled()) {
@@ -461,7 +461,7 @@ public final class WidgetHost {
                     session.id(), session.contextRevision(),
                     canvas.x(), canvas.y(), canvas.width(), canvas.height(), options,
                     placementProfile, revisions, TextRenderRevision.current()),
-                prepared)
+                prepared.withoutGeometryChange())
             : null;
     }
 

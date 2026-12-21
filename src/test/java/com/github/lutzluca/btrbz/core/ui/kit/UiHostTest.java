@@ -196,6 +196,37 @@ final class UiHostTest {
         Assertions.assertEquals(0.0, outerScroll.scrollOffset());
     }
 
+    @Test
+    void detachingAndReattachingNodeToAnotherHostInvalidatesMeasureCache() {
+        var dynamicSize = new int[]{30};
+        var node = new UiNode() {
+            @Override
+            protected int determineContentWidth(int availableWidth) {
+                return dynamicSize[0];
+            }
+
+            @Override
+            protected int determineContentHeight(int resolvedWidth, int availableHeight) {
+                return 10;
+            }
+        };
+        var rootA = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        rootA.child(node);
+        var hostA = new UiHost<>(rootA, 0, 0, 100, 100);
+        hostA.ensureLayout();
+        Assertions.assertEquals(30, node.width());
+
+        rootA.removeChild(node);
+        dynamicSize[0] = 65;
+        node.invalidateLayout();
+
+        var rootB = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
+        rootB.child(node);
+        var hostB = new UiHost<>(rootB, 0, 0, 100, 100);
+        hostB.ensureLayout();
+        Assertions.assertEquals(65, node.width());
+    }
+
     private static UiNode clickableFocusableBox() {
         var node = new UiNode() {
             @Override

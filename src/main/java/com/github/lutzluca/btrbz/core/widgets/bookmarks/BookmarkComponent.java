@@ -240,7 +240,10 @@ public final class BookmarkComponent {
                 return null;
             }
 
-            raw.set(BtrBz.BOOKMARKED, contains(product.productId()));
+            boolean bookmarked = contains(product.productId());
+            if (!Boolean.valueOf(bookmarked).equals(raw.get(BtrBz.BOOKMARKED))) {
+                raw.set(BtrBz.BOOKMARKED, bookmarked);
+            }
 
             return raw;
         }

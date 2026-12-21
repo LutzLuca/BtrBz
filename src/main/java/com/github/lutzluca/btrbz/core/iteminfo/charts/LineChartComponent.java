@@ -65,6 +65,10 @@ public final class LineChartComponent extends UiNode {
     private GuiCompat.RectBatch dotRects = GuiCompat.RectBatch.EMPTY;
     private List<RenderedGap> gaps = List.of();
     private boolean hasData;
+    private @Nullable String cachedEmptyText;
+    private long cachedEmptyRevision = -1;
+    private FormattedCharSequence cachedEmptySequence = FormattedCharSequence.EMPTY;
+    private int cachedEmptyWidth;
 
     private @Nullable HistoryPoint tooltipPoint;
     private @Nullable ChartSeriesLayout.Gap tooltipGap;
@@ -236,10 +240,16 @@ public final class LineChartComponent extends UiNode {
                 : (this.showBuyOrders || this.showSellOffers
                     ? "No samples in this range"
                     : "Select Buy orders or Sell offers");
-            var seq = Component.literal(message).getVisualOrderText();
-            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - font.width(seq)) / 2);
+            long revision = TextRenderRevision.current();
+            if (!message.equals(this.cachedEmptyText) || this.cachedEmptyRevision != revision) {
+                this.cachedEmptyText = message;
+                this.cachedEmptyRevision = revision;
+                this.cachedEmptySequence = Component.literal(message).getVisualOrderText();
+                this.cachedEmptyWidth = font.width(this.cachedEmptySequence);
+            }
+            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - this.cachedEmptyWidth) / 2);
             int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
-            this.text.draw(graphics, font, seq, textX, textY, palette.textMuted(), false);
+            this.text.draw(graphics, font, this.cachedEmptySequence, textX, textY, palette.textMuted(), false);
         }
     }
 
