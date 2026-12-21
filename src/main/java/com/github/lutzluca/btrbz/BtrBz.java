@@ -626,6 +626,7 @@ public class BtrBz implements ClientModInitializer {
         this.flipHelper.resetWorkflow();
         this.flipSubmissionTracker.clear();
         this.bazaarProductContext.clear();
+        this.bazaarData.clearProductStackCache();
         this.highlightManager.clear();
         this.orderValue.clear();
         ScreenTracker.get().discard();

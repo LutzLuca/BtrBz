@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import java.util.List;
 import java.util.Objects;
@@ -288,12 +289,14 @@ public abstract class UiNode {
     }
 
     private long measurePassId = -1;
+    private long measureTextRevision = -1;
     private int lastMeasureAvailW;
     private int lastMeasureAvailH;
     private @Nullable UiSize lastMeasureSize;
 
     private void invalidateMeasureCache() {
         this.measurePassId = -1;
+        this.measureTextRevision = -1;
         this.lastMeasureSize = null;
     }
 
@@ -302,8 +305,10 @@ public abstract class UiNode {
             return UiSize.ZERO;
         }
         long passId = this.host != null ? this.host.layoutPassId() : -1L;
+        long textRevision = TextRenderRevision.current();
         if (passId > 0
             && this.measurePassId == passId
+            && this.measureTextRevision == textRevision
             && this.lastMeasureAvailW == available.width()
             && this.lastMeasureAvailH == available.height()
             && this.lastMeasureSize != null) {
@@ -316,6 +321,7 @@ public abstract class UiNode {
         var size = UiSize.of(w, h);
         if (passId > 0) {
             this.measurePassId = passId;
+            this.measureTextRevision = textRevision;
             this.lastMeasureAvailW = available.width();
             this.lastMeasureAvailH = available.height();
             this.lastMeasureSize = size;

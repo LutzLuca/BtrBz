@@ -43,6 +43,21 @@ public final class BazaarProductContext {
                 .flatMap(this.bazaarData::resolveIndexedProduct)
                 .orElse(null)));
         ScreenTracker.registerOnSwitch(this::onScreenSwitch);
+        this.bazaarData.addIndexChangeListener(this::retryOpenProduct);
+    }
+
+    private void retryOpenProduct() {
+        if (this.openedProduct != null) {
+            return;
+        }
+        var current = ScreenTracker.get().getCurrInfo();
+        if (!current.inMenu(BazaarMenuType.Item)) {
+            return;
+        }
+        current.getItemStack(PRODUCT_SLOT)
+            .map(this.bazaarData::resolveProduct)
+            .flatMap(this.bazaarData::resolveIndexedProduct)
+            .ifPresent(this::loadProduct);
     }
 
     public void clear() {

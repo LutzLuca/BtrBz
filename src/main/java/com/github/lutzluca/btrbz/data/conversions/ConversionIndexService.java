@@ -35,6 +35,7 @@ public final class ConversionIndexService {
     private final ProductStackResolver stackResolver;
     private final List<Runnable> indexChangeListeners = new ArrayList<>();
     private final List<Consumer<ConversionEvent>> conversionEventListeners = new ArrayList<>();
+    private final AtomicBoolean initialLoadQueued = new AtomicBoolean(false);
     private final AtomicBoolean refreshInFlight = new AtomicBoolean(false);
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
         var thread = new Thread(runnable, "btrbz-conversion-io");
@@ -83,6 +84,9 @@ public final class ConversionIndexService {
     }
 
     public void loadConversionIndex() {
+        if (!this.initialLoadQueued.compareAndSet(false, true)) {
+            return;
+        }
         CompletableFuture
             .supplyAsync(() -> {
                 var result = ConversionLoader.loadSync();
@@ -126,6 +130,9 @@ public final class ConversionIndexService {
     }
 
     public boolean refreshConversionIndex(boolean manual, boolean force) {
+        if (!manual) {
+            this.loadConversionIndex();
+        }
         if (!this.refreshInFlight.compareAndSet(false, true)) {
             this.emitConversionEvent(new ConversionEvent(
                 ConversionEvent.Kind.RefreshAlreadyRunning,
@@ -193,6 +200,10 @@ public final class ConversionIndexService {
 
     public void prewarmProductStacks(Iterable<String> productIds) {
         this.stackResolver.prewarmAsync(productIds);
+    }
+
+    public void clearProductStackCache() {
+        this.stackResolver.clear();
     }
 
     public ProductIdentity resolveProduct(ItemStack stack) {

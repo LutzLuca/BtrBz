@@ -185,11 +185,15 @@ public class OrderProtectionManager {
 
     private void validateConfirmationStack(ItemStack rawStack) {
         this.invalidateChangedSettings();
-        if (rawStack.isEmpty() || GameUtils.getLore(rawStack).isEmpty()) {
+        if (rawStack.isEmpty()) {
             return;
         }
 
         if (this.validationCache.containsKey(rawStack) || this.validationFailureCache.containsKey(rawStack)) {
+            return;
+        }
+
+        if (GameUtils.getLoreComponents(rawStack).isEmpty()) {
             return;
         }
 

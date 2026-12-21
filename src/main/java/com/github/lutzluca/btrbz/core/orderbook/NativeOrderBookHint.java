@@ -46,7 +46,9 @@ public final class NativeOrderBookHint {
     private int cachedSourceLineCount = -1;
     private @Nullable List<AnnotationOp> cachedOps;
 
-    private record AnnotationOp(int index, boolean insert, Component line) {}
+    private record AnnotationOp(
+        int sourceIndex, int applyIndex, boolean insert, String expectedSource, Component line
+    ) {}
 
     public NativeOrderBookHint(
         BazaarProductContext productContext,
@@ -102,7 +104,8 @@ public final class NativeOrderBookHint {
             && this.cachedShowRemaining == showRemaining
             && this.cachedTextRevision == textRev
             && this.cachedSourceLineCount == lines.size()
-            && openedProduct.productId().equals(this.cachedProductId)) {
+            && openedProduct.productId().equals(this.cachedProductId)
+            && matchesSource(lines, this.cachedOps)) {
             applyOps(lines, this.cachedOps);
             return;
         }
@@ -158,7 +161,8 @@ public final class NativeOrderBookHint {
         int offset = 0;
         for (int index = 0; index < lines.size(); index++) {
             var original = lines.get(index);
-            var price = price(original.getString(), side);
+            var originalText = original.getString();
+            var price = price(originalText, side);
             if (price.isEmpty()) {
                 continue;
             }
@@ -184,7 +188,7 @@ public final class NativeOrderBookHint {
                 if (ops == null) {
                     ops = new ArrayList<>(4);
                 }
-                ops.add(new AnnotationOp(index + 1 + offset, true, inserted));
+                ops.add(new AnnotationOp(index, index + 1 + offset, true, originalText, inserted));
                 offset++;
             } else {
                 var replaced = original.copy().append(
@@ -192,19 +196,30 @@ public final class NativeOrderBookHint {
                 if (ops == null) {
                     ops = new ArrayList<>(4);
                 }
-                ops.add(new AnnotationOp(index + offset, false, replaced));
+                ops.add(new AnnotationOp(index, index + offset, false, originalText, replaced));
             }
         }
         return ops == null ? List.of() : ops;
+    }
+
+    private static boolean matchesSource(List<Component> lines, List<AnnotationOp> ops) {
+        for (int i = 0, size = ops.size(); i < size; i++) {
+            var op = ops.get(i);
+            if (op.sourceIndex() >= lines.size()
+                || !lines.get(op.sourceIndex()).getString().equals(op.expectedSource())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void applyOps(List<Component> lines, List<AnnotationOp> ops) {
         for (int i = 0, size = ops.size(); i < size; i++) {
             var op = ops.get(i);
             if (op.insert()) {
-                lines.add(op.index(), op.line());
+                lines.add(op.applyIndex(), op.line());
             } else {
-                lines.set(op.index(), op.line());
+                lines.set(op.applyIndex(), op.line());
             }
         }
     }
