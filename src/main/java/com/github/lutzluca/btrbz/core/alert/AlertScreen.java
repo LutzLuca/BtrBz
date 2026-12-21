@@ -461,9 +461,11 @@ public final class AlertScreen extends UiScreen {
                 && this.alertTypeControl != null
                 && host.focused() == this.alertTypeControl;
             boolean keepKeyboard = host != null && host.isKeyboardFocusVisible();
+            double offset = this.scrollOffset();
             this.editor.mode(mode);
             this.error = "";
             this.rebuild();
+            this.restoreScroll(offset);
             if (restoreFocus && this.alertTypeControl != null) {
                 host.focus(this.alertTypeControl, keepKeyboard);
             }

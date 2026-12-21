@@ -798,11 +798,18 @@ public final class CoflnetHistoryClient implements AutoCloseable {
             if (value == null) {
                 continue;
             }
-            for (String token : value.split(",")) {
-                String normalized = token.trim().toLowerCase(Locale.ROOT);
+            int start = 0;
+            while (start <= value.length()) {
+                int comma = value.indexOf(',', start);
+                int end = comma < 0 ? value.length() : comma;
+                String normalized = value.substring(start, end).trim().toLowerCase(Locale.ROOT);
                 if ("gzip".equals(normalized) || "x-gzip".equals(normalized)) {
                     return true;
                 }
+                if (comma < 0) {
+                    break;
+                }
+                start = comma + 1;
             }
         }
         return false;

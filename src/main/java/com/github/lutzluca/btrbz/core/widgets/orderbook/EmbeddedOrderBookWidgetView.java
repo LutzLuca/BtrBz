@@ -111,9 +111,11 @@ final class EmbeddedOrderBookWidgetView
         var measured = OrderBookColumns.measure(showBuy ? this.book.buy() : List.of(),
             showSell ? this.book.sell() : List.of(), font::width);
         int preferredContentWidth = OrderBookWidget.embeddedContentWidth(this.config, this.data);
-        int preferredWidth = single ? preferredContentWidth : Math.max(1, (preferredContentWidth - SIDE_GAP) / 2);
         int minimumWidth = OrderBookColumns.numeric(1, measured, this.config.showOrderCount, INSET, COLUMN_GAP).width();
         boolean stacked = !single && minimumWidth * 2 + SIDE_GAP > availableSpace.width();
+        int preferredWidth = single || stacked
+            ? preferredContentWidth
+            : Math.max(1, (preferredContentWidth - SIDE_GAP) / 2);
         int fittingWidth = single || stacked ? availableSpace.width() : (availableSpace.width() - SIDE_GAP) / 2;
         var columns = OrderBookColumns.numeric(Math.min(preferredWidth, Math.max(1, fittingWidth)),
             measured, this.config.showOrderCount, INSET, COLUMN_GAP);

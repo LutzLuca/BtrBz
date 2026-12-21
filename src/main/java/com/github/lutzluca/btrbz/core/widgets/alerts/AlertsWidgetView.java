@@ -18,6 +18,7 @@ import com.github.lutzluca.btrbz.core.widgets.alerts.AlertsWidgetDefinition.Acti
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
+import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -84,8 +85,9 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
                 item.gap(3);
                 item.child(new UiItem(entry.stack(), 12));
                 item.child(new Text(name, width - 32));
-                boolean current = session.product().map(product -> product.productId().equals(entry.productId()))
-                    .orElse(false);
+                boolean current = session.inBazaarMenu(BazaarMenuType.Item)
+                    && session.product().map(product -> product.productId().equals(entry.productId()))
+                        .orElse(false);
                 item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition, current)));
                 if (current) {
                     item.surface((graphics, node) -> graphics.fill(

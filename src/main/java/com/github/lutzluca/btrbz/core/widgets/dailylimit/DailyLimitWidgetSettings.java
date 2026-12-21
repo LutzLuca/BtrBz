@@ -32,25 +32,20 @@ public final class DailyLimitWidgetSettings {
             .maxLength(24)
             .insertionFilter(DailyLimitWidgetSettings::isAllowedInput)
             .value(formatLimit(binding.current().dailyLimit));
-        Runnable normalize = () -> {
+        Runnable commit = () -> {
+            String raw = limit.value();
+            if (!raw.isBlank()) {
+                var parsed = parseLimit(raw);
+                if (parsed.isPresent()) {
+                    binding.mutate(config -> config.dailyLimit = parsed.getAsLong());
+                }
+            }
             limit.invalid(false);
             limit.value(formatLimit(binding.current().dailyLimit));
         };
-        limit.onChanged(text -> {
-            if (text.isBlank()) {
-                limit.invalid(false);
-                return;
-            }
-            var parsed = parseLimit(text);
-            if (parsed.isPresent()) {
-                limit.invalid(false);
-                binding.mutate(config -> config.dailyLimit = parsed.getAsLong());
-            } else {
-                limit.invalid(true);
-            }
-        });
-        limit.onBlur(normalize);
-        limit.onSubmit(normalize);
+        limit.onChanged(text -> limit.invalid(!text.isBlank() && parseLimit(text).isEmpty()));
+        limit.onBlur(commit);
+        limit.onSubmit(commit);
         limit.tooltip(WidgetTooltips.wrapped(
             "Your personal Bazaar coin limit. Supports commas and k/m/b shorthand (e.g. 15b). "
                 + "The used value is estimated from transactions observed by the mod."));

@@ -53,9 +53,10 @@ public final class AlertsWidgetDefinition {
                     case Action.Dismiss dismiss -> manager.dismiss(dismiss.id());
                     case Action.Open open -> manager.inbox().stream()
                         .filter(event -> event.id().equals(open.id())).findFirst().ifPresent(event -> {
-                            boolean alreadyOpen = current.product()
-                                .map(product -> product.productId().equals(event.alert().product.productId()))
-                                .orElse(false);
+                            boolean alreadyOpen = current.inBazaarMenu(BazaarMenuType.Item)
+                                && current.product()
+                                    .map(product -> product.productId().equals(event.alert().product.productId()))
+                                    .orElse(false);
                             if (alreadyOpen) {
                                 return;
                             }
