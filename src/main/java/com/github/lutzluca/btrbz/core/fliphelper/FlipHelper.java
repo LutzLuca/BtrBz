@@ -25,6 +25,7 @@ import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
@@ -231,6 +232,16 @@ public class FlipHelper {
     public final class OrderFlipHook implements SlotHook {
 
         private OrderFlipHook() {}
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(BazaarMenuType.OrderOptions);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CUSTOM_HELPER_ITEM_SLOT_IDX;
+        }
 
         @Override
         public boolean matches(SlotView view) {

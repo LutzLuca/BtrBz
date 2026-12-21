@@ -75,6 +75,7 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.mojang.serialization.Codec;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -445,7 +446,10 @@ public class BtrBz implements ClientModInitializer {
             info -> dailyLimit.onTransaction(info.total()));
 
         this.bazaarData.addConversionEventListener(this::handleConversionEvent);
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> this.bazaarData.loadConversions());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            this.bazaarData.loadConversions();
+            this.bazaarData.prewarmStackFixer();
+        });
 
         var textRevisionId = Identifier.fromNamespaceAndPath(MOD_ID, "text_render_revision");
         var clientResources = ResourceLoader.get(PackType.CLIENT_RESOURCES);
@@ -534,6 +538,28 @@ public class BtrBz implements ClientModInitializer {
             this.automaticConversionRefreshStarted = true;
             this.bazaarData.refreshConversions(false);
         }
+        this.prewarmSessionProductStacks();
+    }
+
+    private void prewarmSessionProductStacks() {
+        var cfg = ConfigStore.get().config();
+        var ids = new ArrayList<String>();
+        for (var bookmark : cfg.widgets.bookmarks.products) {
+            if (bookmark != null) {
+                ids.add(bookmark.product().productId());
+            }
+        }
+        for (var alert : cfg.alert.alerts) {
+            if (alert != null && alert.product != null) {
+                ids.add(alert.product.productId());
+            }
+        }
+        for (var reached : cfg.alert.reachedAlerts) {
+            if (reached != null && reached.alert() != null && reached.alert().product != null) {
+                ids.add(reached.alert().product.productId());
+            }
+        }
+        this.bazaarData.prewarmProductStacks(ids);
     }
 
     private void warnBazaarUnavailable(String message) {

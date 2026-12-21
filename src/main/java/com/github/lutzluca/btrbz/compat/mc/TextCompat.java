@@ -18,7 +18,20 @@ public final class TextCompat {
     private TextCompat() {}
 
     public static final class RetainedLine {
-        private @Nullable Key key;
+        private @Nullable Font font;
+        private @Nullable FormattedCharSequence text;
+        private float m00;
+        private float m01;
+        private float m10;
+        private float m11;
+        private float m20;
+        private float m21;
+        private int x;
+        private int y;
+        private int color;
+        private boolean dropShadow;
+        private @Nullable ScreenRectangle scissor;
+        private long textRevision = Long.MIN_VALUE;
         private @Nullable GuiTextRenderState state;
 
         public void draw(
@@ -38,10 +51,36 @@ public final class TextCompat {
             var scissor = graphics.scissorStack.peek();
             long revision = TextRenderRevision.current();
 
-            if (this.key == null
-                || !this.key.matches(font, text, pose, x, y, color, dropShadow, scissor, revision)) {
+            if (this.state == null
+                || this.font != font
+                || this.text != text
+                || this.x != x
+                || this.y != y
+                || this.color != color
+                || this.dropShadow != dropShadow
+                || this.textRevision != revision
+                || this.m00 != pose.m00()
+                || this.m01 != pose.m01()
+                || this.m10 != pose.m10()
+                || this.m11 != pose.m11()
+                || this.m20 != pose.m20()
+                || this.m21 != pose.m21()
+                || (this.scissor != scissor && !Objects.equals(this.scissor, scissor))) {
                 var poseSnapshot = new Matrix3x2f(pose);
-                this.key = new Key(font, text, poseSnapshot, x, y, color, dropShadow, scissor, revision);
+                this.font = font;
+                this.text = text;
+                this.m00 = pose.m00();
+                this.m01 = pose.m01();
+                this.m10 = pose.m10();
+                this.m11 = pose.m11();
+                this.m20 = pose.m20();
+                this.m21 = pose.m21();
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.dropShadow = dropShadow;
+                this.scissor = scissor;
+                this.textRevision = revision;
                 this.state = new GuiTextRenderState(
                     font, text, poseSnapshot, x, y, color, 0, dropShadow, false, scissor);
             }
@@ -71,40 +110,6 @@ public final class TextCompat {
                 this.slots.add(new RetainedLine());
             }
             this.slots.get(this.next++).draw(graphics, font, text, x, y, color, dropShadow);
-        }
-    }
-
-    private record Key(
-        Font font,
-        FormattedCharSequence text,
-        Matrix3x2f pose,
-        int x,
-        int y,
-        int color,
-        boolean dropShadow,
-        @Nullable ScreenRectangle scissor,
-        long textRevision
-    ) {
-        boolean matches(
-            Font otherFont,
-            FormattedCharSequence otherText,
-            Matrix3x2f otherPose,
-            int otherX,
-            int otherY,
-            int otherColor,
-            boolean otherDropShadow,
-            @Nullable ScreenRectangle otherScissor,
-            long otherRevision
-        ) {
-            return this.font == otherFont
-                && this.text == otherText
-                && this.x == otherX
-                && this.y == otherY
-                && this.color == otherColor
-                && this.dropShadow == otherDropShadow
-                && this.textRevision == otherRevision
-                && this.pose.equals(otherPose)
-                && Objects.equals(this.scissor, otherScissor);
         }
     }
 }

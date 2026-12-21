@@ -112,6 +112,14 @@ public class BazaarData {
         return this.conversionIndexService.productStack(product.productId());
     }
 
+    public void prewarmStackFixer() {
+        this.conversionIndexService.prewarmStackFixer();
+    }
+
+    public void prewarmProductStacks(Iterable<String> productIds) {
+        this.conversionIndexService.prewarmProductStacks(productIds);
+    }
+
     public IndexedProduct refreshIndexedProduct(IndexedProduct product) {
         // Keep stale display metadata if the active conversion index no longer contains this id.
         return this.resolveProductId(product.productId()).orElse(product);

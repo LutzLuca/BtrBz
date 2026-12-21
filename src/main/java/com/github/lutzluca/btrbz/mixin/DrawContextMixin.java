@@ -3,6 +3,7 @@ package com.github.lutzluca.btrbz.mixin;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -27,7 +28,7 @@ public class DrawContextMixin {
             UiIcons.CLAIMABLE.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
-        if (!BtrBz.isActive()) {
+        if (!BtrBz.isActive() || !ScreenTracker.inBazaar()) {
             return;
         }
 

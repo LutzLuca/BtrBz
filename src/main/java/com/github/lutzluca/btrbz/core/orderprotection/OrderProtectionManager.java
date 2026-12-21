@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import lombok.extern.slf4j.Slf4j;
@@ -140,11 +141,15 @@ public class OrderProtectionManager {
     }
 
     private Optional<ValidationResult> getValidationResult(ItemStack stack) {
+        if (this.validationCache.isEmpty() && this.validationFailureCache.isEmpty()) {
+            return Optional.empty();
+        }
         this.invalidateChangedSettings();
-        return Optional
-            .ofNullable(this.validationCache.get(stack))
-            .map(PendingOrderData::validationResult)
-            .or(() -> Optional.ofNullable(this.validationFailureCache.get(stack)));
+        var pending = this.validationCache.get(stack);
+        if (pending != null) {
+            return Optional.of(pending.validationResult());
+        }
+        return Optional.ofNullable(this.validationFailureCache.get(stack));
     }
 
     private void dispatchSetOrder(ItemStack stack, Optional<PendingOrderData> data) {
@@ -214,6 +219,16 @@ public class OrderProtectionManager {
     public final class ConfirmationHook implements SlotHook {
 
         private ConfirmationHook() {}
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(CONFIRMATION_MENUS);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CONFIRMATION_SLOT_INDEX;
+        }
 
         @Override
         public boolean matches(SlotView view) {

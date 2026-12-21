@@ -365,16 +365,51 @@ public class UiFlow extends UiNode {
         return new Row(widths, heights);
     }
 
+    boolean isVertical() {
+        return this.axis == Axis.VERTICAL;
+    }
+
     @Override
     public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
         if (!this.visible) {
             return;
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
-        for (var child : this.children) {
+        for (int i = 0, size = this.children.size(); i < size; i++) {
+            var child = this.children.get(i);
             if (child.visible()) {
                 child.draw(graphics, mouseX, mouseY, partialTick, delta);
             }
+        }
+    }
+
+    void drawVisibleVerticalRange(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        float delta,
+        int clipTop,
+        int clipBottom
+    ) {
+        if (!this.visible) {
+            return;
+        }
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        for (int i = 0, size = this.children.size(); i < size; i++) {
+            var child = this.children.get(i);
+            if (!child.visible()) {
+                continue;
+            }
+            int childTop = child.y();
+            int childBottom = childTop + child.height();
+            if (childBottom <= clipTop) {
+                continue;
+            }
+            if (childTop >= clipBottom) {
+                break;
+            }
+            child.draw(graphics, mouseX, mouseY, partialTick, delta);
         }
     }
 

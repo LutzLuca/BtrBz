@@ -28,6 +28,7 @@ import java.time.Clock;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -267,6 +268,16 @@ public final class ItemInfoController implements AutoCloseable {
 
     private final class BazaarSlotHook implements SlotHook {
         private @Nullable ItemStack displayStack;
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(SUPPORTED_MENUS);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CONTROLLER_SLOT;
+        }
 
         @Override
         public boolean matches(SlotView view) {

@@ -125,12 +125,14 @@ public class UiTransform extends UiNode {
         int childMouseX = this.interactive ? (int) Math.floor(this.toChildX(mouseX)) : this.x - 1;
         int childMouseY = this.interactive ? (int) Math.floor(this.toChildY(mouseY)) : this.y - 1;
 
-        graphics.pose().pushMatrix();
-        try {
+        boolean scaled = this.scale != 1.0;
+        if (scaled) {
+            graphics.pose().pushMatrix();
             graphics.pose().translate(this.x, this.y);
             graphics.pose().scale((float) this.scale, (float) this.scale);
             graphics.pose().translate(-this.x, -this.y);
-
+        }
+        try {
             this.drawBackdrop(graphics);
 
             if (this.clip) {
@@ -149,7 +151,9 @@ public class UiTransform extends UiNode {
                 this.child.draw(graphics, childMouseX, childMouseY, partialTick, delta);
             }
         } finally {
-            graphics.pose().popMatrix();
+            if (scaled) {
+                graphics.pose().popMatrix();
+            }
         }
 
         this.drawOverlay(graphics, mouseX, mouseY);

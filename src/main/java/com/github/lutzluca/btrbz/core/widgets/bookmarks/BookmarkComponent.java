@@ -215,6 +215,16 @@ public final class BookmarkComponent {
 
     private final class BookmarkHook implements SlotHook {
         @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(BazaarMenuType.Item);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return PRODUCT_SLOT;
+        }
+
+        @Override
         public boolean matches(SlotView view) {
             return BookmarkComponent.this.config.get().frame.enabled
                 && view.slotIdx() == PRODUCT_SLOT

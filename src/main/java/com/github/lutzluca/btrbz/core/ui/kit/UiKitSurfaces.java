@@ -1,11 +1,21 @@
 package com.github.lutzluca.btrbz.core.ui.kit;
 
+import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.ARGB;
 
 /** Non-overlapping rounded fills and subtle hairline borders built strictly on vanilla fills. */
 public final class UiKitSurfaces {
+    private static final int MAX_CACHED_RADIUS = 16;
+    private static final int[][] CORNER_INSETS_CACHE = new int[MAX_CACHED_RADIUS + 1][];
+
+    static {
+        for (int r = 0; r <= MAX_CACHED_RADIUS; r++) {
+            CORNER_INSETS_CACHE[r] = computeCornerInsets(r);
+        }
+    }
+
     private UiKitSurfaces() {}
 
     public static UiSurface roundedPanel(int color, int radius) {
@@ -77,53 +87,11 @@ public final class UiKitSurfaces {
             return;
         }
 
-        // Draw non-overlapping outer border pixels + inner fill so translucent fills never double-blend.
-        int[] insets = cornerInsets(r);
-        int midTop = y + r;
-        int midBottom = y + height - r;
-
-        if (midBottom > midTop) {
-            graphics.fill(x, midTop, x + 1, midBottom, borderColor);
-            graphics.fill(x + width - 1, midTop, x + width, midBottom, borderColor);
-            if (ARGB.alpha(fillColor) != 0) {
-                graphics.fill(x + 1, midTop, x + width - 1, midBottom, fillColor);
-            }
-        }
-
-        for (int dy = 0; dy < r; dy++) {
-            int outerInset = insets[dy];
-            int left = x + outerInset;
-            int right = x + width - outerInset;
-            if (right <= left) {
-                continue;
-            }
-            int topY = y + dy;
-            int bottomY = y + height - 1 - dy;
-
-            if (dy == 0) {
-                graphics.fill(left, topY, right, topY + 1, borderColor);
-                graphics.fill(left, bottomY, right, bottomY + 1, borderColor);
-                continue;
-            }
-
-            int prevInset = insets[dy - 1];
-            int borderSpan = Math.max(1, prevInset - outerInset);
-            int innerLeft = Math.min(right, left + borderSpan);
-            int innerRight = Math.max(innerLeft, right - borderSpan);
-
-            graphics.fill(left, topY, innerLeft, topY + 1, borderColor);
-            graphics.fill(innerRight, topY, right, topY + 1, borderColor);
-            graphics.fill(left, bottomY, innerLeft, bottomY + 1, borderColor);
-            graphics.fill(innerRight, bottomY, right, bottomY + 1, borderColor);
-
-            if (ARGB.alpha(fillColor) != 0 && innerRight > innerLeft) {
-                graphics.fill(innerLeft, topY, innerRight, topY + 1, fillColor);
-                graphics.fill(innerLeft, bottomY, innerRight, bottomY + 1, fillColor);
-            }
-        }
+        GuiCompat.drawRoundedRectBatch(
+            graphics, x, y, width, height, fillColor, borderColor, r, cornerInsets(r));
     }
 
-    /** Draws a non-overlapping rounded rectangle using pure vanilla fills. */
+    /** Draws a non-overlapping rounded rectangle as a single batched GUI render state. */
     public static void drawRoundedRect(
         GuiGraphicsExtractor graphics,
         int x,
@@ -143,25 +111,18 @@ public final class UiKitSurfaces {
             return;
         }
 
-        int midTop = y + r;
-        int midBottom = y + height - r;
-        if (midBottom > midTop) {
-            graphics.fill(x, midTop, x + width, midBottom, color);
-        }
-
-        int[] insets = cornerInsets(r);
-        for (int dy = 0; dy < r; dy++) {
-            int inset = insets[dy];
-            int left = x + inset;
-            int right = x + width - inset;
-            if (right > left) {
-                graphics.fill(left, y + dy, right, y + dy + 1, color);
-                graphics.fill(left, y + height - dy - 1, right, y + height - dy, color);
-            }
-        }
+        GuiCompat.drawRoundedRectBatch(
+            graphics, x, y, width, height, color, 0, r, cornerInsets(r));
     }
 
     private static int[] cornerInsets(int radius) {
+        if (radius <= MAX_CACHED_RADIUS) {
+            return CORNER_INSETS_CACHE[radius];
+        }
+        return computeCornerInsets(radius);
+    }
+
+    private static int[] computeCornerInsets(int radius) {
         int[] insets = new int[radius];
         double rSq = (double) radius * radius;
         for (int dy = 0; dy < radius; dy++) {

@@ -2,12 +2,16 @@ package com.github.lutzluca.btrbz.data.conversions;
 
 import com.mojang.serialization.Dynamic;
 import io.vavr.control.Try;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import lombok.extern.slf4j.Slf4j;
 import net.azureaaron.legacyitemdfu.LegacyItemStackFixer;
 import net.azureaaron.legacyitemdfu.TypeReferences;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -31,7 +35,77 @@ final class ProductStackResolver {
             return Optional.empty();
         }
 
+        var level = Minecraft.getInstance().level;
+        if (level == null) {
+            return Optional.empty();
+        }
+
+        return this.resolveTemplate(this.service.currentIndex(), level.registryAccess(), productId)
+            .map(ItemStackTemplate::create);
+    }
+
+    static void prewarmFixerAsync() {
+        CompletableFuture.runAsync(() -> Try.run(LegacyItemStackFixer::getFixer)
+            .onFailure(err -> log.warn("Failed to prewarm LegacyItemStackFixer", err)));
+    }
+
+    void prewarmAsync(Iterable<String> productIds) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) {
+            return;
+        }
+        var uniqueIds = new LinkedHashSet<String>();
+        for (var id : productIds) {
+            if (id != null && !id.isBlank()) {
+                uniqueIds.add(id);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return;
+        }
+
         var index = this.service.currentIndex();
+        var registryAccess = level.registryAccess();
+        this.templates.bindScope(index, registryAccess);
+        var ids = List.copyOf(uniqueIds);
+        CompletableFuture.runAsync(() -> {
+            for (var id : ids) {
+                if (!this.prewarmTemplate(index, registryAccess, id)) {
+                    return;
+                }
+            }
+        });
+    }
+
+    private boolean prewarmTemplate(
+        ConversionIndex index,
+        RegistryAccess registryAccess,
+        String productId
+    ) {
+        var stackData = index.productStackData(productId).filter(data -> ProductStackResolver.isCompatible(
+            data,
+            SharedConstants.getCurrentVersion().dataVersion().version()));
+        var legacyStackData = index.legacyProductStackData(productId);
+        if (stackData.isEmpty() && legacyStackData.isEmpty()) {
+            return true;
+        }
+
+        return this.templates.prewarm(
+            index,
+            registryAccess,
+            productId,
+            () -> this.decode(
+                productId,
+                stackData,
+                legacyStackData,
+                RegistryOps.create(NbtOps.INSTANCE, registryAccess)));
+    }
+
+    private Optional<ItemStackTemplate> resolveTemplate(
+        ConversionIndex index,
+        RegistryAccess registryAccess,
+        String productId
+    ) {
         var stackData = index.productStackData(productId).filter(data -> ProductStackResolver.isCompatible(
             data,
             SharedConstants.getCurrentVersion().dataVersion().version()));
@@ -40,23 +114,15 @@ final class ProductStackResolver {
             return Optional.empty();
         }
 
-        var level = Minecraft.getInstance().level;
-        if (level == null) {
-            return Optional.empty();
-        }
-        var registryAccess = level.registryAccess();
-
-        return this.templates
-            .getOrResolve(
-                index,
-                registryAccess,
+        return this.templates.getOrResolve(
+            index,
+            registryAccess,
+            productId,
+            () -> this.decode(
                 productId,
-                () -> this.decode(
-                    productId,
-                    stackData,
-                    legacyStackData,
-                    RegistryOps.create(NbtOps.INSTANCE, registryAccess)))
-            .map(ItemStackTemplate::create);
+                stackData,
+                legacyStackData,
+                RegistryOps.create(NbtOps.INSTANCE, registryAccess)));
     }
 
     void clear() {

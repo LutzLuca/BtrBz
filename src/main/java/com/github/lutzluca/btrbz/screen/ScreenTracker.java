@@ -387,7 +387,7 @@ public final class ScreenTracker {
         }
 
         public boolean inBazaar() {
-            return this.inMenu(BazaarMenuType.VALUES);
+            return this.state.inBazaar(this);
         }
 
         public boolean inMenu(BazaarMenuType menu) {
@@ -451,6 +451,10 @@ public final class ScreenTracker {
 
     private static final class MenuState {
 
+        private static final int ALL_MENUS_MASK = (1 << BazaarMenuType.VALUES.length) - 1;
+        private static final int TITLE_ONLY_MENUS_MASK = ALL_MENUS_MASK
+            & ~((1 << BazaarMenuType.Item.ordinal()) | (1 << BazaarMenuType.ItemGroup.ordinal()));
+
         private Optional<BazaarMenuType> verifiedMenu = Optional.empty();
         private int verifiedNotMenu = 0;
         private boolean inventoryLoaded = false;
@@ -461,9 +465,28 @@ public final class ScreenTracker {
             this.inventoryLoaded = false;
         }
 
+        public boolean inBazaar(ScreenInfo info) {
+            if (this.verifiedMenu.isPresent()) {
+                return true;
+            }
+            if (this.verifiedNotMenu == ALL_MENUS_MASK) {
+                return false;
+            }
+            if (!this.inventoryLoaded && (this.verifiedNotMenu & TITLE_ONLY_MENUS_MASK) == TITLE_ONLY_MENUS_MASK) {
+                return false;
+            }
+            return this.getMenu(info).isPresent();
+        }
+
         public Optional<BazaarMenuType> getMenu(ScreenInfo info) {
             if (this.verifiedMenu.isPresent()) {
                 return this.verifiedMenu;
+            }
+            if (this.verifiedNotMenu == ALL_MENUS_MASK) {
+                return Optional.empty();
+            }
+            if (!this.inventoryLoaded && (this.verifiedNotMenu & TITLE_ONLY_MENUS_MASK) == TITLE_ONLY_MENUS_MASK) {
+                return Optional.empty();
             }
 
             for (var menu : BazaarMenuType.VALUES) {

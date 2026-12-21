@@ -156,6 +156,14 @@ public final class ConversionIndexService {
         return this.stackResolver.resolve(productId);
     }
 
+    public void prewarmStackFixer() {
+        ProductStackResolver.prewarmFixerAsync();
+    }
+
+    public void prewarmProductStacks(Iterable<String> productIds) {
+        this.stackResolver.prewarmAsync(productIds);
+    }
+
     public ProductIdentity resolveProduct(ItemStack stack) {
         return this.resolveProduct(stack, stack.getHoverName().getString());
     }
