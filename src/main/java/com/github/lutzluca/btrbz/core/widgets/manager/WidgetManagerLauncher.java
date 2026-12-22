@@ -25,10 +25,10 @@ import net.minecraft.network.chat.Component;
 
 /** Lightweight always-draggable overlay button that opens the widget editor. */
 public final class WidgetManagerLauncher {
-    private static final int SIZE = 20;
+    private static final int SIZE = 28;
     private static final double DRAG_THRESHOLD = 2.0;
     private static final List<ClientTooltipComponent> TOOLTIP = List.of(
-        ClientTooltipComponent.create(Component.literal("Edit BtrBz widgets (drag to move)").getVisualOrderText()));
+        ClientTooltipComponent.create(Component.literal("Edit BtrBz widgets").getVisualOrderText()));
 
     private final WidgetRuntime runtime;
     private final WidgetStateStore stateStore;

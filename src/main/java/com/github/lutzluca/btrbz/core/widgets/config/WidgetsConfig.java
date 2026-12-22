@@ -13,7 +13,7 @@ import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetC
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 
 public final class WidgetsConfig {
-    public static final WidgetPlacement DEFAULT_MANAGER_LAUNCHER_POSITION = WidgetPlacement.topLeft(0.0, 1.0);
+    public static final WidgetPlacement DEFAULT_MANAGER_LAUNCHER_POSITION = WidgetPlacement.topLeft(0.0, 0.0);
 
     public double globalFineTuneScale = 1.0;
     public @Nullable Integer globalBackgroundOverride;
