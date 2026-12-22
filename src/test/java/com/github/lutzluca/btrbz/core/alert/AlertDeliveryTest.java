@@ -218,7 +218,7 @@ class AlertDeliveryTest {
             new IndexedProduct("DIAMOND", "Diamond"), new AlertCondition.Price(
                 new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), threshold)),
             lifecycle)
-            .get();
+            .orElseThrow();
         var entry = new ReachedAlert(alert, this.now[0], new AlertCondition.Observation.Price(90));
         this.config.reachedAlerts.addFirst(entry);
         return entry;

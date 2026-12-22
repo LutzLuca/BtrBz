@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import io.vavr.control.Try;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -25,27 +24,30 @@ public sealed interface AlertCondition {
         };
     }
 
-    default Try<AlertCondition> validate() {
-        return Try.of(() -> {
-            switch (this) {
-                case Price price -> {
-                    if (price.type() == null) {
-                        throw new IllegalArgumentException("Select a price and threshold direction");
-                    }
-                    validatePrice(price.price());
+    default AlertResult<AlertCondition> validate() {
+        return switch (this) {
+            case Price price -> {
+                if (price.type() == null) {
+                    yield AlertResult.err("Select a price and threshold direction");
                 }
-                case Liquidity liquidity -> {
-                    if (liquidity.side() == null) {
-                        throw new IllegalArgumentException("Select buy orders or sell offers");
-                    }
-                    if (liquidity.quantity() <= 0) {
-                        throw new IllegalArgumentException("Quantity must be a positive whole number");
-                    }
-                    validatePrice(liquidity.priceBound());
+                if (!isValidPrice(price.price())) {
+                    yield AlertResult.err("Price must be finite and positive");
                 }
+                yield AlertResult.ok(this);
             }
-            return this;
-        });
+            case Liquidity liquidity -> {
+                if (liquidity.side() == null) {
+                    yield AlertResult.err("Select buy orders or sell offers");
+                }
+                if (liquidity.quantity() <= 0) {
+                    yield AlertResult.err("Quantity must be a positive whole number");
+                }
+                if (!isValidPrice(liquidity.priceBound())) {
+                    yield AlertResult.err("Price must be finite and positive");
+                }
+                yield AlertResult.ok(this);
+            }
+        };
     }
 
     default boolean isReached(Observation observation) {
@@ -95,8 +97,12 @@ public sealed interface AlertCondition {
             ? BigDecimal.valueOf(price).setScale(1, RoundingMode.HALF_UP).doubleValue() : price;
     }
 
+    private static boolean isValidPrice(double price) {
+        return Double.isFinite(price) && price > 0;
+    }
+
     private static void validatePrice(double price) {
-        if (!Double.isFinite(price) || price <= 0) {
+        if (!isValidPrice(price)) {
             throw new IllegalArgumentException("Price must be finite and positive");
         }
     }

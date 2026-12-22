@@ -9,7 +9,6 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
-import io.vavr.control.Try;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,11 +44,14 @@ public final class BookmarksWidgetConfig {
         public static final class GsonAdapter implements JsonDeserializer<BookmarkedProduct> {
             @Override
             public BookmarkedProduct deserialize(JsonElement json, Type type, JsonDeserializationContext context) {
-                return Try.of(() -> new BookmarkedProduct(context.deserialize(
-                    GsonUtils.required(json.getAsJsonObject(), "product", "Bookmark"),
-                    IndexedProduct.class)))
-                    .onFailure(err -> log.warn("Skipping malformed bookmark entry", err))
-                    .getOrElse((BookmarkedProduct) null);
+                try {
+                    return new BookmarkedProduct(context.deserialize(
+                        GsonUtils.required(json.getAsJsonObject(), "product", "Bookmark"),
+                        IndexedProduct.class));
+                } catch (RuntimeException err) {
+                    log.warn("Skipping malformed bookmark entry", err);
+                    return null;
+                }
             }
         }
     }

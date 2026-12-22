@@ -154,7 +154,7 @@ public final class ItemInfoController implements AutoCloseable {
             return Optional.empty();
         }
         String[] parts = Utils.stripFormattingCodes(rawTitle).trim().split(" ", 2);
-        if (parts.length != 2 || OrderType.tryFrom(parts[0]).isFailure()) {
+        if (parts.length != 2 || OrderType.tryFrom(parts[0]).isEmpty()) {
             return Optional.empty();
         }
         String productName = parts[1].trim();

@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.core.commands;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.github.lutzluca.btrbz.core.alert.AlertManager;
-import io.vavr.control.Try;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -21,12 +20,16 @@ public final class AlertCommand {
             return 1;
         }).then(ClientCommands.literal("dismiss").then(ClientCommands.argument("event", StringArgumentType.word())
             .executes(context -> {
-                var result = Try.of(() -> UUID.fromString(StringArgumentType.getString(context, "event")))
-                    .map(manager::dismiss);
-                context.getSource().sendFeedback(Component.literal(result.isFailure()
-                    ? "Could not dismiss this alert."
-                    : result.get() ? "Alert dismissed." : "This alert has already been dismissed."));
-                return result.isSuccess() ? 1 : 0;
+                try {
+                    boolean dismissed = manager.dismiss(
+                        UUID.fromString(StringArgumentType.getString(context, "event")));
+                    context.getSource().sendFeedback(Component.literal(
+                        dismissed ? "Alert dismissed." : "This alert has already been dismissed."));
+                    return 1;
+                } catch (RuntimeException _) {
+                    context.getSource().sendFeedback(Component.literal("Could not dismiss this alert."));
+                    return 0;
+                }
             })));
     }
 }

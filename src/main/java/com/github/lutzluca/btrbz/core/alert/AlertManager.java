@@ -6,7 +6,6 @@ import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
-import io.vavr.control.Try;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -175,16 +174,16 @@ public class AlertManager {
         }
     }
 
-    public Try<Alert> saveAlert(@Nullable UUID id, AlertDefinition definition, AlertLifecycle lifecycle) {
+    public AlertResult<Alert> saveAlert(@Nullable UUID id, AlertDefinition definition, AlertLifecycle lifecycle) {
         if (definition == null) {
-            return Try.failure(new IllegalArgumentException("Alert definition is required"));
+            return AlertResult.err("Alert definition is required");
         }
 
         return definition.validate().flatMap(valid -> this.saveCondition(id, new Alert(
             id == null ? UUID.randomUUID() : id, valid, Objects.requireNonNull(lifecycle, "lifecycle"))));
     }
 
-    private Try<Alert> saveCondition(@Nullable UUID id, Alert saved) {
+    private AlertResult<Alert> saveCondition(@Nullable UUID id, Alert saved) {
         var config = this.config();
         var current = config.alerts;
         int editIndex = -1;
@@ -196,13 +195,13 @@ public class AlertManager {
                 }
             }
             if (editIndex < 0) {
-                return Try.failure(new IllegalArgumentException("Alert " + id + " no longer exists"));
+                return AlertResult.err("Alert " + id + " no longer exists");
             }
         }
 
         for (var alert : current) {
             if ((id == null || !alert.id.equals(id)) && alert.matches(saved)) {
-                return Try.failure(new IllegalArgumentException("An identical alert is already active"));
+                return AlertResult.err("An identical alert is already active");
             }
         }
 
@@ -227,16 +226,16 @@ public class AlertManager {
 
         this.changed(id == null ? "alert created" : "alert edited");
         reached.ifPresent(this::dispatchReached);
-        return Try.success(saved);
+        return AlertResult.ok(saved);
     }
 
     /** Reactivates a captured condition without resolving its original price expression again. */
-    public Try<Alert> watchAgain(UUID id) {
+    public AlertResult<Alert> watchAgain(UUID id) {
         var original = this.history().stream()
             .filter(entry -> entry.id().equals(id))
             .findFirst();
         if (original.isEmpty()) {
-            return Try.failure(new IllegalArgumentException("Reached alert " + id + " no longer exists"));
+            return AlertResult.err("Reached alert " + id + " no longer exists");
         }
         return this.saveCondition(null, original.get().alert().reactivated(this.clock.getAsLong()));
     }
@@ -247,8 +246,11 @@ public class AlertManager {
     }
 
     private void dispatchReached(ReachedAlert reached) {
-        Try.run(() -> this.notifyReached.accept(reached))
-            .onFailure(err -> log.warn("Failed to deliver reached alert {}", reached.alert().id, err));
+        try {
+            this.notifyReached.accept(reached);
+        } catch (RuntimeException err) {
+            log.warn("Failed to deliver reached alert {}", reached.alert().id, err);
+        }
     }
 
     public Optional<Observation> currentObservation(Alert alert) {

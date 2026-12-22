@@ -36,10 +36,10 @@ class ReachedAlertsTest {
         data.addListener(manager::onBazaarUpdate);
         for (int index = 1; index <= 12; index++) {
             manager.saveAlert(null, definition(100 + index), AlertLifecycle.Once)
-                .get();
+                .orElseThrow();
             manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT,
                 new AlertCondition.Liquidity(LiquiditySide.SellOffers, index, 100)),
-                AlertLifecycle.Once).get();
+                AlertLifecycle.Once).orElseThrow();
         }
 
         long before = System.currentTimeMillis();
@@ -126,7 +126,7 @@ class ReachedAlertsTest {
         publishBook(data, source == PriceSource.Sell ? "missing" : "90",
             source == PriceSource.Sell ? "150" : "missing");
         var alert = manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         Assertions.assertEquals(1, manager.alerts().size());
         Assertions.assertTrue(notifications.isEmpty());
 
@@ -171,7 +171,7 @@ class ReachedAlertsTest {
         publishBook(data, null, null);
 
         var alert = manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         Assertions.assertEquals(condition, manager.alerts().getFirst().condition);
         Assertions.assertTrue(manager.inbox().isEmpty());
         Assertions.assertTrue(notifications.isEmpty());
@@ -183,7 +183,7 @@ class ReachedAlertsTest {
 
         publishBook(data, source == PriceSource.Sell ? quote : null, source == PriceSource.Buy ? quote : null);
         manager.saveAlert(alert.id, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         Assertions.assertTrue(manager.alerts().isEmpty());
         Assertions.assertEquals(1, notifications.size());
         Assertions.assertEquals(new AlertCondition.Observation.Price(Double.parseDouble(quote)),
@@ -192,7 +192,7 @@ class ReachedAlertsTest {
         publishBook(data, null, null);
         var eventId = manager.inbox().getFirst().id();
         manager.dismiss(eventId);
-        manager.watchAgain(eventId).get();
+        manager.watchAgain(eventId).orElseThrow();
         Assertions.assertTrue(manager.inbox().isEmpty());
         Assertions.assertEquals(1, manager.history().size());
         Assertions.assertEquals(condition, manager.alerts().getFirst().condition);
@@ -206,7 +206,7 @@ class ReachedAlertsTest {
         for (int index = 0; index < 12; index++) {
             var alert = manager
                 .saveAlert(null, definition(100 + index), AlertLifecycle.Once)
-                .get();
+                .orElseThrow();
             config.reachedAlerts.add(new ReachedAlert(alert, 1000 + index, new AlertCondition.Observation.Price(90)));
         }
         config.reachedAlerts.addFirst(null);

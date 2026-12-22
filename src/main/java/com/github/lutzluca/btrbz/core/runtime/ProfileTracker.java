@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.core.runtime;
 
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -76,15 +75,18 @@ public final class ProfileTracker {
             return;
         }
         String value = message.substring(PROFILE_ID_PREFIX.length());
-        var parsed = Try.of(() -> UUID.fromString(value)).toJavaOptional()
-            .filter(id -> id.toString().equalsIgnoreCase(value));
-        if (parsed.isEmpty()) {
+        UUID next;
+        try {
+            next = UUID.fromString(value);
+        } catch (IllegalArgumentException _) {
+            return;
+        }
+        if (!next.toString().equalsIgnoreCase(value)) {
             return;
         }
 
         var previous = this.profileId;
-        var next = parsed.get();
-        this.profileId = parsed;
+        this.profileId = Optional.of(next);
         this.verification = Verification.Verified;
         this.verificationGeneration++;
         log.debug("SkyBlock profile verified: profileId={}, server={}", next, this.server.orElseThrow());
@@ -136,9 +138,12 @@ public final class ProfileTracker {
         if (!this.isCurrent(generation)) {
             return;
         }
-        boolean sent = Try.of(this.requestProfileId::getAsBoolean)
-            .onFailure(error -> log.warn("Failed to request SkyBlock profile ID", error))
-            .getOrElse(false);
+        boolean sent = false;
+        try {
+            sent = this.requestProfileId.getAsBoolean();
+        } catch (RuntimeException error) {
+            log.warn("Failed to request SkyBlock profile ID", error);
+        }
         if (!sent) {
             this.verificationFailed(generation);
             return;

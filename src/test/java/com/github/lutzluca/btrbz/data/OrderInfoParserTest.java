@@ -21,8 +21,8 @@ class OrderInfoParserTest {
     void parsesBazaarMessages(String description, String message, BazaarMessage expected) {
         var result = OrderInfoParser.parseBazaarMessage(message);
 
-        Assertions.assertTrue(result.isSuccess());
-        Assertions.assertEquals(expected, result.get());
+        Assertions.assertTrue(result.isPresent());
+        Assertions.assertEquals(expected, result.orElseThrow());
     }
 
     private static Stream<Arguments> acceptedMessages() {
@@ -56,7 +56,7 @@ class OrderInfoParserTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("rejectedMessages")
     void rejectsMalformedBazaarMessages(String description, String message) {
-        Assertions.assertTrue(OrderInfoParser.parseBazaarMessage(message).isFailure());
+        Assertions.assertTrue(OrderInfoParser.parseBazaarMessage(message).isEmpty());
     }
 
     private static Stream<Arguments> rejectedMessages() {
@@ -85,9 +85,9 @@ class OrderInfoParserTest {
     ) {
         var result = OrderInfoParser.parseOrderInfo(title, lore, slot);
 
-        Assertions.assertTrue(result.isSuccess());
-        Assertions.assertEquals(expected, result.get());
-        Assertions.assertEquals(expected.unclaimed() > 0, result.get().hasUnclaimed());
+        Assertions.assertTrue(result.isPresent());
+        Assertions.assertEquals(expected, result.orElseThrow());
+        Assertions.assertEquals(expected.unclaimed() > 0, result.orElseThrow().hasUnclaimed());
     }
 
     private static Stream<Arguments> orderLore() {
@@ -168,8 +168,8 @@ class OrderInfoParserTest {
     ) {
         var result = OrderInfoParser.parseOrderInfo(title, lore, slot);
 
-        Assertions.assertTrue(result.isSuccess());
-        Assertions.assertEquals(expected, result.get());
+        Assertions.assertTrue(result.isPresent());
+        Assertions.assertEquals(expected, result.orElseThrow());
     }
 
     private static Stream<Arguments> exactFillLore() {
@@ -197,9 +197,9 @@ class OrderInfoParserTest {
                 "Price per unit: 1,875 coins", "You have 3.1k items to claim!"),
             1);
 
-        Assertions.assertTrue(result.isSuccess());
+        Assertions.assertTrue(result.isPresent());
         Assertions.assertEquals(new OrderInfo.UnfilledOrderInfo(
-            "Enchanted Iron", OrderType.Buy, 51_200, 1_875.0, 3_123, 3_100L, 1), result.get());
+            "Enchanted Iron", OrderType.Buy, 51_200, 1_875.0, 3_123, 3_100L, 1), result.orElseThrow());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -213,8 +213,8 @@ class OrderInfoParserTest {
     ) {
         var result = OrderInfoParser.parseOrderInfo(title, lore, slot);
 
-        Assertions.assertTrue(result.isSuccess());
-        Assertions.assertEquals(expected, result.get());
+        Assertions.assertTrue(result.isPresent());
+        Assertions.assertEquals(expected, result.orElseThrow());
     }
 
     private static Stream<Arguments> expiryLore() {
@@ -248,7 +248,7 @@ class OrderInfoParserTest {
     @Test
     void rejectsOrderLoreMissingRequiredFields() {
         Assertions.assertTrue(OrderInfoParser.parseOrderInfo("BUY Heat Core",
-            List.of("Worth 10,400,000 coins", "Created: just now"), 12).isFailure());
+            List.of("Worth 10,400,000 coins", "Created: just now"), 12).isEmpty());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -261,8 +261,7 @@ class OrderInfoParserTest {
     ) {
         var result = OrderInfoParser.parseSetOrderItem(title, lore);
 
-        Assertions.assertTrue(result.isSuccess());
-        Assertions.assertEquals(expected, result.get());
+        Assertions.assertEquals(expected, result);
     }
 
     private static Stream<Arguments> confirmationLore() {
@@ -283,8 +282,9 @@ class OrderInfoParserTest {
 
     @Test
     void rejectsConfirmationMissingRequiredFields() {
-        Assertions.assertTrue(OrderInfoParser.parseSetOrderItem("Buy Order",
-            List.of("Bazaar", "Price per unit: 35,926.9 coins")).isFailure());
+        Assertions.assertThrows(IllegalArgumentException.class,
+            () -> OrderInfoParser.parseSetOrderItem("Buy Order",
+                List.of("Bazaar", "Price per unit: 35,926.9 coins")));
     }
 
     @Test

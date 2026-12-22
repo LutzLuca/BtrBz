@@ -6,7 +6,6 @@ import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,40 +89,49 @@ public final class ConversionIndexService {
         }
         CompletableFuture
             .supplyAsync(() -> {
-                var result = ConversionLoader.loadSync();
-                result.onSuccess(loadResult -> {
+                try {
+                    var loaded = ConversionLoader.loadSync();
                     if (this.ioIndex == null) {
-                        this.ioIndex = loadResult.index();
+                        this.ioIndex = loaded.index();
                     }
-                });
-                return result;
+                    return (InitialLoadOutcome) new InitialLoadOutcome.Loaded(loaded);
+                } catch (Exception err) {
+                    return new InitialLoadOutcome.Failed(err);
+                }
             }, this.ioExecutor)
             .thenAccept(result -> Minecraft.getInstance().execute(() -> this.applyInitialLoadResult(result)));
     }
 
-    void applyInitialLoadResult(Try<ConversionLoader.LoadResult> result) {
+    void applyInitialLoadResult(InitialLoadOutcome result) {
         if (this.activeLoadSource == ConversionStatus.IndexLoadSource.RemoteRefresh) {
             log.debug("Ignoring initial conversion index load because a remote refresh is already active");
             return;
         }
-        if (result.isSuccess()) {
-            var loadResult = result.get();
-            this.applyIndex(loadResult.index(), loadResult.source());
-            this.lastFailure = Optional.empty();
-            return;
+        switch (result) {
+            case InitialLoadOutcome.Loaded(var loadResult) -> {
+                this.applyIndex(loadResult.index(), loadResult.source());
+                this.lastFailure = Optional.empty();
+            }
+            case InitialLoadOutcome.Failed(var cause) -> {
+                var failure = new ConversionRefreshException(
+                    ConversionRefreshException.Phase.LoadBundledSeed,
+                    cause.getMessage(),
+                    cause);
+                this.lastFailure = Optional.of(failure);
+                this.applyIndex(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable);
+                log.error("Failed to load any Bazaar conversion index", cause);
+                this.emitConversionEvent(new ConversionEvent(
+                    ConversionEvent.Kind.LoadFailure,
+                    false,
+                    failure.shortMessage()));
+            }
         }
+    }
 
-        var failure = new ConversionRefreshException(
-            ConversionRefreshException.Phase.LoadBundledSeed,
-            result.getCause().getMessage(),
-            result.getCause());
-        this.lastFailure = Optional.of(failure);
-        this.applyIndex(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable);
-        log.error("Failed to load any Bazaar conversion index", result.getCause());
-        this.emitConversionEvent(new ConversionEvent(
-            ConversionEvent.Kind.LoadFailure,
-            false,
-            failure.shortMessage()));
+    sealed interface InitialLoadOutcome permits InitialLoadOutcome.Loaded, InitialLoadOutcome.Failed {
+        record Loaded(ConversionLoader.LoadResult result) implements InitialLoadOutcome {}
+
+        record Failed(Throwable cause) implements InitialLoadOutcome {}
     }
 
     public boolean refreshConversionIndex(boolean manual) {
@@ -149,18 +158,26 @@ public final class ConversionIndexService {
             this.currentIndex.neuCommit().orElse("unknown"));
 
         CompletableFuture
-            .supplyAsync(() -> Try.of(() -> this.prepareRemoteRefresh(force)), this.ioExecutor)
-            .thenAccept(result -> Minecraft.getInstance().execute(() -> {
+            .supplyAsync(() -> {
                 try {
-                    result
-                        .onSuccess(refresh -> this.applyRemoteRefresh(refresh, manual))
-                        .onFailure(err -> this.handleRefreshFailure(toRefreshException(err), manual));
+                    return this.prepareRemoteRefresh(force);
+                } catch (ConversionRefreshException err) {
+                    throw new CompletionException(err);
+                }
+            }, this.ioExecutor)
+            .whenComplete((refresh, err) -> Minecraft.getInstance().execute(() -> {
+                try {
+                    if (err == null) {
+                        this.applyRemoteRefresh(refresh, manual);
+                    } else {
+                        this.handleRefreshFailure(toRefreshException(unwrapCause(err)), manual);
+                    }
                 } finally {
                     this.refreshInFlight.set(false);
                     log.info(
                         "Finished Bazaar conversion refresh (manual={}, result={})",
                         manual,
-                        result.isSuccess() ? "success" : "failure");
+                        err == null ? "success" : "failure");
                 }
             }));
         return true;
@@ -308,14 +325,15 @@ public final class ConversionIndexService {
         }
 
         this.ioIndex = build.index();
-        var persistResult = ConversionLoader.persistIndex(build.index());
-        var persistFailure = persistResult
-            .failed()
-            .map(err -> new ConversionRefreshException(
+        Optional<ConversionRefreshException> persistFailure = Optional.empty();
+        try {
+            ConversionLoader.persistIndex(build.index());
+        } catch (Exception err) {
+            persistFailure = Optional.of(new ConversionRefreshException(
                 ConversionRefreshException.Phase.Persist,
                 err.getMessage(),
-                err))
-            .toJavaOptional();
+                err));
+        }
 
         return new RemoteRefreshResult(build.index(), true, persistFailure);
     }
@@ -397,13 +415,31 @@ public final class ConversionIndexService {
     }
 
     private void notifyIndexChanged() {
-        List.copyOf(this.indexChangeListeners).forEach(listener -> Try.run(listener::run)
-            .onFailure(err -> log.error("Conversion index listener failed", err)));
+        for (var listener : List.copyOf(this.indexChangeListeners)) {
+            try {
+                listener.run();
+            } catch (RuntimeException err) {
+                log.error("Conversion index listener failed", err);
+            }
+        }
     }
 
     private void emitConversionEvent(ConversionEvent event) {
-        List.copyOf(this.conversionEventListeners).forEach(listener -> Try.run(() -> listener.accept(event))
-            .onFailure(err -> log.error("Conversion event listener failed", err)));
+        for (var listener : List.copyOf(this.conversionEventListeners)) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException err) {
+                log.error("Conversion event listener failed", err);
+            }
+        }
+    }
+
+    private static Throwable unwrapCause(Throwable err) {
+        var current = err;
+        while (current instanceof CompletionException && current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current;
     }
 
     private static ConversionRefreshException toRefreshException(Throwable err) {

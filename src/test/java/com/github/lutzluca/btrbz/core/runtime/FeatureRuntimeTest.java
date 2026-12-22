@@ -200,7 +200,7 @@ class FeatureRuntimeTest {
         alerts.saveAlert(null, new AlertDefinition(1, new IndexedProduct("TEST", "Test Product"),
             new AlertCondition.Price(new AlertType(AlertType.PriceSource.Sell, AlertType.Direction.Above), 105)),
             AlertLifecycle.Once)
-            .get();
+            .orElseThrow();
     }
 
     private static OrderInfo.UnfilledOrderInfo order(double price) {

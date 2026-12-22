@@ -11,7 +11,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
-import io.vavr.control.Try;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -85,68 +84,74 @@ final class ConversionLoader {
         }
     }
 
-    static Try<LoadResult> loadSync() {
-        var local = loadFromLocalCache();
-        if (local.isSuccess() && local.get().builderVersion() >= RemoteNeuConversionIndexBuilder.BUILDER_VERSION) {
-            return Try.success(new LoadResult(local.get(), ConversionStatus.IndexLoadSource.LocalCache));
+    static LoadResult loadSync() throws IOException {
+        ConversionIndex local = null;
+        try {
+            local = loadFromLocalCache();
+        } catch (IOException | RuntimeException err) {
+            log.warn("Local conversion index unavailable: {}", err.getMessage());
         }
 
-        if (local.isSuccess()) {
+        if (local != null && local.builderVersion() >= RemoteNeuConversionIndexBuilder.BUILDER_VERSION) {
+            return new LoadResult(local, ConversionStatus.IndexLoadSource.LocalCache);
+        }
+
+        if (local != null) {
             log.info(
                 "Local conversion index builderVersion={} is older than {}; preferring bundled seed",
-                local.get().builderVersion(),
+                local.builderVersion(),
                 RemoteNeuConversionIndexBuilder.BUILDER_VERSION);
-        } else {
-            log.warn("Local conversion index unavailable: {}", local.getCause().getMessage());
         }
 
-        return loadFromBundledSeed()
-            .map(index -> new LoadResult(index, ConversionStatus.IndexLoadSource.BundledSeed))
-            .recoverWith(err -> local.isSuccess()
-                ? Try.success(new LoadResult(local.get(), ConversionStatus.IndexLoadSource.LocalCache))
-                : Try.failure(err));
+        try {
+            return new LoadResult(loadFromBundledSeed(), ConversionStatus.IndexLoadSource.BundledSeed);
+        } catch (IOException | RuntimeException err) {
+            if (local != null) {
+                return new LoadResult(local, ConversionStatus.IndexLoadSource.LocalCache);
+            }
+            if (err instanceof IOException ioErr) {
+                throw ioErr;
+            }
+            throw new IOException("Failed to load bundled conversion index", err);
+        }
     }
 
-    static Try<Path> persistIndex(ConversionIndex index) {
+    static Path persistIndex(ConversionIndex index) throws IOException {
         var snapshot = IndexSnapshot.fromIndex(index);
         return atomicWriteSnapshot(localIndexPath(), snapshot);
     }
 
-    private static Try<Path> atomicWriteSnapshot(Path path, IndexSnapshot snapshot) {
-        return Try.of(() -> {
-            var target = path.toAbsolutePath();
-            var parent = target.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
+    private static Path atomicWriteSnapshot(Path path, IndexSnapshot snapshot) throws IOException {
+        var target = path.toAbsolutePath();
+        var parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
 
-            var tmp = parent != null
-                ? Files.createTempFile(parent, "btrbz-", ".tmp")
-                : Files.createTempFile("btrbz-", ".tmp");
+        var tmp = parent != null
+            ? Files.createTempFile(parent, "btrbz-", ".tmp")
+            : Files.createTempFile("btrbz-", ".tmp");
 
-            try {
-                try (var writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-                    GSON.toJson(snapshot, writer);
-                }
-                return Files.move(
-                    tmp,
-                    target,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException _) {
-                return Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(tmp);
+        try {
+            try (var writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                GSON.toJson(snapshot, writer);
             }
-        });
+            return Files.move(
+                tmp,
+                target,
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException _) {
+            return Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
-    private static Try<ConversionIndex> loadFromLocalCache() {
-        return Try.of(() -> {
-            try (var reader = Files.newBufferedReader(localIndexPath(), StandardCharsets.UTF_8)) {
-                return parseIndex(reader);
-            }
-        });
+    private static ConversionIndex loadFromLocalCache() throws IOException {
+        try (var reader = Files.newBufferedReader(localIndexPath(), StandardCharsets.UTF_8)) {
+            return parseIndex(reader);
+        }
     }
 
     private static Path localIndexPath() {
@@ -157,20 +162,19 @@ final class ConversionLoader {
             .resolve("conversion-index.json");
     }
 
-    static Try<ConversionIndex> loadFromBundledSeed() {
-        return Try
-            .of(() -> {
-                try (InputStream is = ConversionLoader.class.getResourceAsStream(BUNDLED_INDEX_RESOURCE)) {
-                    if (is == null) {
-                        throw new IOException(
-                            "Bundled conversion index resource not found: " + BUNDLED_INDEX_RESOURCE);
-                    }
-                    try (Reader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                        return parseIndex(reader);
-                    }
-                }
-            })
-            .onFailure(err -> log.error("Bundled conversion index unavailable", err));
+    static ConversionIndex loadFromBundledSeed() throws IOException {
+        try (InputStream is = ConversionLoader.class.getResourceAsStream(BUNDLED_INDEX_RESOURCE)) {
+            if (is == null) {
+                throw new IOException(
+                    "Bundled conversion index resource not found: " + BUNDLED_INDEX_RESOURCE);
+            }
+            try (Reader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                return parseIndex(reader);
+            }
+        } catch (IOException | RuntimeException err) {
+            log.error("Bundled conversion index unavailable", err);
+            throw err;
+        }
     }
 
     private static ConversionIndex parseIndex(Reader reader) throws IOException {

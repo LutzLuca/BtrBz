@@ -1,8 +1,6 @@
 package com.github.lutzluca.btrbz.core.productinfo;
 
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -97,11 +95,8 @@ final class ProductInfoContextParser {
         if (!text.startsWith(prefix) || end < 0) {
             return OptionalInt.empty();
         }
-        return Utils.parseUsFormattedNumber(text.substring(prefix.length(), end))
-            .map(BigDecimal::intValueExact)
-            .filter(count -> count >= 0)
-            .map(OptionalInt::of)
-            .getOrElse(OptionalInt.empty());
+        var parsed = Utils.parseUsFormattedInt(text.substring(prefix.length(), end));
+        return parsed.isPresent() && parsed.getAsInt() >= 0 ? parsed : OptionalInt.empty();
     }
 
     static OptionalInt essenceCost(List<Component> lore, String type) {
@@ -129,10 +124,12 @@ final class ProductInfoContextParser {
     }
 
     private static OptionalInt parseQuantity(String value) {
-        return Try.of(() -> Integer.parseInt(value.replace(",", "").trim()))
-            .filter(count -> count >= 0)
-            .map(OptionalInt::of)
-            .getOrElse(OptionalInt.empty());
+        try {
+            int count = Integer.parseInt(value.replace(",", "").trim());
+            return count >= 0 ? OptionalInt.of(count) : OptionalInt.empty();
+        } catch (NumberFormatException _) {
+            return OptionalInt.empty();
+        }
     }
 
     record StashEntry(String productName, OptionalInt count, boolean hasQuantitySuffix) {}

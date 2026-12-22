@@ -14,9 +14,9 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -26,44 +26,44 @@ public final class OrderInfoParser {
 
     private OrderInfoParser() {}
 
-    public static Try<BazaarMessage> parseBazaarMessage(String bazaarMsg) {
-        if (!bazaarMsg.startsWith("[Bazaar]")) {
-            return Try.failure(new IllegalArgumentException(
-                "Unhandled bazaar message format: " + bazaarMsg));
+    public static Optional<BazaarMessage> parseBazaarMessage(String bazaarMsg) {
+        if (bazaarMsg == null || !bazaarMsg.startsWith("[Bazaar]")) {
+            return Optional.empty();
         }
 
         var msg = bazaarMsg.replace("[Bazaar]", "").trim();
 
         if (msg.endsWith("was filled!") || msg.endsWith("was filled! [Go To Orders]")) {
-            return parseFilledOrderMessage(msg).onFailure(err -> logParseError(
-                "filled order",
-                msg,
-                err));
+            return parseMessage("filled order", msg, () -> parseFilledOrderMessage(msg));
         }
 
         if (msg.contains("Setup!")) {
-            return parseSetupOrderMessage(msg).onFailure(err -> logParseError(
-                "setup order",
-                msg,
-                err));
+            return parseMessage("setup order", msg, () -> parseSetupOrderMessage(msg));
         }
 
         if (msg.startsWith("Bought") || msg.startsWith("Sold")) {
-            return parseInstaOrderMessage(msg).onFailure(err -> logParseError(
-                "insta order",
-                msg,
-                err));
+            return parseMessage("insta order", msg, () -> parseInstaOrderMessage(msg));
         }
 
         if (msg.startsWith("Order Flipped!")) {
-            return parseFlippedOrderMessage(msg).onFailure(err -> logParseError(
-                "flipped order",
-                msg,
-                err));
+            return parseMessage("flipped order", msg, () -> parseFlippedOrderMessage(msg));
         }
 
         log.trace("Unhandled bazaar message format: '{}'", msg);
-        return Try.failure(new IllegalArgumentException("Unhandled bazaar message format: " + msg));
+        return Optional.empty();
+    }
+
+    private static Optional<BazaarMessage> parseMessage(
+        String ctx,
+        String msg,
+        Supplier<BazaarMessage> parser
+    ) {
+        try {
+            return Optional.of(parser.get());
+        } catch (IllegalArgumentException err) {
+            logParseError(ctx, msg, err);
+            return Optional.empty();
+        }
     }
 
     private static void logParseError(String ctx, String msg, Throwable err) {
@@ -88,7 +88,7 @@ public final class OrderInfoParser {
         var parsedVolume = parseVolume(volumeAndName, ctx);
         var price = Utils
             .parseUsFormattedNumber(pricePart)
-            .getOrElseThrow(() -> new IllegalArgumentException(ctx + ": invalid price in '" + fragment + "'"));
+            .orElseThrow(() -> new IllegalArgumentException(ctx + ": invalid price in '" + fragment + "'"));
 
         return new ParsedItem(parsedVolume.volume, parsedVolume.productName, price.doubleValue());
     }
@@ -102,100 +102,104 @@ public final class OrderInfoParser {
 
         var volume = Utils
             .parseUsFormattedNumber(xSplit[0].trim())
-            .getOrElseThrow(() -> new IllegalArgumentException(ctx + ": invalid volume in '" + fragment + "'"));
+            .orElseThrow(() -> new IllegalArgumentException(ctx + ": invalid volume in '" + fragment + "'"));
 
         var product = xSplit[1].trim();
         return new ParsedVolume(volume.intValue(), product);
     }
 
-    private static Try<BazaarMessage> parseSetupOrderMessage(String msg) {
+    private static BazaarMessage parseSetupOrderMessage(String msg) {
         // "Buy Order Setup! 12x Enchanted Diamond for 431,123 coins."
-        return Try.of(() -> {
-            var parts = msg.split("!", 2);
-            if (parts.length != 2) {
-                throw new IllegalArgumentException("Setup message: missing '!' in '" + msg + "'");
-            }
+        var parts = msg.split("!", 2);
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Setup message: missing '!' in '" + msg + "'");
+        }
 
-            var header = parts[0].trim(); // "Buy Order Setup" or "Sell Offer Setup"
-            var body = parts[1].trim();
+        var header = parts[0].trim(); // "Buy Order Setup" or "Sell Offer Setup"
+        var body = parts[1].trim();
 
-            var type = switch (header) {
-                case "Buy Order Setup" -> OrderType.Buy;
-                case "Sell Offer Setup" -> OrderType.Sell;
-                default ->
-                    throw new IllegalArgumentException("Setup message: unknown type '" + header + "'");
-            };
+        var type = switch (header) {
+            case "Buy Order Setup" -> OrderType.Buy;
+            case "Sell Offer Setup" -> OrderType.Sell;
+            default ->
+                throw new IllegalArgumentException("Setup message: unknown type '" + header + "'");
+        };
 
-            var parsed = parseItemWithValue(body, "Setup message");
-            return new OrderSetup(type, parsed.volume, parsed.productName, parsed.value);
-        });
+        var parsed = parseItemWithValue(body, "Setup message");
+        return new OrderSetup(type, parsed.volume, parsed.productName, parsed.value);
     }
 
-    private static Try<BazaarMessage> parseFilledOrderMessage(String msg) {
+    private static BazaarMessage parseFilledOrderMessage(String msg) {
         // "Your Buy Order for 12x Enchanted Diamond was filled!"
-        return Try.of(() -> {
-            var forSplit = msg.split(" for ", 2);
-            if (forSplit.length != 2) {
-                throw new IllegalArgumentException("Filled order: missing 'for' in '" + msg + "'");
-            }
+        var forSplit = msg.split(" for ", 2);
+        if (forSplit.length != 2) {
+            throw new IllegalArgumentException("Filled order: missing 'for' in '" + msg + "'");
+        }
 
-            var typePart = forSplit[0].trim();
-            var orderType = switch (typePart) {
-                case "Your Buy Order" -> OrderType.Buy;
-                case "Your Sell Offer" -> OrderType.Sell;
-                default ->
-                    throw new IllegalArgumentException("Filled order: unknown type '" + typePart + "'");
-            };
+        var typePart = forSplit[0].trim();
+        var orderType = switch (typePart) {
+            case "Your Buy Order" -> OrderType.Buy;
+            case "Your Sell Offer" -> OrderType.Sell;
+            default ->
+                throw new IllegalArgumentException("Filled order: unknown type '" + typePart + "'");
+        };
 
-            var fragment = forSplit[1].replaceFirst("was filled!.*", "").trim();
-            var parsed = parseVolume(fragment, "Filled order");
+        var fragment = forSplit[1].replaceFirst("was filled!.*", "").trim();
+        var parsed = parseVolume(fragment, "Filled order");
 
-            return new OrderFilled(orderType, parsed.volume, parsed.productName);
-        });
+        return new OrderFilled(orderType, parsed.volume, parsed.productName);
     }
 
-    private static Try<BazaarMessage> parseInstaOrderMessage(String msg) {
+    private static BazaarMessage parseInstaOrderMessage(String msg) {
         // "Bought 12x Enchanted Diamond for 123,521 coins!"
-        return Try.of(() -> {
-            var isBuy = msg.startsWith("Bought");
-            var action = isBuy ? "Bought" : "Sold";
-            var fragment = msg.substring(action.length()).trim();
+        var isBuy = msg.startsWith("Bought");
+        var action = isBuy ? "Bought" : "Sold";
+        var fragment = msg.substring(action.length()).trim();
 
-            var parsed = parseItemWithValue(fragment, "Insta " + action);
-            return isBuy
-                ? new InstaBuy(parsed.volume, parsed.productName, parsed.value)
-                : new InstaSell(parsed.volume, parsed.productName, parsed.value);
-        });
+        var parsed = parseItemWithValue(fragment, "Insta " + action);
+        return isBuy
+            ? new InstaBuy(parsed.volume, parsed.productName, parsed.value)
+            : new InstaSell(parsed.volume, parsed.productName, parsed.value);
     }
 
-    private static Try<BazaarMessage> parseFlippedOrderMessage(String msg) {
+    private static BazaarMessage parseFlippedOrderMessage(String msg) {
         // "Order Flipped! 3x Enchanted Sugar for 123,521 coins of total expected profit."
-        return Try.of(() -> {
-            var parts = msg.split("!", 2);
-            if (parts.length != 2) {
-                throw new IllegalArgumentException("Flipped order: missing '!' in '" + msg + "'");
-            }
+        var parts = msg.split("!", 2);
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Flipped order: missing '!' in '" + msg + "'");
+        }
 
-            var body = parts[1].trim();
-            var parsed = parseItemWithValue(body, "Flipped order");
+        var body = parts[1].trim();
+        var parsed = parseItemWithValue(body, "Flipped order");
 
-            return new OrderFlipped(parsed.volume, parsed.productName, parsed.value);
-        });
+        return new OrderFlipped(parsed.volume, parsed.productName, parsed.value);
     }
 
-    public static Try<OrderInfo> parseOrderInfo(ItemStack item, int slotIdx) {
+    public static Optional<OrderInfo> parseOrderInfo(ItemStack item, int slotIdx) {
+        if (item == null || item.isEmpty()) {
+            return Optional.empty();
+        }
         return parseOrderInfo(item.getHoverName().getString(), GameUtils.getLore(item), slotIdx);
     }
 
-    public static Try<OrderInfo> parseOrderInfo(ItemStack item, int slotIdx, BazaarData bazaarData) {
-        return parseOrderInfo(item, slotIdx)
-            .map(info -> info.withProduct(bazaarData.resolveProduct(
+    public static Optional<OrderInfo> parseOrderInfo(ItemStack item, int slotIdx, BazaarData bazaarData) {
+        var parsed = parseOrderInfo(item, slotIdx);
+        if (parsed.isEmpty()) {
+            return Optional.empty();
+        }
+        var info = parsed.get();
+        try {
+            return Optional.of(info.withProduct(bazaarData.resolveProduct(
                 item,
                 info.uiProductName(),
                 formattedProductNameFromOrderTitle(item.getHoverName(), info.uiProductName()).orElse(null))));
+        } catch (RuntimeException err) {
+            log.warn("Failed to resolve product for order '{}'", info.uiProductName(), err);
+            return Optional.empty();
+        }
     }
 
-    static Try<OrderInfo> parseOrderInfo(String title, List<String> lore, int slotIdx) {
+    static Optional<OrderInfo> parseOrderInfo(String title, List<String> lore, int slotIdx) {
         // name: {type} {productName}
         // lore lines:
         // Worth {roundedFormattedTotal} coins
@@ -208,174 +212,171 @@ public final class OrderInfoParser {
         // ...
         // You have {unclaimed} of ... to claim
         // ...
-        return Try.of(() -> {
-            var orderInfo = Utils.stripFormattingCodes(title).split(" ", 2);
-            if (orderInfo.length != 2) {
-                throw new IllegalArgumentException(
-                    "Title line of item does not follow the pattern '<type> <productName>'");
-            }
+        if (title == null || lore == null) {
+            return Optional.empty();
+        }
+        var orderInfo = Utils.stripFormattingCodes(title).split(" ", 2);
+        if (orderInfo.length != 2) {
+            return Optional.empty();
+        }
 
-            var orderTypeResult = OrderType.tryFrom(orderInfo[0]);
-            if (orderTypeResult.isFailure()) {
-                throw new IllegalArgumentException("Failed to parse Order type: " + orderTypeResult
-                    .getCause()
-                    .getMessage());
-            }
+        var orderTypeResult = OrderType.tryFrom(orderInfo[0]);
+        if (orderTypeResult.isEmpty()) {
+            return Optional.empty();
+        }
 
-            var productName = orderInfo[1];
-            var additionalInfo = getAdditionalOrderInfo(lore);
-            if (additionalInfo.isFailure()) {
-                throw new IllegalArgumentException(
-                    "Failed to parse out the additional Order info from the lore of the item",
-                    additionalInfo.getCause());
-            }
+        var productName = orderInfo[1].trim();
+        var additionalInfo = getAdditionalOrderInfo(lore);
+        if (additionalInfo.isEmpty()) {
+            return Optional.empty();
+        }
 
-            var details = additionalInfo.get();
-            // Fully filled orders can still be flipped after expiry. Filled status takes precedence
-            // so consumers retain flip eligibility and gold highlighting.
-            if (details.filled) {
-                return new FilledOrderInfo(
-                    ProductIdentity.fromName(productName.trim()),
-                    productName.trim(),
-                    orderTypeResult.get(),
-                    details.volume,
-                    details.pricePerUnit,
-                    details.filledAmount,
-                    details.unclaimed,
-                    slotIdx);
-            }
-            if (details.expired) {
-                return new ExpiredOrderInfo(
-                    ProductIdentity.fromName(productName.trim()),
-                    productName.trim(),
-                    orderTypeResult.get(),
-                    details.volume,
-                    details.pricePerUnit,
-                    details.filledAmount,
-                    details.unclaimed,
-                    slotIdx);
-            }
-
-            return new UnfilledOrderInfo(
-                ProductIdentity.fromName(productName.trim()),
-                productName.trim(),
+        var details = additionalInfo.get();
+        // Fully filled orders can still be flipped after expiry. Filled status takes precedence
+        // so consumers retain flip eligibility and gold highlighting.
+        if (details.filled) {
+            return Optional.of(new FilledOrderInfo(
+                ProductIdentity.fromName(productName),
+                productName,
                 orderTypeResult.get(),
                 details.volume,
                 details.pricePerUnit,
                 details.filledAmount,
                 details.unclaimed,
-                slotIdx);
-        });
+                slotIdx));
+        }
+        if (details.expired) {
+            return Optional.of(new ExpiredOrderInfo(
+                ProductIdentity.fromName(productName),
+                productName,
+                orderTypeResult.get(),
+                details.volume,
+                details.pricePerUnit,
+                details.filledAmount,
+                details.unclaimed,
+                slotIdx));
+        }
+
+        return Optional.of(new UnfilledOrderInfo(
+            ProductIdentity.fromName(productName),
+            productName,
+            orderTypeResult.get(),
+            details.volume,
+            details.pricePerUnit,
+            details.filledAmount,
+            details.unclaimed,
+            slotIdx));
     }
 
-    static Try<OrderDetails> getAdditionalOrderInfo(List<String> lore) {
-        return Try.of(() -> {
-            Double pricePerUnit = null;
-            Integer volume = null;
-            Double filledPercentage = null;
-            Integer exactFilledAmount = null;
-            long unclaimed = 0;
-            boolean expired = false;
+    static Optional<OrderDetails> getAdditionalOrderInfo(List<String> lore) {
+        Double pricePerUnit = null;
+        Integer volume = null;
+        Double filledPercentage = null;
+        Integer exactFilledAmount = null;
+        long unclaimed = 0;
+        boolean expired = false;
 
-            for (String rawLine : lore) {
-                String line = Utils.stripFormattingCodes(rawLine).trim();
-                if (line.isEmpty()) {
+        for (String rawLine : lore) {
+            String line = Utils.stripFormattingCodes(rawLine).trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+
+            if (line.equals("Expired!")) {
+                expired = true;
+            } else if (pricePerUnit == null && line.startsWith("Price per unit:")) {
+                var parsed = Utils.parseUsFormattedNumber(line
+                    .replace("Price per unit:", "")
+                    .replace("coins", "")
+                    .trim());
+                if (parsed.isEmpty()) {
+                    return Optional.empty();
+                }
+                pricePerUnit = parsed.get().doubleValue();
+            } else if (volume == null && (line.startsWith("Order amount:") || line.startsWith(
+                "Offer amount:"))) {
+                var parsed = Utils.parseUsFormattedNumber(line
+                    .replace("Order amount:", "")
+                    .replace("Offer amount:", "")
+                    .replaceAll("x.*", "")
+                    .trim());
+                if (parsed.isEmpty()) {
+                    return Optional.empty();
+                }
+                volume = parsed.get().intValue();
+            } else if (filledPercentage == null && line.startsWith("Filled:")) {
+                if (line.endsWith("100%!")) {
+                    filledPercentage = 100.0;
                     continue;
                 }
-
-                if (line.equals("Expired!")) {
-                    expired = true;
-                } else if (pricePerUnit == null && line.startsWith("Price per unit:")) {
-                    var parsed = Utils.parseUsFormattedNumber(line
-                        .replace("Price per unit:", "")
-                        .replace("coins", "")
-                        .trim());
-                    pricePerUnit = parsed
-                        .getOrElseThrow(() -> new IllegalArgumentException(
-                            "Failed to parse pricePerUnit"))
-                        .doubleValue();
-                } else if (volume == null && (line.startsWith("Order amount:") || line.startsWith(
-                    "Offer amount:"))) {
-                    var parsed = Utils.parseUsFormattedNumber(line
-                        .replace("Order amount:", "")
-                        .replace("Offer amount:", "")
-                        .replaceAll("x.*", "")
-                        .trim());
-                    volume = parsed
-                        .getOrElseThrow(() -> new IllegalArgumentException("Failed to parse volume"))
-                        .intValue();
-                } else if (filledPercentage == null && line.startsWith("Filled:")) {
-                    if (line.endsWith("100%!")) {
-                        filledPercentage = 100.0;
-                        continue;
-                    }
-                    if (!line.endsWith("%)")) {
-                        throw new IllegalArgumentException(
-                            "Partial filled line must end with a parenthesized percentage");
-                    }
-
-                    int percentStart = line.lastIndexOf('(');
-                    int percentEnd = line.length() - 2;
-                    if (percentStart < 0 || percentStart + 1 >= percentEnd) {
-                        throw new IllegalArgumentException("Failed to locate partial filled percentage");
-                    }
-                    filledPercentage = Utils
-                        .parseUsFormattedNumber(line.substring(percentStart + 1, percentEnd))
-                        .getOrElseThrow(() -> new IllegalArgumentException(
-                            "Failed to parse filled percentage"))
-                        .doubleValue();
-                    if (filledPercentage < 0 || filledPercentage > 100) {
-                        throw new IllegalArgumentException(
-                            "Filled percentage must be between zero and 100");
-                    }
-
-                    int countsStart = line.indexOf(':');
-                    int countsEnd = line.indexOf('/', countsStart + 1);
-                    if (countsStart < 0 || countsEnd < 0 || countsStart + 1 >= countsEnd) {
-                        throw new IllegalArgumentException("Failed to locate filled counts");
-                    }
-                    var filledToken = line.substring(countsStart + 1, countsEnd).trim();
-                    if (isUnsignedInteger(filledToken)) {
-                        exactFilledAmount = Utils
-                            .parseUsFormattedNumber(filledToken)
-                            .getOrElseThrow(() -> new IllegalArgumentException(
-                                "Failed to parse exact filled amount"))
-                            .intValue();
-                    }
-                } else if (line.startsWith("You have")) {
-                    var trimmed = line.substring("You have".length()).trim();
-                    var spaceIdx = trimmed.indexOf(' ');
-                    unclaimed = Utils.parseCompactNumber(trimmed.substring(0, spaceIdx))
-                        .getOrElseThrow(
-                            error -> new IllegalArgumentException("Failed to parse unclaimed amount", error));
+                if (!line.endsWith("%)")) {
+                    return Optional.empty();
                 }
-            }
 
-            if (pricePerUnit == null || volume == null) {
-                throw new IllegalArgumentException(
-                    "Missing required fields (pricePerUnit or volume) in lore");
-            }
+                int percentStart = line.lastIndexOf('(');
+                int percentEnd = line.length() - 2;
+                if (percentStart < 0 || percentStart + 1 >= percentEnd) {
+                    return Optional.empty();
+                }
+                var parsedPercent = Utils.parseUsFormattedNumber(line.substring(percentStart + 1, percentEnd));
+                if (parsedPercent.isEmpty()) {
+                    return Optional.empty();
+                }
+                filledPercentage = parsedPercent.get().doubleValue();
+                if (filledPercentage < 0 || filledPercentage > 100) {
+                    return Optional.empty();
+                }
 
-            // Prefer a fully parseable integer numerator. Hypixel compacts larger counts
-            // (for example 3.1k/51.2k), in which case infer the amount from the displayed
-            // percentage instead. The percentage is rounded and this fallback can therefore
-            // be off by up to about 0.1% of the order volume (~72 items at the maximum of 71,680).
-            int filledAmount;
-            if (filledPercentage == null) {
-                filledAmount = 0;
-            } else if (exactFilledAmount != null) {
-                filledAmount = exactFilledAmount;
-            } else {
-                filledAmount = (int) Math.round(volume * filledPercentage / 100.0);
+                int countsStart = line.indexOf(':');
+                int countsEnd = line.indexOf('/', countsStart + 1);
+                if (countsStart < 0 || countsEnd < 0 || countsStart + 1 >= countsEnd) {
+                    return Optional.empty();
+                }
+                var filledToken = line.substring(countsStart + 1, countsEnd).trim();
+                if (isUnsignedInteger(filledToken)) {
+                    var parsedExact = Utils.parseUsFormattedNumber(filledToken);
+                    if (parsedExact.isEmpty()) {
+                        return Optional.empty();
+                    }
+                    exactFilledAmount = parsedExact.get().intValue();
+                }
+            } else if (line.startsWith("You have")) {
+                var trimmed = line.substring("You have".length()).trim();
+                var spaceIdx = trimmed.indexOf(' ');
+                if (spaceIdx <= 0) {
+                    return Optional.empty();
+                }
+                var parsedUnclaimed = Utils.parseCompactNumber(trimmed.substring(0, spaceIdx));
+                if (parsedUnclaimed.isEmpty()) {
+                    return Optional.empty();
+                }
+                unclaimed = parsedUnclaimed.getAsLong();
             }
-            return new OrderDetails(
-                pricePerUnit,
-                volume,
-                filledAmount,
-                unclaimed,
-                filledPercentage != null && filledPercentage >= 100 && filledAmount >= volume,
-                expired);
-        });
+        }
+
+        if (pricePerUnit == null || volume == null) {
+            return Optional.empty();
+        }
+
+        // Prefer a fully parseable integer numerator. Hypixel compacts larger counts
+        // (for example 3.1k/51.2k), in which case infer the amount from the displayed
+        // percentage instead. The percentage is rounded and this fallback can therefore
+        // be off by up to about 0.1% of the order volume (~72 items at the maximum of 71,680).
+        int filledAmount;
+        if (filledPercentage == null) {
+            filledAmount = 0;
+        } else if (exactFilledAmount != null) {
+            filledAmount = exactFilledAmount;
+        } else {
+            filledAmount = (int) Math.round(volume * filledPercentage / 100.0);
+        }
+        return Optional.of(new OrderDetails(
+            pricePerUnit,
+            volume,
+            filledAmount,
+            unclaimed,
+            filledPercentage != null && filledPercentage >= 100 && filledAmount >= volume,
+            expired));
     }
 
     private static boolean isUnsignedInteger(String value) {
@@ -391,26 +392,22 @@ public final class OrderInfoParser {
         return true;
     }
 
-    public static Try<OutstandingOrderInfo> parseSetOrderItem(ItemStack item) {
+    public static OutstandingOrderInfo parseSetOrderItem(ItemStack item) {
         if (item == null || item.isEmpty()) {
-            return Try.failure(new IllegalArgumentException("Empty item"));
+            throw new IllegalArgumentException("Empty item");
         }
 
         return parseSetOrderItem(item.getHoverName().getString(), GameUtils.getLore(item));
     }
 
-    public static Try<OutstandingOrderInfo> parseSetOrderItem(ItemStack item, BazaarData bazaarData) {
-        if (item == null || item.isEmpty()) {
-            return Try.failure(new IllegalArgumentException("Empty item"));
-        }
-
-        return parseSetOrderItem(item)
-            .map(info -> info.withProduct(bazaarData.resolveProduct(
-                item,
-                info.uiProductName(),
-                formattedProductNameFromConfirmationLore(
-                    GameUtils.getLoreComponents(item),
-                    info.uiProductName()).orElse(null))));
+    public static OutstandingOrderInfo parseSetOrderItem(ItemStack item, BazaarData bazaarData) {
+        var info = parseSetOrderItem(item);
+        return info.withProduct(bazaarData.resolveProduct(
+            item,
+            info.uiProductName(),
+            formattedProductNameFromConfirmationLore(
+                GameUtils.getLoreComponents(item),
+                info.uiProductName()).orElse(null)));
     }
 
     static Optional<String> formattedProductNameFromOrderTitle(Component title, String productName) {
@@ -431,7 +428,7 @@ public final class OrderInfoParser {
         return strippedLine.startsWith("Order:") || strippedLine.startsWith("Selling:");
     }
 
-    static Try<OutstandingOrderInfo> parseSetOrderItem(String title, List<String> lore) {
+    static OutstandingOrderInfo parseSetOrderItem(String title, List<String> lore) {
         // name: Buy Order / Sell Offer
         // lore lines:
         // Bazaar
@@ -441,74 +438,66 @@ public final class OrderInfoParser {
         // Order / Selling: {volume}x {productName}
         // Total price / You earn: {total} coins.
         // ...
-        return Try.of(() -> {
-            var type = switch (Utils.stripFormattingCodes(title)) {
-                case "Sell Offer" -> OrderType.Sell;
-                case "Buy Order" -> OrderType.Buy;
-                default -> throw new IllegalArgumentException("Unknown confirm title: " + title);
-            };
+        if (title == null || lore == null) {
+            throw new IllegalArgumentException("Missing confirm item title or lore");
+        }
+        var type = switch (Utils.stripFormattingCodes(title)) {
+            case "Sell Offer" -> OrderType.Sell;
+            case "Buy Order" -> OrderType.Buy;
+            default -> throw new IllegalArgumentException("Unknown confirm title: " + title);
+        };
 
-            Double pricePerUnit = null;
-            Integer volume = null;
-            String productName = null;
-            Double total = null;
+        Double pricePerUnit = null;
+        Integer volume = null;
+        String productName = null;
+        Double total = null;
 
-            for (String rawLine : lore) {
-                String line = Utils.stripFormattingCodes(rawLine).trim();
-                if (line.isEmpty()) {
-                    continue;
-                }
-
-                if (pricePerUnit == null && line.startsWith("Price per unit:")) {
-                    var parsed = Utils.parseUsFormattedNumber(line
-                        .replace("Price per unit:", "")
-                        .replace("coins", "")
-                        .trim());
-                    if (parsed.isFailure()) {
-                        throw new IllegalArgumentException("Failed to parse pricePerUnit: " + parsed
-                            .getCause()
-                            .getMessage());
-                    }
-                    pricePerUnit = parsed.get().doubleValue();
-                } else if (volume == null && (line.startsWith("Order:") || line.startsWith(
-                    "Selling:"))) {
-                    var part = line.substring(line.indexOf(":") + 1).trim();
-                    int xIdx = part.indexOf('x');
-                    if (xIdx <= 0) {
-                        throw new IllegalArgumentException("Invalid volume line: " + line);
-                    }
-                    var volStr = part.substring(0, xIdx).trim();
-                    var parsed = Utils.parseUsFormattedNumber(volStr);
-                    if (parsed.isFailure()) {
-                        throw new IllegalArgumentException("Failed to parse volume: " + parsed
-                            .getCause()
-                            .getMessage());
-                    }
-                    volume = parsed.get().intValue();
-                    productName = part.substring(xIdx + 1).trim();
-                } else if (total == null && (line.startsWith("Total price:") || line.startsWith(
-                    "You earn:"))) {
-                    var parsed = Utils.parseUsFormattedNumber(line
-                        .replace("Total price:", "")
-                        .replace("You earn:", "")
-                        .replace("coins", "")
-                        .trim());
-                    if (parsed.isFailure()) {
-                        throw new IllegalArgumentException("Failed to parse total: " + parsed
-                            .getCause()
-                            .getMessage());
-                    }
-                    total = parsed.get().doubleValue();
-                }
+        for (String rawLine : lore) {
+            String line = Utils.stripFormattingCodes(rawLine).trim();
+            if (line.isEmpty()) {
+                continue;
             }
 
-            if (pricePerUnit == null || volume == null || productName == null || total == null) {
-                throw new IllegalArgumentException(
-                    "Could not extract all required fields from confirm item");
+            if (pricePerUnit == null && line.startsWith("Price per unit:")) {
+                String priceToken = line
+                    .replace("Price per unit:", "")
+                    .replace("coins", "")
+                    .trim();
+                pricePerUnit = Utils.parseUsFormattedNumber(priceToken)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                        "Failed to parse pricePerUnit: " + priceToken))
+                    .doubleValue();
+            } else if (volume == null && (line.startsWith("Order:") || line.startsWith(
+                "Selling:"))) {
+                var part = line.substring(line.indexOf(":") + 1).trim();
+                int xIdx = part.indexOf('x');
+                if (xIdx <= 0) {
+                    throw new IllegalArgumentException("Invalid volume line: " + line);
+                }
+                var volStr = part.substring(0, xIdx).trim();
+                volume = Utils.parseUsFormattedNumber(volStr)
+                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse volume: " + volStr))
+                    .intValue();
+                productName = part.substring(xIdx + 1).trim();
+            } else if (total == null && (line.startsWith("Total price:") || line.startsWith(
+                "You earn:"))) {
+                String totalToken = line
+                    .replace("Total price:", "")
+                    .replace("You earn:", "")
+                    .replace("coins", "")
+                    .trim();
+                total = Utils.parseUsFormattedNumber(totalToken)
+                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse total: " + totalToken))
+                    .doubleValue();
             }
+        }
 
-            return new OutstandingOrderInfo(productName, type, volume, pricePerUnit, total);
-        });
+        if (pricePerUnit == null || volume == null || productName == null || total == null) {
+            throw new IllegalArgumentException(
+                "Could not extract all required fields from confirm item");
+        }
+
+        return new OutstandingOrderInfo(productName, type, volume, pricePerUnit, total);
     }
 
     private record ParsedItem(int volume, String productName, double value) {}

@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.utils;
 
-import io.vavr.control.Try;
 import java.text.NumberFormat;
 import java.text.DecimalFormat;
 import java.text.ParsePosition;
@@ -11,6 +10,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.function.Predicate;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -152,35 +153,52 @@ public final class Utils {
     }
 
     /** Parses a complete US decimal, retaining precision and rejecting malformed thousands groups. */
-    public static Try<BigDecimal> parseUsFormattedNumber(String text) {
-        return Try.of(() -> {
-            String token = text.trim();
-            var format = US_DECIMAL_FORMAT.get();
-            format.setGroupingUsed(true);
-            format.setMinimumFractionDigits(0);
-            format.setMaximumFractionDigits(Integer.MAX_VALUE);
-            format.setRoundingMode(RoundingMode.HALF_EVEN);
-            var position = new ParsePosition(0);
-            var number = format.parse(token, position);
+    public static Optional<BigDecimal> parseUsFormattedNumber(String text) {
+        if (text == null) {
+            return Optional.empty();
+        }
+        String token = text.trim();
+        if (token.isEmpty()
+            || token.indexOf('E') >= 0
+            || !Character.isDigit(token.charAt(token.length() - 1))) {
+            return Optional.empty();
+        }
+        var format = US_DECIMAL_FORMAT.get();
+        format.setGroupingUsed(true);
+        format.setMinimumFractionDigits(0);
+        format.setMaximumFractionDigits(Integer.MAX_VALUE);
+        format.setRoundingMode(RoundingMode.HALF_EVEN);
+        var position = new ParsePosition(0);
+        var number = format.parse(token, position);
 
-            if (!(number instanceof BigDecimal value) || position.getIndex() != token.length()
-                || token.indexOf('E') >= 0
-                || !Character.isDigit(token.charAt(token.length() - 1))) {
-                throw new IllegalArgumentException("Invalid US decimal: " + text);
+        if (!(number instanceof BigDecimal value) || position.getIndex() != token.length()) {
+            return Optional.empty();
+        }
+
+        int decimal = token.indexOf('.');
+        String whole = decimal < 0 ? token : token.substring(0, decimal);
+        if (whole.indexOf(',') >= 0) {
+            format.setMaximumFractionDigits(0);
+            format.setRoundingMode(RoundingMode.DOWN);
+            if (!format.format(value).equals(whole)) {
+                return Optional.empty();
             }
+        }
 
-            int decimal = token.indexOf('.');
-            String whole = decimal < 0 ? token : token.substring(0, decimal);
-            if (whole.indexOf(',') >= 0) {
-                format.setMaximumFractionDigits(0);
-                format.setRoundingMode(RoundingMode.DOWN);
-                if (!format.format(value).equals(whole)) {
-                    throw new IllegalArgumentException("Invalid thousands grouping: " + text);
-                }
-            }
+        return Optional.of(value);
+    }
 
-            return value;
-        });
+    /** Parses a complete US-formatted exact integer, rejecting fractions and int overflow. */
+    public static OptionalInt parseUsFormattedInt(String text) {
+        var parsed = parseUsFormattedNumber(text);
+        if (parsed.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        try {
+            return OptionalInt.of(parsed.get().intValueExact());
+        } catch (ArithmeticException _) {
+            return OptionalInt.empty();
+        }
     }
 
     /**
@@ -188,23 +206,32 @@ public final class Utils {
      * be rounded. Any fractional part after expansion is truncated toward zero, losing precision.
      * Values outside the long range are rejected.
      */
-    public static Try<Long> parseCompactNumber(String text) {
-        return Try.of(() -> {
-            var token = text.trim();
-            if (token.isEmpty()) {
-                throw new IllegalArgumentException("Invalid compact number: " + text);
-            }
+    public static OptionalLong parseCompactNumber(String text) {
+        if (text == null) {
+            return OptionalLong.empty();
+        }
+        var token = text.trim();
+        if (token.isEmpty()) {
+            return OptionalLong.empty();
+        }
 
-            int exponent = switch (token.charAt(token.length() - 1)) {
-                case 'k' -> 3;
-                case 'M' -> 6;
-                case 'B' -> 9;
-                default -> 0;
-            };
-            var number = exponent == 0 ? token : token.substring(0, token.length() - 1);
-            var value = parseUsFormattedNumber(number).get();
-            return value.movePointRight(exponent).setScale(0, RoundingMode.DOWN).longValueExact();
-        });
+        int exponent = switch (token.charAt(token.length() - 1)) {
+            case 'k' -> 3;
+            case 'M' -> 6;
+            case 'B' -> 9;
+            default -> 0;
+        };
+        var number = exponent == 0 ? token : token.substring(0, token.length() - 1);
+        var parsed = parseUsFormattedNumber(number);
+        if (parsed.isEmpty()) {
+            return OptionalLong.empty();
+        }
+        try {
+            return OptionalLong
+                .of(parsed.get().movePointRight(exponent).setScale(0, RoundingMode.DOWN).longValueExact());
+        } catch (ArithmeticException _) {
+            return OptionalLong.empty();
+        }
     }
 
     public static <T> List<T> removeIfAndReturn(Collection<T> coll, Predicate<? super T> pred) {

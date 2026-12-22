@@ -4,7 +4,6 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionStatus;
-import io.vavr.control.Try;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -180,11 +179,15 @@ public class BazaarData {
         var snapshot = this.currentSnapshot();
 
         for (var listener : this.listeners) {
-            Try.run(() -> listener.accept(snapshot)).onFailure(err -> log.error(
-                "Bazaar update listener '{}' failed while processing {} products",
-                listener.getClass().getName(),
-                snapshot.size(),
-                err));
+            try {
+                listener.accept(snapshot);
+            } catch (RuntimeException err) {
+                log.error(
+                    "Bazaar update listener '{}' failed while processing {} products",
+                    listener.getClass().getName(),
+                    snapshot.size(),
+                    err);
+            }
         }
     }
 

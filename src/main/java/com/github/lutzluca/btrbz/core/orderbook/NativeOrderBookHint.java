@@ -252,14 +252,14 @@ public final class NativeOrderBookHint {
 
         var volume = Utils.parseUsFormattedNumber(parts[5].substring(0, parts[5].length() - 1));
         var count = Utils.parseUsFormattedNumber(parts[7]);
-        if (volume.filter(value -> value.signum() > 0 && value.scale() <= 0).isFailure()
-            || count.filter(value -> value.signum() > 0 && value.scale() <= 0).isFailure()) {
+        if (volume.filter(value -> value.signum() > 0 && value.scale() <= 0).isEmpty()
+            || count.filter(value -> value.signum() > 0 && value.scale() <= 0).isEmpty()) {
             return OptionalDouble.empty();
         }
 
         return Utils.parseUsFormattedNumber(parts[1])
             .filter(value -> OrderBookMatches.supportedPrice(value.doubleValue())
                 && BigDecimal.valueOf(value.doubleValue()).compareTo(value) == 0)
-            .map(value -> OptionalDouble.of(value.doubleValue())).getOrElse(OptionalDouble.empty());
+            .map(value -> OptionalDouble.of(value.doubleValue())).orElse(OptionalDouble.empty());
     }
 }
