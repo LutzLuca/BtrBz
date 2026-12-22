@@ -2,12 +2,12 @@ package com.github.lutzluca.btrbz.data;
 
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage;
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
-import java.util.UUID;
 
 public final class OrderModels {
 
@@ -17,12 +17,14 @@ public final class OrderModels {
         Sell,
         Buy;
 
-        public static Try<OrderType> tryFrom(String value) {
+        public static Optional<OrderType> tryFrom(String value) {
+            if (value == null) {
+                return Optional.empty();
+            }
             return switch (value) {
-                case "BUY" -> Try.success(OrderType.Buy);
-                case "SELL" -> Try.success(OrderType.Sell);
-                default ->
-                    Try.failure(new IllegalArgumentException("Unknown order type: " + value));
+                case "BUY" -> Optional.of(OrderType.Buy);
+                case "SELL" -> Optional.of(OrderType.Sell);
+                default -> Optional.empty();
             };
         }
     }

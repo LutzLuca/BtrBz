@@ -30,7 +30,6 @@ import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
-import io.vavr.control.Try;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -588,10 +587,13 @@ public final class ItemInfoScreen extends UiScreen {
         private ExternalLinkConfirmScreen(ItemInfoScreen owner, ItemInfoSession session, String url) {
             super(confirmed -> {
                 if (confirmed && session.isCurrent()) {
-                    Try.run(() -> PlatformCompat.openUri(URI.create(url)))
-                        .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link ")
+                    try {
+                        PlatformCompat.openUri(URI.create(url));
+                    } catch (RuntimeException _) {
+                        Notifier.notifyPlayer(Component.literal("Could not open link ")
                             .withStyle(UiStyles.color(UiTokens.colors().error()))
-                            .append(Component.literal(url).withStyle(UiStyles.action()))));
+                            .append(Component.literal(url).withStyle(UiStyles.action())));
+                    }
                 }
                 owner.openingExternalLink = false;
                 if (session.isCurrent()) {

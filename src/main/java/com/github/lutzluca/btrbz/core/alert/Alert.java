@@ -91,7 +91,7 @@ public final class Alert {
                 var definition = new AlertDefinition(
                     GsonUtils.required(obj, "createdAt", "Alert").getAsLong(),
                     ctx.deserialize(GsonUtils.required(obj, "product", "Alert"), IndexedProduct.class),
-                    condition).validate().get();
+                    condition).validate().orElseThrow();
                 var alert = new Alert(
                     UUID.fromString(GsonUtils.required(obj, "id", "Alert").getAsString()),
                     definition,

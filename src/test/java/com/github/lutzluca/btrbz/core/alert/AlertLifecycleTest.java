@@ -34,7 +34,7 @@ class AlertLifecycleTest {
             ? new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 100)
             : new AlertCondition.Liquidity(AlertCondition.LiquiditySide.SellOffers, 100, 100);
         var watch = manager.saveAlert(null, new AlertDefinition(now[0], PRODUCT, condition), AlertLifecycle.Repeat)
-            .get();
+            .orElseThrow();
         manager.onBazaarUpdate(snapshot(true));
         var first = manager.inbox().getFirst();
         Assertions.assertEquals(1, manager.alerts().size());
@@ -90,12 +90,12 @@ class AlertLifecycleTest {
         AlertCondition condition = kind == Kind.Price
             ? new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 100)
             : new AlertCondition.Liquidity(AlertCondition.LiquiditySide.SellOffers, 100, 100);
-        manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT, condition), AlertLifecycle.Once).get();
+        manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT, condition), AlertLifecycle.Once).orElseThrow();
         var original = manager.inbox().getFirst();
         manager.dismiss(original.id());
         var history = manager.history().getFirst();
 
-        var immediate = manager.watchAgain(original.id()).get();
+        var immediate = manager.watchAgain(original.id()).orElseThrow();
 
         Assertions.assertNotEquals(original.alert().id, immediate.id);
         Assertions.assertEquals(condition, immediate.condition);
@@ -106,10 +106,10 @@ class AlertLifecycleTest {
 
         manager.dismissAll();
         data.publishSnapshot(snapshot(false));
-        var watching = manager.watchAgain(original.id()).get();
+        var watching = manager.watchAgain(original.id()).orElseThrow();
         Assertions.assertFalse(watching.waitingForReset());
         Assertions.assertEquals(watching.id, manager.alerts().getFirst().id);
-        Assertions.assertTrue(manager.watchAgain(original.id()).isFailure(), "an identical watch is already active");
+        Assertions.assertTrue(manager.watchAgain(original.id()).isErr(), "an identical watch is already active");
         data.publishSnapshot(snapshot(true));
         Assertions.assertEquals(3, notifications.size());
         Assertions.assertEquals(watching.id, manager.inbox().getFirst().alert().id);
@@ -125,10 +125,10 @@ class AlertLifecycleTest {
         data.addListener(manager::onBazaarUpdate);
         manager.saveAlert(null, new AlertDefinition(now[0], PRODUCT,
             new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 100)),
-            AlertLifecycle.Repeat).get();
+            AlertLifecycle.Repeat).orElseThrow();
         manager.saveAlert(null, new AlertDefinition(now[0], PRODUCT,
             new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Above), 110)),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         data.publishSnapshot(snapshot(true));
         var first = manager.inbox().getFirst();
         data.publishSnapshot(snapshot(false));
@@ -151,11 +151,11 @@ class AlertLifecycleTest {
         var manager = new AlertManager(data, () -> config, () -> {}, _ -> {}, () -> 1_000);
         var definition = new AlertDefinition(1_000, PRODUCT,
             new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 100));
-        var watch = manager.saveAlert(null, definition, AlertLifecycle.Repeat).get();
+        var watch = manager.saveAlert(null, definition, AlertLifecycle.Repeat).orElseThrow();
         data.publishSnapshot(snapshot(true));
         manager.onBazaarUpdate(data.currentSnapshot());
 
-        var edited = manager.saveAlert(watch.id, definition, AlertLifecycle.Once).get();
+        var edited = manager.saveAlert(watch.id, definition, AlertLifecycle.Once).orElseThrow();
 
         Assertions.assertEquals(AlertLifecycle.Once, edited.lifecycle);
         Assertions.assertTrue(edited.waitingForReset());
@@ -169,7 +169,7 @@ class AlertLifecycleTest {
         var manager = new AlertManager(new BazaarData(), () -> store.config().alert, store::save, _ -> {});
         var watch = manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT,
             new AlertCondition.Price(new AlertType(AlertType.PriceSource.Buy, AlertType.Direction.Below), 100)),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         for (int index = 0; index < 65; index++) {
             store.config().alert.reachedAlerts.addFirst(new ReachedAlert(watch, 1_000 + index,
                 new AlertCondition.Observation.Price(90)));

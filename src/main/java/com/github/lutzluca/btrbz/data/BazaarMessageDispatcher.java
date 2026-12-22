@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.data;
 
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
-import io.vavr.control.Try;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,15 +23,17 @@ public final class BazaarMessageDispatcher {
         log.debug("Dispatching bazaar message: {}", msg);
 
         Optional.ofNullable(this.byType.get(msg.getClass())).ifPresent(listeners -> {
-            listeners.forEach(listener -> {
-                Try.run(() -> ((Consumer<T>) listener).accept(msg)).onFailure(err -> {
+            for (var listener : listeners) {
+                try {
+                    ((Consumer<T>) listener).accept(msg);
+                } catch (RuntimeException err) {
                     log.error(
                         "Bazaar message listener '{}' failed for message '{}'",
                         listener.getClass().getName(),
                         msg.getClass().getSimpleName(),
                         err);
-                });
-            });
+                }
+            }
         });
     }
 
@@ -41,7 +42,7 @@ public final class BazaarMessageDispatcher {
             return;
         }
 
-        OrderInfoParser.parseBazaarMessage(msg).onSuccess(this::dispatch);
+        OrderInfoParser.parseBazaarMessage(msg).ifPresent(this::dispatch);
     }
 
     public sealed interface BazaarMessage permits BazaarMessage.OrderSetup,

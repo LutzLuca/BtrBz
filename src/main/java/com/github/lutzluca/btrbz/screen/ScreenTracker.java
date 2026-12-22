@@ -4,7 +4,6 @@ import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.screen.ScreenInventoryTracker.Inventory;
-import io.vavr.control.Try;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -139,8 +138,13 @@ public final class ScreenTracker {
     }
 
     private void notifyMenuContent(ScreenInfo info, Inventory inventory) {
-        this.contentListeners.forEach(listener -> Try.run(() -> listener.accept(info, inventory))
-            .onFailure(err -> log.error("Menu content listener failed for '{}'", inventory.title, err)));
+        for (var listener : this.contentListeners) {
+            try {
+                listener.accept(info, inventory);
+            } catch (RuntimeException err) {
+                log.error("Menu content listener failed for '{}'", inventory.title, err);
+            }
+        }
     }
 
     private void setupInventoryWatcher() {
@@ -169,15 +173,19 @@ public final class ScreenTracker {
             this.inventoryChanges.invalidate("screen inventory loaded");
             log.trace("Inventory loaded: '{}'", inventory.title);
 
-            this.screenLoadListenerEntries.forEach(entry -> Try.run(() -> {
-                if (entry.matcher.test(screenInfo)) {
-                    entry.listener.accept(screenInfo, inventory);
+            for (var entry : this.screenLoadListenerEntries) {
+                try {
+                    if (entry.matcher.test(screenInfo)) {
+                        entry.listener.accept(screenInfo, inventory);
+                    }
+                } catch (RuntimeException err) {
+                    log.error(
+                        "Screen load listener failed for screen '{}' and listener '{}'",
+                        screenInfo.containerName().orElse("<unknown>"),
+                        entry.listener.getClass().getName(),
+                        err);
                 }
-            }).onFailure(err -> log.error(
-                "Screen load listener failed for screen '{}' and listener '{}'",
-                screenInfo.containerName().orElse("<unknown>"),
-                entry.listener.getClass().getName(),
-                err)));
+            }
         });
 
         this.inventoryWatcher.setOnClose(title -> {
@@ -189,15 +197,19 @@ public final class ScreenTracker {
 
             log.trace("Inventory closed: '{}'", title);
 
-            this.screenCloseListenerEntries.forEach(entry -> Try.run(() -> {
-                if (entry.matcher.test(screenInfo)) {
-                    entry.listener.accept(screenInfo);
+            for (var entry : this.screenCloseListenerEntries) {
+                try {
+                    if (entry.matcher.test(screenInfo)) {
+                        entry.listener.accept(screenInfo);
+                    }
+                } catch (RuntimeException err) {
+                    log.error(
+                        "Screen close listener failed for screen '{}' and listener '{}'",
+                        screenInfo.containerName().orElse("<unknown>"),
+                        entry.listener.getClass().getName(),
+                        err);
                 }
-            }).onFailure(err -> log.error(
-                "Screen close listener failed for screen '{}' and listener '{}'",
-                screenInfo.containerName().orElse("<unknown>"),
-                entry.listener.getClass().getName(),
-                err)));
+            }
         });
     }
 
@@ -246,11 +258,17 @@ public final class ScreenTracker {
         this.dispatchedScreenTransitionVersion = this.screenTransitionVersion;
         var screenInfo = this.currInfo;
 
-        this.switchListeners.forEach(listener -> Try.run(() -> listener.accept(screenInfo)).onFailure(err -> log.error(
-            "Screen switch listener failed for screen '{}' and listener '{}'",
-            screenInfo.containerName().orElse("<unknown>"),
-            listener.getClass().getName(),
-            err)));
+        for (var listener : this.switchListeners) {
+            try {
+                listener.accept(screenInfo);
+            } catch (RuntimeException err) {
+                log.error(
+                    "Screen switch listener failed for screen '{}' and listener '{}'",
+                    screenInfo.containerName().orElse("<unknown>"),
+                    listener.getClass().getName(),
+                    err);
+            }
+        }
     }
 
     public enum BazaarMenuType {

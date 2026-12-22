@@ -188,8 +188,7 @@ public final class GameUtils {
 
                 return Utils
                     .parseUsFormattedNumber(amountToken)
-                    .map(Number::doubleValue)
-                    .toJavaOptional();
+                    .map(Number::doubleValue);
             });
     }
 

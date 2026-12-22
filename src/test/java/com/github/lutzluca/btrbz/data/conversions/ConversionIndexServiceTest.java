@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
-import io.vavr.control.Try;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
@@ -56,23 +55,23 @@ class ConversionIndexServiceTest {
                 service.status().activeLoadSource());
             Assertions.assertSame(remoteIndex, service.currentIndex());
 
-            service.applyInitialLoadResult(Try.success(
+            service.applyInitialLoadResult(new ConversionIndexService.InitialLoadOutcome.Loaded(
                 new ConversionLoader.LoadResult(bundledIndex, ConversionStatus.IndexLoadSource.BundledSeed)));
             Assertions.assertEquals(ConversionStatus.IndexLoadSource.RemoteRefresh,
                 service.status().activeLoadSource());
             Assertions.assertSame(remoteIndex, service.currentIndex());
 
-            service.applyInitialLoadResult(Try.failure(new IOException("seed missing")));
+            service.applyInitialLoadResult(
+                new ConversionIndexService.InitialLoadOutcome.Failed(new IOException("seed missing")));
             Assertions.assertEquals(ConversionStatus.IndexLoadSource.RemoteRefresh,
                 service.status().activeLoadSource());
             Assertions.assertSame(remoteIndex, service.currentIndex());
         }
 
         @Test
-        void loadsBundledSeedFromClasspathWithoutMinecraftClient() {
+        void loadsBundledSeedFromClasspathWithoutMinecraftClient() throws IOException {
             var loaded = ConversionLoader.loadFromBundledSeed();
-            Assertions.assertTrue(loaded.isSuccess(), () -> "Expected bundled seed to load: " + loaded);
-            Assertions.assertFalse(loaded.get().isEmpty());
+            Assertions.assertFalse(loaded.isEmpty());
         }
     }
 

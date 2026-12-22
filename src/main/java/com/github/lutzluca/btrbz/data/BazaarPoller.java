@@ -2,7 +2,6 @@ package com.github.lutzluca.btrbz.data;
 
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
-import io.vavr.control.Try;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -187,36 +186,41 @@ public final class BazaarPoller implements AutoCloseable {
         if (!this.isCurrent(run)) {
             return;
         }
-        Try.of(this.api::getSkyBlockBazaar).onSuccess(request -> {
-            if (!this.isCurrent(run)) {
-                // Stop may have run before the SDK admitted its physical HTTP request.
-                this.abortRequest.run();
-                if (request != null) {
-                    request.cancel(true);
-                }
+        CompletableFuture<SkyBlockBazaarReply> request;
+        try {
+            request = this.api.getSkyBlockBazaar();
+        } catch (RuntimeException error) {
+            this.failed(run, error);
+            return;
+        }
+        if (!this.isCurrent(run)) {
+            // Stop may have run before the SDK admitted its physical HTTP request.
+            this.abortRequest.run();
+            if (request != null) {
+                request.cancel(true);
+            }
+            return;
+        }
+        if (request == null) {
+            this.failed(run, new IllegalStateException("Bazaar request is null"));
+            return;
+        }
+        this.inFlight = request;
+        request.whenComplete((reply, error) -> this.execute(() -> {
+            if (!this.isCurrent(run) || this.inFlight != request) {
                 return;
             }
-            if (request == null) {
-                this.failed(run, new IllegalStateException("Bazaar request is null"));
-                return;
+            this.inFlight = null;
+            if (error != null) {
+                this.failed(run, error);
+            } else {
+                this.process(run, reply);
             }
-            this.inFlight = request;
-            request.whenComplete((reply, error) -> this.execute(() -> {
-                if (!this.isCurrent(run) || this.inFlight != request) {
-                    return;
-                }
-                this.inFlight = null;
-                if (error != null) {
-                    this.failed(run, error);
-                } else {
-                    this.process(run, reply);
-                }
-            }));
-        }).onFailure(error -> this.failed(run, error));
+        }));
     }
 
     private void process(long run, SkyBlockBazaarReply reply) {
-        Try.run(() -> {
+        try {
             if (reply == null || !reply.isSuccess()) {
                 throw new IllegalArgumentException("Bazaar reply is null or unsuccessful");
             }
@@ -263,7 +267,9 @@ public final class BazaarPoller implements AutoCloseable {
                 // Expired sources use the normal interval and existing outage timers.
                 this.scheduleFetch(run, sourceAdvanced && delay > 0 ? delay : interval);
             }
-        }).onFailure(error -> this.failed(run, error));
+        } catch (RuntimeException error) {
+            this.failed(run, error);
+        }
     }
 
     private boolean usable(long sourceTime) {
@@ -389,8 +395,11 @@ public final class BazaarPoller implements AutoCloseable {
     }
 
     private void dispatch(Runnable task) {
-        Try.run(() -> this.clientExecutor.accept(task))
-            .onFailure(error -> log.error("Could not dispatch Bazaar observation", error));
+        try {
+            this.clientExecutor.accept(task);
+        } catch (RuntimeException error) {
+            log.error("Could not dispatch Bazaar observation", error);
+        }
     }
 
     private static void cancel(ScheduledFuture<?> task) {

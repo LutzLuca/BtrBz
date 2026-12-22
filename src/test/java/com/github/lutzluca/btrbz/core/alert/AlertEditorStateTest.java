@@ -66,7 +66,7 @@ class AlertEditorStateTest {
             new AlertCondition.Price(new AlertType(PriceSource.Buy, Direction.Below), 8323.0000001));
         Assertions.assertEquals("8,323", editor.expression());
         Assertions.assertEquals(8323.0,
-            ((AlertCondition.Price) editor.resolve(null, 1_000L).get().condition()).price());
+            ((AlertCondition.Price) editor.resolve(null, 1_000L).orElseThrow().condition()).price());
         Assertions.assertEquals(PriceSource.Buy, editor.source());
         Assertions.assertFalse(editor.searching());
         editor.reset();
@@ -108,12 +108,12 @@ class AlertEditorStateTest {
         editor.expression("1000");
         editor.quantity("+1250");
         Assertions.assertEquals("+1250", editor.formatQuantity());
-        Assertions.assertTrue(editor.resolve(null, 1_000L).isFailure());
+        Assertions.assertTrue(editor.resolve(null, 1_000L).isErr());
 
         editor.quantity("1250");
         Assertions.assertEquals("1,250", editor.formatQuantity());
         Assertions.assertEquals("1,250", editor.quantity());
-        Assertions.assertTrue(editor.resolve(null, 1_000L).isSuccess());
+        Assertions.assertTrue(editor.resolve(null, 1_000L).isOk());
     }
 
     @Test
@@ -125,13 +125,14 @@ class AlertEditorStateTest {
         editor.expression("1,000");
 
         var resolved = editor.resolve(null, 1_000L);
-        Assertions.assertTrue(resolved.isSuccess());
-        Assertions.assertEquals(Long.MAX_VALUE, ((AlertCondition.Liquidity) resolved.get().condition()).quantity());
+        Assertions.assertTrue(resolved.isOk());
+        Assertions.assertEquals(Long.MAX_VALUE,
+            ((AlertCondition.Liquidity) resolved.orElseThrow().condition()).quantity());
 
         editor.quantity("9223372036854775808");
-        Assertions.assertTrue(editor.resolve(null, 1_000L).isFailure());
+        Assertions.assertTrue(editor.resolve(null, 1_000L).isErr());
         editor.quantity("1,200");
         Assertions.assertEquals(1_200,
-            ((AlertCondition.Liquidity) editor.resolve(null, 1_000L).get().condition()).quantity());
+            ((AlertCondition.Liquidity) editor.resolve(null, 1_000L).orElseThrow().condition()).quantity());
     }
 }

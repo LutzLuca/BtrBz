@@ -142,7 +142,7 @@ public final class OrderPresetsWidgetSettings {
             return OptionalInt.empty();
         }
         var parsed = Utils.parseUsFormattedNumber(number);
-        if (parsed.isFailure()) {
+        if (parsed.isEmpty()) {
             return OptionalInt.empty();
         }
         try {

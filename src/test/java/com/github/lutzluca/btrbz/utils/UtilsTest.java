@@ -24,8 +24,8 @@ class UtilsTest {
         var parsed = Utils.parseUsFormattedNumber(stripped.replace("Purse:", "").trim());
 
         Assertions.assertEquals("Purse: 1,395,239,458", stripped);
-        Assertions.assertTrue(parsed.isSuccess());
-        Assertions.assertEquals(1_395_239_458L, parsed.get().longValue());
+        Assertions.assertTrue(parsed.isPresent());
+        Assertions.assertEquals(1_395_239_458L, parsed.orElseThrow().longValue());
     }
 
     @ParameterizedTest(name = "{0}, places={1}, grouped={2} -> {3}")
@@ -88,8 +88,18 @@ class UtilsTest {
     void parsesUsFormattedNumbers(String input, double expected) {
         var parsed = Utils.parseUsFormattedNumber(input);
 
-        Assertions.assertTrue(parsed.isSuccess());
-        Assertions.assertEquals(expected, parsed.get().doubleValue(), 0.000001d);
+        Assertions.assertTrue(parsed.isPresent());
+        Assertions.assertEquals(expected, parsed.orElseThrow().doubleValue(), 0.000001d);
+    }
+
+    @Test
+    void parsesExactUsFormattedIntsAndRejectsFractionsOrOverflow() {
+        Assertions.assertEquals(1_234_567, Utils.parseUsFormattedInt("1,234,567").orElseThrow());
+        Assertions.assertEquals(-42, Utils.parseUsFormattedInt("-42").orElseThrow());
+        Assertions.assertTrue(Utils.parseUsFormattedInt("1,234.5").isEmpty());
+        Assertions.assertTrue(Utils.parseUsFormattedInt("2,147,483,648").isEmpty());
+        Assertions.assertTrue(Utils.parseUsFormattedInt("-2,147,483,649").isEmpty());
+        Assertions.assertTrue(Utils.parseUsFormattedInt("1E-2147483648").isEmpty());
     }
 
     @ParameterizedTest
@@ -98,25 +108,27 @@ class UtilsTest {
         "-1,234.9 | -1234"
     })
     void truncatesCompactNumberFractionsTowardZero(String input, long expected) {
-        Assertions.assertEquals(expected, Utils.parseCompactNumber(input).get());
+        Assertions.assertEquals(expected, Utils.parseCompactNumber(input).orElseThrow());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "12Q", "9,223,372,036,854,775,808"})
+    @ValueSource(strings = {"", "12Q", "9,223,372,036,854,775,808", "1.1E-2147483647k"})
     void rejectsInvalidOrOverflowingCompactNumbers(String input) {
-        Assertions.assertTrue(Utils.parseCompactNumber(input).isFailure());
+        Assertions.assertTrue(Utils.parseCompactNumber(input).isEmpty());
     }
 
     @Test
     void retainsDecimalPrecisionForExactPriceMatching() {
         Assertions.assertEquals(new BigDecimal("9007199254740992.1"),
-            Utils.parseUsFormattedNumber("9,007,199,254,740,992.1").get());
+            Utils.parseUsFormattedNumber("9,007,199,254,740,992.1").orElseThrow());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"abc", "", "12.3 coins", "12.3k", "1,23.4", "1,234,", "NaN", "1E3", "12."})
+    @ValueSource(strings = {
+        "abc", "", "12.3 coins", "12.3k", "1,23.4", "1,234,", "NaN", "1E3", "1E-2147483648", "12."
+    })
     void rejectsInvalidNumbers(String input) {
-        Assertions.assertTrue(Utils.parseUsFormattedNumber(input).isFailure());
+        Assertions.assertTrue(Utils.parseUsFormattedNumber(input).isEmpty());
     }
 
     @Test
@@ -153,11 +165,11 @@ class UtilsTest {
     @Test
     void interleavingParseAndFormatCallsDoesNotLeakThreadLocalFormatterState() {
         Assertions.assertEquals(new BigDecimal("1234.56"),
-            Utils.parseUsFormattedNumber("1,234.56").get());
+            Utils.parseUsFormattedNumber("1,234.56").orElseThrow());
         Assertions.assertEquals("1.24", Utils.formatDecimal(1.235, 2, true));
         Assertions.assertEquals("1.5k", Utils.formatCompact(1500.0));
         Assertions.assertEquals(new BigDecimal("12345"),
-            Utils.parseUsFormattedNumber("12,345").get());
+            Utils.parseUsFormattedNumber("12,345").orElseThrow());
         Assertions.assertEquals("1234.56", Utils.formatDecimal(1234.56, 2, false));
         Assertions.assertEquals("1,234.56", Utils.formatDecimal(1234.56, 2, true));
     }

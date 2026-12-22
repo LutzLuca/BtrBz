@@ -15,7 +15,6 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.ScreenInfo;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -128,11 +127,10 @@ public final class OrderPresetsComponent {
         OptionalInt clipboard = OptionalInt.empty();
 
         if (!state.clipboard().isBlank()) {
-            clipboard = Utils.parseUsFormattedNumber(state.clipboard())
-                .map(BigDecimal::intValueExact)
-                .filter(value -> value > 0 && value <= state.maximumVolume())
-                .map(OptionalInt::of)
-                .getOrElse(OptionalInt.empty());
+            var parsed = Utils.parseUsFormattedInt(state.clipboard());
+            if (parsed.isPresent() && parsed.getAsInt() > 0 && parsed.getAsInt() <= state.maximumVolume()) {
+                clipboard = parsed;
+            }
         }
 
         return resolvePresets(
@@ -313,7 +311,7 @@ public final class OrderPresetsComponent {
             .filter(line -> line.startsWith("Buy up to"))
             .findFirst()
             .map(line -> line.replaceFirst("Buy up to", "").replaceAll("x+", ""))
-            .flatMap(value -> Utils.parseUsFormattedNumber(value).toJavaOptional().map(Number::intValue));
+            .flatMap(value -> Utils.parseUsFormattedNumber(value).map(Number::intValue));
     }
 
     private static PresetState resolveAmount(

@@ -32,7 +32,6 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import io.vavr.control.Try;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -485,22 +484,17 @@ public final class AlertScreen extends UiScreen {
                 .orElse(Component.literal("unavailable").withStyle(UiStyles.muted()))));
     }
 
-    private Try<Void> validateDraftSelection() {
+    private AlertResult<AlertDefinition> resolveDraft() {
         if (!this.editor.hasSelection()) {
-            return Try.failure(new IllegalArgumentException("Choose an item to continue."));
+            return AlertResult.err("Choose an item to continue.");
         }
         if (this.editor.editingId() != null && this.manager.alerts().stream()
             .noneMatch(alert -> alert.id.equals(this.editor.editingId()))) {
-            return Try.failure(new IllegalArgumentException(
-                "This alert no longer exists. Cancel the edit to continue."));
+            return AlertResult.err("This alert no longer exists. Cancel the edit to continue.");
         }
-        return Try.success(null);
-    }
-
-    private Try<AlertDefinition> resolveDraft() {
-        return this.validateDraftSelection().flatMap(
-            _ -> this.editor.resolve(this.data.getMarketPrices(ProductIdentity.fromIndex(this.editor.product())),
-                System.currentTimeMillis()));
+        return this.editor.resolve(
+            this.data.getMarketPrices(ProductIdentity.fromIndex(this.editor.product())),
+            System.currentTimeMillis());
     }
 
     private void refreshPreview() {
@@ -508,40 +502,48 @@ public final class AlertScreen extends UiScreen {
             return;
         }
         var resolved = this.resolveDraft();
-        this.saveButton.active(resolved.isSuccess());
+        this.saveButton.active(resolved.isOk());
         this.previewValue.color(UiTokens.colors().textPrimary());
-        if (resolved.isFailure()) {
-            String message = errorMessage(resolved.getCause());
-            boolean emptyPrompt = this.editor.mode() == Kind.Price
-                && this.editor.expression().isBlank()
-                && this.editor.hasSelection();
-            this.previewValue.color(emptyPrompt ? UiTokens.colors().textMuted() : UiTokens.colors().warning());
-            this.previewValue.text(Component.literal(emptyPrompt ? "Enter your target price" : message));
-            this.saveButton.tooltip(Component.literal(message));
-            return;
+        switch (resolved) {
+            case AlertResult.Err<AlertDefinition>(var message) -> {
+                boolean emptyPrompt = this.editor.mode() == Kind.Price
+                    && this.editor.expression().isBlank()
+                    && this.editor.hasSelection();
+                this.previewValue.color(emptyPrompt ? UiTokens.colors().textMuted() : UiTokens.colors().warning());
+                this.previewValue.text(Component.literal(emptyPrompt ? "Enter your target price" : message));
+                this.saveButton.tooltip(Component.literal(message));
+            }
+            case AlertResult.Ok<AlertDefinition>(var definition) -> {
+                var preview = AlertNotice.conditionText(definition.condition());
+                if (definition.condition() instanceof AlertCondition.Price price
+                    && price.type().source()
+                        .price(this.data.getMarketPrices(ProductIdentity.fromIndex(definition.product())))
+                        .isEmpty()) {
+                    preview.append(Component.literal("\nWaiting for a current quote.")
+                        .withStyle(UiStyles.primary()));
+                }
+                this.previewValue.text(preview);
+                this.saveButton.tooltip((Component) null);
+            }
         }
-        var definition = resolved.get();
-        var preview = AlertNotice.conditionText(definition.condition());
-        if (definition.condition() instanceof AlertCondition.Price price
-            && price.type().source().price(this.data.getMarketPrices(ProductIdentity.fromIndex(definition.product())))
-                .isEmpty()) {
-            preview.append(Component.literal("\nWaiting for a current quote.")
-                .withStyle(UiStyles.primary()));
-        }
-        this.previewValue.text(preview);
-        this.saveButton.tooltip((Component) null);
     }
 
     private void save() {
-        var result = this.resolveDraft()
-            .flatMap(definition -> this.manager.saveAlert(
-                this.editor.editingId(), definition, this.editor.lifecycle()));
-        if (result.isFailure()) {
-            this.setError(errorMessage(result.getCause()));
+        try {
+            var result = this.resolveDraft()
+                .flatMap(definition -> this.manager.saveAlert(
+                    this.editor.editingId(), definition, this.editor.lifecycle()));
+            switch (result) {
+                case AlertResult.Err<Alert>(var message) -> {
+                    this.setError(message);
+                    this.refreshPreview();
+                }
+                case AlertResult.Ok<Alert>(var alert) -> this.showSavedAlert(alert);
+            }
+        } catch (RuntimeException err) {
+            this.setError(errorMessage(err));
             this.refreshPreview();
-            return;
         }
-        this.showSavedAlert(result.get());
     }
 
     private void showSavedAlert(Alert alert) {
@@ -739,23 +741,30 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void watchAgain(UUID id) {
-        var result = this.manager.watchAgain(id);
-        if (result.isFailure()) {
-            this.setError(errorMessage(result.getCause()));
+        try {
+            switch (this.manager.watchAgain(id)) {
+                case AlertResult.Err<Alert>(var message) -> {
+                    this.setError(message);
+                    this.refreshAlertRows();
+                }
+                case AlertResult.Ok<Alert>(var alert) -> this.showSavedAlert(alert);
+            }
+        } catch (RuntimeException err) {
+            this.setError(errorMessage(err));
             this.refreshAlertRows();
-            return;
         }
-        this.showSavedAlert(result.get());
     }
 
     private void delete(UUID id, boolean history) {
-        Try.run(() -> {
+        try {
             if (history) {
                 this.manager.removeHistoryEntry(id);
             } else {
                 this.manager.removeAlert(id);
             }
-        }).onFailure(err -> this.setError(errorMessage(err)));
+        } catch (RuntimeException err) {
+            this.setError(errorMessage(err));
+        }
         this.refreshAlertRows();
         this.refreshTabs();
     }

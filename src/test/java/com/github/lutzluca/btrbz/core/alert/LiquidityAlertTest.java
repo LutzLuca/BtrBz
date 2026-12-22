@@ -39,10 +39,10 @@ class LiquidityAlertTest {
         data.addListener(manager::onBazaarUpdate);
         manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT,
             new AlertCondition.Price(new AlertType(PriceSource.Sell, Direction.Above), 1_000)),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT,
             new AlertCondition.Liquidity(side, 100, 1_000)), AlertLifecycle.Once)
-            .get();
+            .orElseThrow();
 
         publish(data, "{\"OTHER\":{\"sell_summary\":[],\"buy_summary\":[]}}");
         Assertions.assertEquals(2, manager.alerts().size());
@@ -85,8 +85,8 @@ class LiquidityAlertTest {
 
         manager.saveAlert(null, new AlertDefinition(1_000, PRODUCT,
             new AlertCondition.Price(new AlertType(PriceSource.Sell, Direction.Above), 1_000)),
-            AlertLifecycle.Once).get();
-        manager.saveAlert(null, definition(100, 1_000), AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
+        manager.saveAlert(null, definition(100, 1_000), AlertLifecycle.Once).orElseThrow();
 
         Assertions.assertEquals(2, manager.alerts().size());
         Assertions.assertTrue(manager.inbox().isEmpty());
@@ -110,7 +110,7 @@ class LiquidityAlertTest {
 
         Assertions.assertTrue(
             manager.saveAlert(null, definition(100, 1_000), AlertLifecycle.Once)
-                .isSuccess());
+                .isOk());
         Assertions.assertTrue(manager.alerts().isEmpty());
         Assertions.assertEquals(1, manager.inbox().size());
     }

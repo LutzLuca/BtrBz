@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
 import com.mojang.serialization.Dynamic;
-import io.vavr.control.Try;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -45,8 +44,13 @@ final class ProductStackResolver {
     }
 
     static void prewarmFixerAsync() {
-        CompletableFuture.runAsync(() -> Try.run(LegacyItemStackFixer::getFixer)
-            .onFailure(err -> log.warn("Failed to prewarm LegacyItemStackFixer", err)));
+        CompletableFuture.runAsync(() -> {
+            try {
+                LegacyItemStackFixer.getFixer();
+            } catch (RuntimeException err) {
+                log.warn("Failed to prewarm LegacyItemStackFixer", err);
+            }
+        });
     }
 
     void prewarmAsync(Iterable<String> productIds) {
@@ -148,8 +152,11 @@ final class ProductStackResolver {
         var overlayStack = overlayData.flatMap(data -> this.decodeOverlay(productId, data, registryOps));
         if (baseStack.isPresent() && overlayStack.isPresent()) {
             var base = baseStack.orElseThrow();
-            Try.run(() -> base.applyComponentsAndValidate(overlayStack.orElseThrow().getComponentsPatch()))
-                .onFailure(err -> log.warn("Failed to apply NEU stack overlay for product {}", productId, err));
+            try {
+                base.applyComponentsAndValidate(overlayStack.orElseThrow().getComponentsPatch());
+            } catch (RuntimeException err) {
+                log.warn("Failed to apply NEU stack overlay for product {}", productId, err);
+            }
         }
         var template = baseStack.or(() -> overlayStack)
             .filter(stack -> !stack.isEmpty())
@@ -173,16 +180,18 @@ final class ProductStackResolver {
         ProductStackData stackData,
         RegistryOps<Tag> registryOps
     ) {
-        var result = Try.of(() -> {
+        try {
             var tag = TagParser.parseCompoundFully(stackData.stackSnbt());
-            return ItemStack.CODEC.parse(registryOps, tag).getOrThrow();
-        });
-        result.onFailure(err -> log.warn(
-            "Failed to decode indexed product stack overlay {} from NEU data version {}",
-            productId,
-            stackData.dataVersion(),
-            err));
-        return result.toJavaOptional().filter(stack -> !stack.isEmpty());
+            var stack = ItemStack.CODEC.parse(registryOps, tag).getOrThrow();
+            return stack.isEmpty() ? Optional.empty() : Optional.of(stack);
+        } catch (Exception err) {
+            log.warn(
+                "Failed to decode indexed product stack overlay {} from NEU data version {}",
+                productId,
+                stackData.dataVersion(),
+                err);
+            return Optional.empty();
+        }
     }
 
     private Optional<ItemStack> decodeLegacy(
@@ -190,7 +199,7 @@ final class ProductStackResolver {
         LegacyProductStackData stackData,
         RegistryOps<Tag> registryOps
     ) {
-        var result = Try.of(() -> {
+        try {
             var item = new CompoundTag();
             item.put("tag", LegacyNbtParser.parse(stackData.nbtTag()));
             item.putString("id", stackData.itemId());
@@ -202,9 +211,11 @@ final class ProductStackResolver {
                 new Dynamic<Tag>(registryOps, item),
                 LegacyItemStackFixer.getFirstVersion(),
                 LegacyItemStackFixer.getLatestVersion());
-            return LegacyStackNormalizer.normalize(ItemStack.CODEC.parse(fixed).getOrThrow());
-        });
-        result.onFailure(err -> log.warn("Failed to decode legacy NEU product stack {}", productId, err));
-        return result.toJavaOptional().filter(stack -> !stack.isEmpty());
+            var stack = LegacyStackNormalizer.normalize(ItemStack.CODEC.parse(fixed).getOrThrow());
+            return stack.isEmpty() ? Optional.empty() : Optional.of(stack);
+        } catch (Exception err) {
+            log.warn("Failed to decode legacy NEU product stack {}", productId, err);
+            return Optional.empty();
+        }
     }
 }

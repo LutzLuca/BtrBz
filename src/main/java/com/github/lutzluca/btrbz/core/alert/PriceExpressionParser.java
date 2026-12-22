@@ -5,7 +5,6 @@ import com.github.lutzluca.btrbz.core.alert.PriceExpression.Binary;
 import com.github.lutzluca.btrbz.core.alert.PriceExpression.BinaryOperator;
 import com.github.lutzluca.btrbz.core.alert.PriceExpression.Literal;
 import com.github.lutzluca.btrbz.core.alert.PriceExpression.Reference;
-import io.vavr.control.Try;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -18,8 +17,12 @@ public final class PriceExpressionParser {
 
     private PriceExpressionParser() {}
 
-    public static Try<PriceExpression> parse(String input) {
-        return Try.of(() -> parseChecked(input));
+    public static AlertResult<PriceExpression> parse(String input) {
+        try {
+            return AlertResult.ok(parseChecked(input));
+        } catch (ParseException err) {
+            return AlertResult.err(err.getMessage());
+        }
     }
 
     private static PriceExpression parseChecked(String input) throws ParseException {
@@ -117,10 +120,10 @@ public final class PriceExpressionParser {
         }
     }
 
-    public static final class ParseException extends Exception {
+    private static final class ParseException extends Exception {
 
-        public ParseException(String message) {
-            super(message);
+        private ParseException(String message) {
+            super(message, null, false, false);
         }
     }
 

@@ -8,7 +8,6 @@ import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketPrices;
-import io.vavr.control.Try;
 import java.util.Objects;
 import java.util.UUID;
 import java.text.NumberFormat;
@@ -103,36 +102,40 @@ final class AlertEditorState {
         return this.product != null && !this.searching;
     }
 
-    Try<AlertDefinition> resolve(MarketPrices prices, long timestamp) {
-        return Try.of(() -> this.mode == Kind.Liquidity ? parseQuantity(this.quantity) : 0)
-            .flatMap(required -> PriceExpressionParser.parse(this.expression)
+    AlertResult<AlertDefinition> resolve(MarketPrices prices, long timestamp) {
+        AlertResult<Long> required = this.mode == Kind.Liquidity
+            ? parseQuantity(this.quantity)
+            : AlertResult.ok(0L);
+        return required
+            .flatMap(quantity -> PriceExpressionParser.parse(this.expression)
                 .flatMap(expression -> expression.resolve(prices))
                 .map(price -> new AlertDefinition(timestamp, this.product, this.mode == Kind.Price
                     ? new AlertCondition.Price(new AlertType(this.source, this.direction), price)
-                    : new AlertCondition.Liquidity(this.liquiditySide, required, price))))
+                    : new AlertCondition.Liquidity(this.liquiditySide, quantity, price))))
             .flatMap(AlertDefinition::validate);
     }
 
     String formatQuantity() {
-        this.quantity = Try.of(() -> parseQuantity(this.quantity))
+        this.quantity = parseQuantity(this.quantity)
+            .toOptional()
             .map(value -> NumberFormat.getIntegerInstance(Locale.US).format(value))
-            .getOrElse(this.quantity);
+            .orElse(this.quantity);
         return this.quantity;
     }
 
-    private static long parseQuantity(String input) {
+    private static AlertResult<Long> parseQuantity(String input) {
         String normalized = input == null ? "" : input.trim().replace(",", "");
         if (normalized.isEmpty() || normalized.chars().anyMatch(value -> value < '0' || value > '9')) {
-            throw new IllegalArgumentException("Enter a positive whole-number quantity");
+            return AlertResult.err("Enter a positive whole-number quantity");
         }
         try {
             long value = Long.parseLong(normalized);
             if (value <= 0) {
-                throw new IllegalArgumentException("Enter a positive whole-number quantity");
+                return AlertResult.err("Enter a positive whole-number quantity");
             }
-            return value;
-        } catch (NumberFormatException err) {
-            throw new IllegalArgumentException("Quantity is too large", err);
+            return AlertResult.ok(value);
+        } catch (NumberFormatException _) {
+            return AlertResult.err("Quantity is too large");
         }
     }
 

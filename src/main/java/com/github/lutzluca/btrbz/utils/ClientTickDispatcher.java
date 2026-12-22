@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.utils;
 
-import io.vavr.control.Try;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.function.Consumer;
@@ -41,9 +40,11 @@ public final class ClientTickDispatcher {
     }
 
     private static void runTask(Consumer<Minecraft> task, Minecraft client) {
-        Try
-            .run(() -> task.accept(client))
-            .onFailure(err -> log.warn("Exception in client tick task", err));
+        try {
+            task.accept(client);
+        } catch (RuntimeException err) {
+            log.warn("Exception in client tick task", err);
+        }
     }
 
     public static TaskHandle scheduleEvery(

@@ -19,8 +19,8 @@ import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
-import io.vavr.control.Try;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -279,26 +279,29 @@ public final class ProductInformation {
     }
 
     private void confirmAndOpen(String link) {
-        var parsedUri = Try.of(() -> new URI(link));
-        if (parsedUri.isFailure()) {
+        URI uri;
+        try {
+            uri = new URI(link);
+        } catch (URISyntaxException _) {
             Notifier.notifyPlayer(Component
                 .literal("Failed to open link: ")
                 .withStyle(UiStyles.color(UiColor.Error))
                 .append(Component.literal(link).withStyle(UiStyles.action())));
             return;
         }
-        var uri = parsedUri.get();
         GameUtils.setScreen(PlatformCompat.confirmLinkScreen(
             confirmed -> {
                 if (confirmed) {
-                    Try
-                        .run(() -> PlatformCompat.openUri(uri))
-                        .onFailure(err -> Notifier.notifyPlayer(Component
+                    try {
+                        PlatformCompat.openUri(uri);
+                    } catch (RuntimeException _) {
+                        Notifier.notifyPlayer(Component
                             .literal("Failed to open link: ")
                             .withStyle(UiStyles.color(UiColor.Error))
                             .append(Component
                                 .literal(link)
-                                .withStyle(UiStyles.action()))));
+                                .withStyle(UiStyles.action())));
+                    }
                 }
 
                 var prev = ScreenTracker.get().getPrevInfo();

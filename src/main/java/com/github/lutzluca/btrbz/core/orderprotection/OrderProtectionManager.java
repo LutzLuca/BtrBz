@@ -197,32 +197,30 @@ public class OrderProtectionManager {
             return;
         }
 
-        OrderInfoParser
-            .parseSetOrderItem(rawStack, this.bazaarData)
-            .map(orderInfo -> OrderValidator.validate(
+        try {
+            var orderInfo = OrderInfoParser.parseSetOrderItem(rawStack, this.bazaarData);
+            var pendingOrder = OrderValidator.validate(
                 orderInfo,
                 this.bazaarData,
-                ConfigStore.get().config().orderProtection))
-            .onSuccess(pendingOrder -> {
-                this.validationCache.put(rawStack, pendingOrder);
-                this.validationFailureCache.remove(rawStack);
+                ConfigStore.get().config().orderProtection);
+            this.validationCache.put(rawStack, pendingOrder);
+            this.validationFailureCache.remove(rawStack);
 
-                log.trace(
-                    "Validated: {} - {}",
-                    pendingOrder.orderInfo().product().bazaarProductId()
-                        .orElse(pendingOrder.orderInfo().productName()),
-                    pendingOrder.validationResult().protect() ? "BLOCKED" : "ALLOWED");
-            })
-            .onFailure(err -> {
-                this.validationCache.remove(rawStack);
-                this.validationFailureCache.put(
-                    rawStack,
-                    new ValidationUnavailable(VALIDATION_FAILURE_REASON));
-                log.warn(
-                    "Failed to parse or validate confirmation item '{}'",
-                    rawStack.getHoverName().getString(),
-                    err);
-            });
+            log.trace(
+                "Validated: {} - {}",
+                pendingOrder.orderInfo().product().bazaarProductId()
+                    .orElse(pendingOrder.orderInfo().productName()),
+                pendingOrder.validationResult().protect() ? "BLOCKED" : "ALLOWED");
+        } catch (RuntimeException err) {
+            this.validationCache.remove(rawStack);
+            this.validationFailureCache.put(
+                rawStack,
+                new ValidationUnavailable(VALIDATION_FAILURE_REASON));
+            log.warn(
+                "Failed to parse or validate confirmation item '{}'",
+                rawStack.getHoverName().getString(),
+                err);
+        }
     }
 
     public Optional<Pair<ValidationResult, Boolean>> getVisualOrderInfo(ItemStack stack) {

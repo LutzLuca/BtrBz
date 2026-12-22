@@ -20,14 +20,14 @@ class AlertManagerTest {
         var manager = new AlertManager(new BazaarData(), () -> config, () -> saves[0]++, _ -> {});
 
         var diamond = manager.saveAlert(null, definition(1_000L, DIAMOND, 100.0),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         var gold = manager
             .saveAlert(null, definition(2_000L, GOLD, 200.0), AlertLifecycle.Once)
-            .get();
+            .orElseThrow();
         var revisionBeforeEdit = manager.changes().revision();
 
         var edited = manager.saveAlert(diamond.id, definition(3_000L, DIAMOND, 100.0),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
 
         Assertions.assertEquals(diamond.id, edited.id);
         Assertions.assertEquals(3_000L, edited.createdAt);
@@ -47,13 +47,13 @@ class AlertManagerTest {
         var saves = new int[1];
         var manager = new AlertManager(new BazaarData(), () -> config, () -> saves[0]++, _ -> {});
         var first = manager.saveAlert(null, definition(1_000L, DIAMOND, 100.0),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         var revision = manager.changes().revision();
 
         Assertions.assertTrue(manager.saveAlert(null, definition(2_000L, DIAMOND, 100.0),
-            AlertLifecycle.Once).isFailure());
+            AlertLifecycle.Once).isErr());
         Assertions.assertTrue(manager.saveAlert(UUID.randomUUID(), definition(2_000L, GOLD, 200.0),
-            AlertLifecycle.Once).isFailure());
+            AlertLifecycle.Once).isErr());
 
         Assertions.assertEquals(1, saves[0]);
         Assertions.assertEquals(revision, manager.changes().revision());
@@ -67,13 +67,13 @@ class AlertManagerTest {
         var manager = new AlertManager(new BazaarData(), () -> config, () -> {}, _ -> {});
 
         Assertions.assertTrue(manager.saveAlert(null, definition(1_000L, DIAMOND, Double.NaN),
-            AlertLifecycle.Once).isFailure());
+            AlertLifecycle.Once).isErr());
         Assertions.assertTrue(
             manager.saveAlert(null, definition(1_000L, DIAMOND, Double.POSITIVE_INFINITY),
-                AlertLifecycle.Once).isFailure());
+                AlertLifecycle.Once).isErr());
         Assertions.assertTrue(manager
             .saveAlert(null, definition(1_000L, DIAMOND, 0.0), AlertLifecycle.Once)
-            .isFailure());
+            .isErr());
         Assertions.assertTrue(manager.alerts().isEmpty());
     }
 
@@ -82,13 +82,13 @@ class AlertManagerTest {
         var config = new AlertConfig();
         var manager = new AlertManager(new BazaarData(), () -> config, () -> {}, _ -> {});
         var alert = manager.saveAlert(null, definition(1_000L, DIAMOND, 8323.0000001),
-            AlertLifecycle.Once).get();
+            AlertLifecycle.Once).orElseThrow();
         Assertions.assertEquals(8323.0, ((AlertCondition.Price) alert.condition).price());
         Assertions.assertTrue(manager.saveAlert(null, definition(2_000L, DIAMOND, 8323.04),
-            AlertLifecycle.Once).isFailure());
+            AlertLifecycle.Once).isErr());
         Assertions.assertEquals(8323.1,
             ((AlertCondition.Price) manager.saveAlert(null, definition(3_000L, DIAMOND, 8323.05),
-                AlertLifecycle.Once).get().condition)
+                AlertLifecycle.Once).orElseThrow().condition)
                     .price());
     }
 
@@ -106,7 +106,7 @@ class AlertManagerTest {
         Assertions.assertEquals(1, saves[0]);
         Assertions.assertEquals(1, manager.changes().revision());
         Assertions.assertTrue(manager.saveAlert(null, definition(1_000L, DIAMOND, 100.0),
-            AlertLifecycle.Once).isSuccess());
+            AlertLifecycle.Once).isOk());
         Assertions.assertEquals(1, manager.alerts().size());
     }
 

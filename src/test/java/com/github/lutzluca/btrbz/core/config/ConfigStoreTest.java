@@ -103,12 +103,12 @@ class ConfigStoreTest {
                 new AlertDefinition(1_000L, product,
                     new AlertCondition.Price(new AlertType(PriceSource.Sell, Direction.Below), 100)),
                 AlertLifecycle.Once)
-                .get();
+                .orElseThrow();
             manager.saveAlert(created.id,
                 new AlertDefinition(2_000L, product,
                     new AlertCondition.Price(new AlertType(PriceSource.Sell, Direction.Above), 14.44)),
                 AlertLifecycle.Once)
-                .get();
+                .orElseThrow();
 
             var reloaded = new ConfigStore(path);
             Assertions.assertTrue(reloaded.load());
@@ -287,8 +287,8 @@ class ConfigStoreTest {
                 AlertLifecycle.Once);
 
             // YACL logs the real IOException and returns normally; the manager sees a successful callback.
-            Assertions.assertTrue(result.isSuccess());
-            Assertions.assertEquals(result.get().id, manager.alerts().getFirst().id);
+            Assertions.assertTrue(result.isOk());
+            Assertions.assertEquals(result.orElseThrow().id, manager.alerts().getFirst().id);
             Assertions.assertFalse(Files.exists(path));
             Assertions.assertEquals("existing file blocks directory creation", Files.readString(blocker));
         }

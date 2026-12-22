@@ -103,7 +103,7 @@ final class ProductInfoContextResolver {
 
     private ResolvedProduct resolveOrder(MenuItem item) {
         var order = OrderInfoParser.parseOrderInfo(item.stack(), item.menu().slotIndex(), this.bazaarData);
-        if (order.isSuccess()) {
+        if (order.isPresent()) {
             var info = order.get();
             return new ResolvedProduct(info.product(),
                 new ProductInfoQuantity(ProductInfoQuantity.Source.ORDER, OptionalInt.of(info.volume())));

@@ -2,44 +2,41 @@ package com.github.lutzluca.btrbz.core.alert;
 
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketPrices;
-import io.vavr.control.Try;
 
 public sealed interface PriceExpression permits PriceExpression.Literal,
     PriceExpression.Reference,
     PriceExpression.Binary {
 
-    Try<Double> evaluate(MarketPrices prices);
+    AlertResult<Double> evaluate(MarketPrices prices);
 
-    default Try<Double> resolve(MarketPrices prices) {
+    default AlertResult<Double> resolve(MarketPrices prices) {
         return this.evaluate(prices).flatMap(value -> {
             if (!Double.isFinite(value) || value <= 0.0) {
-                return Try.failure(new IllegalArgumentException(
-                    "Price expression must resolve to a finite positive value"));
+                return AlertResult.err("Price expression must resolve to a finite positive value");
             }
-            return Try.success(value);
+            return AlertResult.ok(value);
         });
     }
 
     record Literal(double value) implements PriceExpression {
 
         @Override
-        public Try<Double> evaluate(MarketPrices prices) {
-            return Try.success(this.value);
+        public AlertResult<Double> evaluate(MarketPrices prices) {
+            return AlertResult.ok(this.value);
         }
     }
 
     record Reference(PriceSource source) implements PriceExpression {
 
         @Override
-        public Try<Double> evaluate(MarketPrices prices) {
+        public AlertResult<Double> evaluate(MarketPrices prices) {
             if (this.source == null) {
-                return Try.failure(new IllegalArgumentException("Price reference is missing"));
+                return AlertResult.err("Price reference is missing");
             }
             return this.source
                 .price(prices)
-                .map(Try::success)
-                .orElseGet(() -> Try.failure(new IllegalStateException(
-                    this.source.label() + " is currently unavailable")));
+                .map(AlertResult::ok)
+                .orElseGet(() -> AlertResult.err(this.source.label() + " is currently unavailable"));
         }
     }
 
@@ -47,9 +44,9 @@ public sealed interface PriceExpression permits PriceExpression.Literal,
         implements PriceExpression {
 
         @Override
-        public Try<Double> evaluate(MarketPrices prices) {
+        public AlertResult<Double> evaluate(MarketPrices prices) {
             if (this.left == null || this.operator == null || this.right == null) {
-                return Try.failure(new IllegalArgumentException("Price expression is incomplete"));
+                return AlertResult.err("Price expression is incomplete");
             }
             return this.left
                 .evaluate(prices)

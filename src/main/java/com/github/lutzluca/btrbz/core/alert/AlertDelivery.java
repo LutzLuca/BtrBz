@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import io.vavr.control.Try;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
@@ -90,8 +89,12 @@ public final class AlertDelivery {
             this.nextSummaryAt = count == 0 ? Long.MAX_VALUE : now + REMINDER_INTERVAL_MS;
             return;
         }
-        boolean delivered = Try.of(() -> this.notifySummary.test(count))
-            .onFailure(error -> log.warn("Failed to deliver alert inbox reminder", error)).getOrElse(false);
+        boolean delivered = false;
+        try {
+            delivered = this.notifySummary.test(count);
+        } catch (RuntimeException error) {
+            log.warn("Failed to deliver alert inbox reminder", error);
+        }
         this.nextSummaryAt = now + (delivered ? REMINDER_INTERVAL_MS : RETRY_DELAY_MS);
     }
 }

@@ -11,7 +11,6 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.Optional;
 import java.util.OptionalInt;
-import io.vavr.control.Try;
 import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
 
 import net.minecraft.world.item.ItemStack;
@@ -87,12 +86,17 @@ public final class ProductContextWidgetData implements WidgetDataSource<ProductC
             return OptionalInt.empty();
         }
         String number = line.substring(INVENTORY_PREFIX.length(), line.length() - suffix.length());
-        return Try.of(() -> Integer.parseInt(number.replace(",", "")))
-            .filter(count -> count >= 0)
-            .filter(
-                count -> number.equals(Integer.toString(count)) || number.equals(Utils.formatDecimal(count, 0, true)))
-            .map(OptionalInt::of)
-            .getOrElse(OptionalInt::empty);
+        try {
+            int count = Integer.parseInt(number.replace(",", ""));
+            if (count >= 0
+                && (number.equals(Integer.toString(count))
+                    || number.equals(Utils.formatDecimal(count, 0, true)))) {
+                return OptionalInt.of(count);
+            }
+            return OptionalInt.empty();
+        } catch (NumberFormatException _) {
+            return OptionalInt.empty();
+        }
     }
 
     private static Optional<Double> usablePrice(Optional<Double> price) {

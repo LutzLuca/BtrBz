@@ -75,7 +75,7 @@ public final class DailyLimitWidgetSettings {
             return OptionalLong.empty();
         }
         var parsed = Utils.parseUsFormattedNumber(number);
-        if (parsed.isFailure()) {
+        if (parsed.isEmpty()) {
             return OptionalLong.empty();
         }
         try {

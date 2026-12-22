@@ -200,11 +200,12 @@ public class BtrBz implements ClientModInitializer {
 
         var raw = view.getRawStack();
         OrderInfoParser.parseOrderInfo(raw, view.slotIdx(), instance.bazaarData)
-            .onSuccess(info -> {
-                instance.orderActions.observeAcceptedOrderClick(info, raw);
-                instance.flipHelper.observeAcceptedOrderClick(info);
-            })
-            .onFailure(_ -> instance.flipHelper.observeOrderClickParseFailure());
+            .ifPresentOrElse(
+                info -> {
+                    instance.orderActions.observeAcceptedOrderClick(info, raw);
+                    instance.flipHelper.observeAcceptedOrderClick(info);
+                },
+                () -> instance.flipHelper.observeOrderClickParseFailure());
     }
 
     public static OrderHighlightManager highlightManager() {
@@ -419,10 +420,16 @@ public class BtrBz implements ClientModInitializer {
         this.orderProtectionManager.onSetOrder((stack, pendingOrderData) -> {
             pendingOrderData.ifPresentOrElse(
                 data -> addOutstanding.accept(data.orderInfo()),
-                () -> OrderInfoParser
-                    .parseSetOrderItem(stack, this.bazaarData)
-                    .onSuccess(addOutstanding)
-                    .onFailure(err -> log.warn("Failed to parse confirm item", err)));
+                () -> {
+                    OutstandingOrderInfo parsed;
+                    try {
+                        parsed = OrderInfoParser.parseSetOrderItem(stack, this.bazaarData);
+                    } catch (RuntimeException err) {
+                        log.warn("Failed to parse confirm item", err);
+                        return;
+                    }
+                    addOutstanding.accept(parsed);
+                });
             if (this.runtime.isRunning()) {
                 this.orderActions.setReopenBazaar();
             }
@@ -503,8 +510,7 @@ public class BtrBz implements ClientModInitializer {
                     .stream()
                     .filter(entry -> GameUtils.orderScreenNonOrderItemsFilter(entry.getValue()))
                     .map(entry -> OrderInfoParser
-                        .parseOrderInfo(entry.getValue(), entry.getKey(), this.bazaarData)
-                        .toJavaOptional())
+                        .parseOrderInfo(entry.getValue(), entry.getKey(), this.bazaarData))
                     .flatMap(Optional::stream)
                     .toList();
 

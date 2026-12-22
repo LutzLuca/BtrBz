@@ -8,7 +8,6 @@ import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetRequest;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryQuery;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryResponse;
-import io.vavr.control.Try;
 import java.time.Clock;
 import java.util.Objects;
 import java.util.Optional;
@@ -185,16 +184,17 @@ public final class ItemInfoSession implements AutoCloseable {
         this.historyUpdating = true;
         this.historyFailure = null;
 
-        var attempted = Try.of(() -> this.client.history(productId, targetQuery, refresh));
-        if (attempted.isFailure()) {
+        CoflnetRequest<HistoryResponse> request;
+        try {
+            request = this.client.history(productId, targetQuery, refresh);
+        } catch (RuntimeException err) {
             this.historyUpdating = false;
             this.requestQuery = null;
-            this.historyFailure = attempted.getCause();
+            this.historyFailure = err;
             this.emit();
             return;
         }
 
-        var request = attempted.get();
         this.activeRequest = request;
         request.completion().whenComplete((value, failure) -> this.dispatch.accept(() -> {
             request.close();
