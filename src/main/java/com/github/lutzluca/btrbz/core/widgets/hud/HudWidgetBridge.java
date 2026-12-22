@@ -42,7 +42,7 @@ public final class HudWidgetBridge {
         var screen = GameUtils.screen();
 
         boolean generalContainer = screen instanceof AbstractContainerScreen<?>
-            && !ScreenTracker.inBazaar();
+            && !ScreenTracker.showBazaarWidgets();
 
         if (screen != null && !(screen instanceof ChatScreen) && !generalContainer) {
             return;

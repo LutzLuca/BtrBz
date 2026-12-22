@@ -21,7 +21,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,12 +32,11 @@ public final class ScreenTracker {
     private final List<Consumer<ScreenInfo>> switchListeners = new CopyOnWriteArrayList<>();
     private final List<ScreenLoadListenerEntry> screenLoadListenerEntries = new CopyOnWriteArrayList<>();
     private final List<ScreenCloseListenerEntry> screenCloseListenerEntries = new CopyOnWriteArrayList<>();
-    private final ScreenInfo inventoryOwnerInfo = new ScreenInfo(null);
-    private boolean hasInventoryOwner = false;
+    private final List<BiConsumer<ScreenInfo, Inventory>> contentListeners = new CopyOnWriteArrayList<>();
+    private @Nullable ScreenInfo inventoryOwnerInfo;
     private boolean awaitingContainerOpen = true;
     private long screenTransitionVersion = 0;
     private long dispatchedScreenTransitionVersion = 0;
-    private long inventoryVersion = 0;
     @Getter
     @Accessors(fluent = true)
     private final CacheToken screenTransitions = CacheToken.named("screen.transition");
@@ -70,6 +68,17 @@ public final class ScreenTracker {
 
     public static boolean inBazaar() {
         return BtrBz.isActive() && INSTANCE.currInfo.inBazaar();
+    }
+
+    /** Only the widget renderer and HUD may use provisional Bazaar membership. */
+    public static boolean showBazaarWidgets() {
+        var current = INSTANCE.currInfo;
+        return BtrBz.isActive() && (current.inBazaar() || current.pendingBazaarWidgets());
+    }
+
+    /** Notifies product context when a slot-dependent menu resolves or its product arrives. */
+    static void registerOnMenuContent(BiConsumer<ScreenInfo, Inventory> listener) {
+        INSTANCE.contentListeners.add(listener);
     }
 
     public static void registerOnSwitch(Consumer<ScreenInfo> listener) {
@@ -119,32 +128,44 @@ public final class ScreenTracker {
     /** Forget ownership without invoking close handlers, which can send commands or submit input. */
     public void discard() {
         this.awaitingContainerOpen = true;
-        this.hasInventoryOwner = false;
+        this.inventoryOwnerInfo = null;
         this.inventoryWatcher.discard();
-        this.inventoryOwnerInfo.setScreen(null);
-        this.currInfo.setScreen(null);
-        this.prevInfo.setScreen(null);
+        this.currInfo = new ScreenInfo(null);
+        this.prevInfo = new ScreenInfo(null);
         this.screenTransitionVersion++;
         this.dispatchedScreenTransitionVersion = this.screenTransitionVersion;
         this.screenTransitions.invalidate("screen ownership discarded");
         this.inventoryChanges.invalidate("inventory ownership discarded");
     }
 
+    private void notifyMenuContent(ScreenInfo info, Inventory inventory) {
+        this.contentListeners.forEach(listener -> Try.run(() -> listener.accept(info, inventory))
+            .onFailure(err -> log.error("Menu content listener failed for '{}'", inventory.title, err)));
+    }
+
     private void setupInventoryWatcher() {
-        this.inventoryWatcher.setOnOpen(_ -> {
-            this.inventoryOwnerInfo.setScreen(this.currInfo.getScreen());
-            this.hasInventoryOwner = true;
+        this.inventoryWatcher.setOnOpen(_ -> this.inventoryOwnerInfo = this.currInfo);
+        this.inventoryWatcher.setOnInitialSlot((inventory, packet) -> {
+            var owner = this.inventoryOwnerInfo;
+            if (owner == null || owner.state == null) {
+                return;
+            }
+            int index = packet.getSlot();
+            boolean recognized = owner.state.observe(index, packet.getItem());
+            boolean productUpdated = index == BazaarProductContext.PRODUCT_SLOT && owner.inMenu(BazaarMenuType.Item);
+            if (recognized || productUpdated) {
+                this.notifyMenuContent(owner, inventory);
+            }
         });
 
         this.inventoryWatcher.setOnLoaded(inventory -> {
-            var screenInfo = this.hasInventoryOwner ? this.inventoryOwnerInfo : this.currInfo;
-
-            screenInfo.markInventoryLoaded();
-            this.inventoryVersion++;
-            if (screenInfo != this.currInfo && screenInfo.getScreen() == this.currInfo.getScreen()) {
-                this.currInfo.markInventoryLoaded();
+            var screenInfo = this.inventoryOwnerInfo;
+            if (screenInfo == null) {
+                return;
             }
-
+            if (screenInfo.state != null && screenInfo.state.finish(inventory)) {
+                this.notifyMenuContent(screenInfo, inventory);
+            }
             this.inventoryChanges.invalidate("screen inventory loaded");
             log.trace("Inventory loaded: '{}'", inventory.title);
 
@@ -160,12 +181,11 @@ public final class ScreenTracker {
         });
 
         this.inventoryWatcher.setOnClose(title -> {
-            if (!this.hasInventoryOwner) {
+            var screenInfo = this.inventoryOwnerInfo;
+            this.inventoryOwnerInfo = null;
+            if (screenInfo == null) {
                 return;
             }
-
-            this.hasInventoryOwner = false;
-            var screenInfo = this.inventoryOwnerInfo;
 
             log.trace("Inventory closed: '{}'", title);
 
@@ -191,11 +211,11 @@ public final class ScreenTracker {
 
         this.closeInventoryForTransition(screen);
 
-        var next = this.prevInfo;
+        // A client overlay can temporarily replace the same still-open inventory, even several layers deep.
         this.prevInfo = this.currInfo;
-        this.currInfo = next;
-
-        this.currInfo.setScreen(screen);
+        this.currInfo = this.inventoryOwnerInfo != null && this.inventoryOwnerInfo.screen == screen
+            ? this.inventoryOwnerInfo
+            : new ScreenInfo(screen, this.prevInfo.getMenuType().orElse(null));
         this.screenTransitionVersion++;
         this.screenTransitions.invalidate("screen transitioned");
     }
@@ -233,31 +253,6 @@ public final class ScreenTracker {
             err)));
     }
 
-    /** Category labels used in titles of the main Bazaar menu. */
-    private enum BazaarCategory {
-        Farming("Farming"),
-        Mining("Mining"),
-        Combat("Combat"),
-        WoodsAndFishes("Woods & Fishes"),
-        Oddities("Oddities");
-
-        private static final BazaarCategory[] VALUES = BazaarCategory.values();
-        private final String title;
-
-        BazaarCategory(String title) {
-            this.title = title;
-        }
-
-        private static boolean matches(String title) {
-            for (var category : VALUES) {
-                if (category.title.equals(title)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
     public enum BazaarMenuType {
         Main, // Bazaar ➜ <category> / "<search>"
         Orders, // Your Bazaar Orders or Co-op Bazaar Orders
@@ -270,8 +265,7 @@ public final class ScreenTracker {
         SellOfferSetupVolume, // How many are you selling?
         SellOfferSetup, // At what price are you selling?
         SellOfferConfirmation, // Confirm Sell Offer
-        Item, // <group> ➜ <product name> | product name from title & fallback to inventory idx 34
-        // -> "View Graphs" (paper)
+        Item, // <group> ➜ <product name>
         ItemGroup, // 'Optional: (page / max page)' <category / subcategory> ➜ <group>
         InstaSellIgnoreList, // Instasell Ignore List
         InventorySellConfirmation, // Are you sure?
@@ -280,123 +274,48 @@ public final class ScreenTracker {
         Settings,  // Bazaar ➜ Settings
         Confirm; // Confirm
 
-        private static final BazaarMenuType[] VALUES = BazaarMenuType.values();
-
-        // Note: Checks for Item and ItemGroup rely on slot checks, which are only valid
-        // after the UI has been populated. Calling Item/ItemGroup.matches(info)
-        // before the UI is populated, for example after `setScreen` has been called on the
-        // MinecraftClient (-> ScreenTracker.onSwitch), they will return false even if
-        // you're technically on the correct screen.
         public boolean matches(@NotNull ScreenInfo info) {
-            var titleOpt = info.containerName();
-            if (titleOpt.isEmpty()) {
-                return false;
-            }
-
-            var title = titleOpt.get();
-            return switch (this) {
-                case Main -> {
-                    if (!title.startsWith("Bazaar ➜ ")) {
-                        yield false;
-                    }
-                    var str = title.substring("Bazaar ➜ ".length()).trim();
-                    yield BazaarCategory.matches(str) || str.startsWith("\"");
-                }
-                case Orders -> (title.equals("Your Bazaar Orders") || title.equals("Co-op Bazaar Orders"));
-                // Some item names are too long for the title to include the "Buy" suffix.
-                case InstaBuy -> title.endsWith("➜ Instant") || title.endsWith("➜ Instant Buy");
-                case InstaBuyConfirmation -> title.equals("Confirm Instant Buy");
-                case InstaSellConfirmation -> title.equals("Confirm Instant Sell"); // not sure if this exists
-                case BuyOrderSetupVolume -> title.equals("How many do you want?");
-                case BuyOrderSetupPrice -> title.equals("How much do you want to pay?");
-                case BuyOrderConfirmation -> title.equals("Confirm Buy Order");
-                case SellOfferSetupVolume -> title.equals("How many are you selling?");
-                case SellOfferSetup -> title.equals("At what price are you selling?");
-                case SellOfferConfirmation -> title.equals("Confirm Sell Offer");
-                case Item -> {
-                    var parts = title.split("➜", 2);
-                    if (parts.length != 2) {
-                        yield false;
-                    }
-
-                    yield info.getGenericContainerScreen().map(gcs -> {
-                        final int GRAPH_PAPER_IDX = 33;
-                        var handler = gcs.getMenu();
-                        var inventory = handler.getContainer();
-
-                        if (!ScreenTracker.isValidContainerIndex(GRAPH_PAPER_IDX, inventory.getContainerSize())) {
-                            return false;
-                        }
-
-                        var slot = inventory.getItem(GRAPH_PAPER_IDX);
-                        return slot.getItem().equals(Items.PAPER) && slot
-                            .getHoverName()
-                            .getString()
-                            .equals("View Graphs");
-                    }).orElse(false);
-                }
-                case ItemGroup -> {
-                    if (!title.contains("➜") || title.endsWith("Graphs")
-                        || title.endsWith(
-                            "Settings")) {
-                        yield false;
-                    }
-
-                    yield info.getGenericContainerScreen().map(gcs -> {
-                        var handler = gcs.getMenu();
-                        var inventory = handler.getContainer();
-                        var slot = inventory.getContainerSize() - 4;
-                        if (!ScreenTracker.isValidContainerIndex(slot, inventory.getContainerSize())) {
-                            return false;
-                        }
-
-                        var itemStack = inventory.getItem(slot);
-                        return itemStack.getItem().equals(Items.BOOK)
-                            && itemStack.getHoverName().getString().equals("Manage Orders");
-                    }).orElse(false);
-                }
-                case InstaSellIgnoreList -> title.equals("Instasell Ignore List");
-                case InventorySellConfirmation -> title.equals("Are you sure?");
-                case OrderOptions -> title.equals("Order options");
-                case Graphs -> title.endsWith("➜ Graphs");
-                case Settings -> title.equals("Bazaar ➜ Settings");
-                case Confirm -> title.equals("Confirm") && ScreenTracker.get().getPrevInfo().inBazaar();
-            };
+            return info.inMenu(this);
         }
     }
 
     public static class ScreenInfo {
-
-        private final MenuState state = new MenuState();
         @Getter
-        private @Nullable Screen screen;
-        private @Nullable ContainerScreen containerScreen;
+        private final @Nullable Screen screen;
+        private final @Nullable ContainerScreen containerScreen;
+        private final @Nullable BazaarMenuClassifier state;
 
         public ScreenInfo(@Nullable Screen screen) {
-            this.setScreen(screen);
+            this(screen, null);
         }
 
-        public void setScreen(Screen screen) {
-            if (this.screen == screen) {
-                return;
-            }
-
-            this.resetMenuMatchState();
+        private ScreenInfo(@Nullable Screen screen, @Nullable BazaarMenuType previous) {
             this.screen = screen;
-            this.containerScreen = (screen instanceof ContainerScreen gcs) ? gcs : null;
+            if (screen instanceof ContainerScreen container) {
+                this.containerScreen = container;
+                var size = container.getMenu().getContainer().getContainerSize();
+                this.state = new BazaarMenuClassifier(container.getTitle().getString(), size, previous);
+            } else {
+                this.containerScreen = null;
+                this.state = null;
+            }
+        }
+
+        public boolean pendingBazaarWidgets() {
+            return this.state != null && this.state.pendingWidgets();
         }
 
         public boolean inBazaar() {
-            return this.state.inBazaar(this);
+            return this.getMenuType().isPresent();
         }
 
         public boolean inMenu(BazaarMenuType menu) {
-            return this.state.matches(this, menu);
+            return this.getMenuType().orElse(null) == menu;
         }
 
         public boolean inMenu(BazaarMenuType... menus) {
             for (var type : menus) {
-                if (this.state.matches(this, type)) {
+                if (this.inMenu(type)) {
                     return true;
                 }
             }
@@ -404,7 +323,7 @@ public final class ScreenTracker {
         }
 
         public Optional<BazaarMenuType> getMenuType() {
-            return this.state.getMenu(this);
+            return this.state == null ? Optional.empty() : this.state.menu();
         }
 
         public Optional<ItemStack> getItemStack(int idx) {
@@ -426,14 +345,6 @@ public final class ScreenTracker {
         public Optional<String> containerName() {
             return Optional.ofNullable(this.screen).map(Screen::getTitle).map(Component::getString);
         }
-
-        private void markInventoryLoaded() {
-            this.state.inventoryLoaded = true;
-        }
-
-        private void resetMenuMatchState() {
-            this.state.reset();
-        }
     }
 
     static boolean isValidContainerIndex(int index, int containerSize) {
@@ -448,80 +359,4 @@ public final class ScreenTracker {
     private record ScreenCloseListenerEntry(
         Predicate<ScreenInfo> matcher, Consumer<ScreenInfo> listener
     ) {}
-
-    private static final class MenuState {
-
-        private static final int ALL_MENUS_MASK = (1 << BazaarMenuType.VALUES.length) - 1;
-        private static final int TITLE_ONLY_MENUS_MASK = ALL_MENUS_MASK
-            & ~((1 << BazaarMenuType.Item.ordinal()) | (1 << BazaarMenuType.ItemGroup.ordinal()));
-
-        private Optional<BazaarMenuType> verifiedMenu = Optional.empty();
-        private int verifiedNotMenu = 0;
-        private boolean inventoryLoaded = false;
-
-        public void reset() {
-            this.verifiedMenu = Optional.empty();
-            this.verifiedNotMenu = 0;
-            this.inventoryLoaded = false;
-        }
-
-        public boolean inBazaar(ScreenInfo info) {
-            if (this.verifiedMenu.isPresent()) {
-                return true;
-            }
-            if (this.verifiedNotMenu == ALL_MENUS_MASK) {
-                return false;
-            }
-            if (!this.inventoryLoaded && (this.verifiedNotMenu & TITLE_ONLY_MENUS_MASK) == TITLE_ONLY_MENUS_MASK) {
-                return false;
-            }
-            return this.getMenu(info).isPresent();
-        }
-
-        public Optional<BazaarMenuType> getMenu(ScreenInfo info) {
-            if (this.verifiedMenu.isPresent()) {
-                return this.verifiedMenu;
-            }
-            if (this.verifiedNotMenu == ALL_MENUS_MASK) {
-                return Optional.empty();
-            }
-            if (!this.inventoryLoaded && (this.verifiedNotMenu & TITLE_ONLY_MENUS_MASK) == TITLE_ONLY_MENUS_MASK) {
-                return Optional.empty();
-            }
-
-            for (var menu : BazaarMenuType.VALUES) {
-                if (((this.verifiedNotMenu >> menu.ordinal()) & 1) == 1) {
-                    continue;
-                }
-                if (this.matches(info, menu)) {
-                    return this.verifiedMenu;
-                }
-            }
-            return Optional.empty();
-        }
-
-        public boolean matches(ScreenInfo info, BazaarMenuType type) {
-            if (this.verifiedMenu.isPresent()) {
-                return this.verifiedMenu.get() == type;
-            }
-
-            int typeBit = 1 << type.ordinal();
-            if ((this.verifiedNotMenu & typeBit) != 0) {
-                return false;
-            }
-
-            if ((type == BazaarMenuType.Item || type == BazaarMenuType.ItemGroup) && !this.inventoryLoaded) {
-                return false;
-            }
-
-            boolean matches = type.matches(info);
-            if (matches) {
-                this.verifiedMenu = Optional.of(type);
-                log.debug("Matched menu: {}", type);
-            } else {
-                this.verifiedNotMenu |= typeBit;
-            }
-            return matches;
-        }
-    }
 }

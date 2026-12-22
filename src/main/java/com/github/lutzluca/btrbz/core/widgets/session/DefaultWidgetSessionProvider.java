@@ -88,7 +88,7 @@ public final class DefaultWidgetSessionProvider implements WidgetSessionProvider
         }
 
         var candidate = new WidgetSession(
-            this.semanticSessionId, hud, sign,
+            this.semanticSessionId, hud, sign, current.pendingBazaarWidgets(),
             current.getMenuType(), previous.getMenuType(), product, side,
             this.contextChanges.revision());
 
@@ -101,7 +101,7 @@ public final class DefaultWidgetSessionProvider implements WidgetSessionProvider
         }
 
         var session = new WidgetSession(
-            this.semanticSessionId, hud, sign,
+            this.semanticSessionId, hud, sign, current.pendingBazaarWidgets(),
             current.getMenuType(), previous.getMenuType(), product, side,
             this.contextChanges.revision());
 

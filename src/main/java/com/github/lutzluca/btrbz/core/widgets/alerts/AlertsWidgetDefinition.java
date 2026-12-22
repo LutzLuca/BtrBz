@@ -80,7 +80,7 @@ public final class AlertsWidgetDefinition {
     }
 
     public static boolean supportsSession(WidgetSession session) {
-        return session.inBazaarContainer();
+        return session.showBazaarWidgets();
     }
 
     public sealed interface Action {
