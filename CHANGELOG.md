@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.17.0-alpha] - 2026-12-22
+
+### Breaking
+
+- Removed custom colour themes and `/btrbz theme` in favour of the unified dark UI palette
+
+### Added
+
+- Added Minecraft 26.3 support alongside Minecraft 26.2
+- Added an in-place widget editor directly over Bazaar menus and sign screens with scenario tabs, keyboard navigation, and a draggable inspector panel
+- Added inline custom preset creation and removal to the Order Presets widget settings
+- Added a configurable Launcher scale setting under Global widget settings for the quick-access edit launcher
+
+### Changed
+
+- Rebuilt all widgets, the Alerts screen, and the Item Info screen on an internal vanilla UI kit without `owo-lib`
+- Unified Alerts navigation into a single Inbox, Watching, and History tab bar and preserved the previous tab when cancelling edits
+- Item Info's Order Book now defaults to Plain mode, scrolls buy and sell sides independently, moves depth and order-count controls to a second row on narrow screens, and hides live quotes while searching
+- Order Book Price's width setting now controls the total widget width (default `220`), and the Alerts widget keeps a stable expanded width (default `140`) while ignoring clicks on the currently open product
+- Daily Limit settings now accept comma-separated numbers and `k`/`m`/`b` shorthand, committing on Enter or blur and restoring the previous value when invalid
+- Moved the default widget edit launcher position to the top-left corner at `24x24` base size and hid Detailed-only Product Context options when in Compact mode
+- **Perf:** Batched chart and rounded-surface rendering, added scroll-viewport culling, indexed product search, debounced config saves with disconnect and shutdown flushing, and streamed gzipped Bazaar and Coflnet responses
+
+### Fixed
+
+- Fixed widgets briefly flickering when switching between Bazaar menus by classifying menus before inventory contents finish loading
+- Fixed scrollbar overlap in widget lists, widget click-through, and focus or scroll resets when switching Item Info and Alerts tabs
+- Fixed initial local conversion loading being delayed behind remote refreshes and cleared prewarmed item-stack caches on session teardown
+- Fixed stale tooltip replay in native order book hints and stale layout measurements after resource or font reloads
+
+### Removed
+
+- Removed the `owo-lib` dependency
+- Removed custom themes, theme presets, theme import/export, and the `/btrbz theme` command
+- Removed synchronized scrolling in Item Info's Order Book
+
 ## [0.16.0-alpha] - 2026-12-07
 
 ### Breaking
