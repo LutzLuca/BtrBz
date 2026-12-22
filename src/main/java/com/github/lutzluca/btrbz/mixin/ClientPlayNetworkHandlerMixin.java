@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,6 +13,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPacketListener.class)
 public class ClientPlayNetworkHandlerMixin {
+
+    @Inject(method = "handleSystemChat", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/multiplayer/chat/ChatListener;handleSystemMessage("
+            + "Lnet/minecraft/network/chat/Component;Z)V"))
+    private void onSystemChat(ClientboundSystemChatPacket packet, CallbackInfo ci) {
+        if (BtrBz.isRunning()) {
+            BtrBz.onSystemChat(packet.content());
+        }
+    }
 
     @Inject(method = "handleOpenScreen", at = @At("RETURN"))
     private void onOpenScreen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {

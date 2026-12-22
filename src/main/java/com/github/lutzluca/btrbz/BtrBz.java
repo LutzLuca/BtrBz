@@ -83,7 +83,6 @@ import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
-import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
@@ -113,6 +112,7 @@ public class BtrBz implements ClientModInitializer {
 
     private static BtrBz instance;
 
+    private final BazaarMessageDispatcher messageDispatcher = new BazaarMessageDispatcher();
     private Activation activation;
     private FeatureRuntime runtime;
     private ProfileTracker profileTracker;
@@ -147,6 +147,11 @@ public class BtrBz implements ClientModInitializer {
 
     public static boolean isRunning() {
         return instance != null && instance.runtime != null && instance.runtime.isRunning();
+    }
+
+    public static void onSystemChat(Component message) {
+        var msg = Utils.stripFormattingCodes(message.getString());
+        instance.messageDispatcher.handleChatMessage(msg);
     }
 
     public static long sessionGeneration() {
@@ -222,7 +227,6 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
         this.bazaarData = new BazaarData();
-        var messageDispatcher = new BazaarMessageDispatcher();
         this.utcDayTracker = new UtcDayTracker();
         this.clipboardTracker = new ClipboardTracker(
             () -> Minecraft.getInstance().keyboardHandler.getClipboard(),
@@ -452,17 +456,17 @@ public class BtrBz implements ClientModInitializer {
             this.flipSubmissionTracker,
             this.orderManager);
 
-        messageDispatcher.on(BazaarMessage.OrderFlipped.class, this.flipHelper::handleFlipped);
-        messageDispatcher.on(BazaarMessage.OrderFilled.class, this.orderManager::handleOrderFilled);
-        messageDispatcher.on(BazaarMessage.OrderSetup.class, this.orderManager::confirmOutstanding);
+        this.messageDispatcher.on(BazaarMessage.OrderFlipped.class, this.flipHelper::handleFlipped);
+        this.messageDispatcher.on(BazaarMessage.OrderFilled.class, this.orderManager::handleOrderFilled);
+        this.messageDispatcher.on(BazaarMessage.OrderSetup.class, this.orderManager::confirmOutstanding);
 
-        messageDispatcher.on(
+        this.messageDispatcher.on(
             BazaarMessage.InstaBuy.class,
             info -> dailyLimit.onTransaction(info.total()));
-        messageDispatcher.on(
+        this.messageDispatcher.on(
             BazaarMessage.InstaSell.class, info -> dailyLimit
                 .onTransaction(info.total() * (1 - configStore.config().tax / 100)));
-        messageDispatcher.on(
+        this.messageDispatcher.on(
             BazaarMessage.OrderSetup.class,
             info -> dailyLimit.onTransaction(info.total()));
 
@@ -490,12 +494,6 @@ public class BtrBz implements ClientModInitializer {
 
         clientResources.addListenerOrdering(
             ResourceReloaderKeys.AFTER_VANILLA, textRevisionId);
-
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (BtrBz.isRunning()) {
-                messageDispatcher.handleChatMessage(Utils.stripFormattingCodes(message.getString()));
-            }
-        });
 
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.Orders),
