@@ -403,15 +403,30 @@ final class WidgetInspectorPanel {
         this.registerFocus("global.altDrag", altDrag);
         body.child(altDrag);
 
+        var launcherScale = new UiSlider(
+            WidgetScaleResolver.MIN_SCALE,
+            WidgetScaleResolver.MAX_SCALE,
+            0.05,
+            this.stateStore.managerLauncherScale(),
+            value -> Component.literal(String.format(Locale.ROOT, "Launcher scale %.2fx", value)),
+            value -> {
+                this.stateStore.setManagerLauncherScale(value, false);
+                this.callbacks.onStateChanged(false);
+            });
+        launcherScale.visible(this.stateStore.managerLauncherVisible());
+        this.registerFocus("global.launcherScale", launcherScale);
+
         var showLauncher = new UiCheckbox(
             Component.literal("Show edit launcher"),
             this.stateStore.managerLauncherVisible(),
             checked -> {
                 this.stateStore.setManagerLauncherVisible(checked, false);
+                launcherScale.visible(checked);
                 this.callbacks.onStateChanged(false);
             });
         this.registerFocus("global.showLauncher", showLauncher);
         body.child(showLauncher);
+        body.child(launcherScale);
 
         WidgetBackgroundEditor.append(
             body,

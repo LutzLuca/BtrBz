@@ -19,6 +19,7 @@ public final class WidgetsConfig {
     public @Nullable Integer globalBackgroundOverride;
 
     public WidgetPlacement managerLauncherPosition = DEFAULT_MANAGER_LAUNCHER_POSITION;
+    public double managerLauncherScale = 1.0;
     public int managerPanelWidth = 210;
     public int managerPanelHeightPercent = 85;
     public boolean managerLauncherVisible = true;

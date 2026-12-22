@@ -28,6 +28,7 @@ class WidgetStateStoreTest {
         store.setManagerPanelHeightPercent(70, true);
         store.setRuntimeDragging(true, true);
         store.setManagerLauncherVisible(false, true);
+        store.setManagerLauncherScale(1.4, true);
         var launcherPosition = WidgetPlacement.topLeft(0.4, 0.2);
         store.setManagerLauncherPosition(launcherPosition, true);
 
@@ -35,8 +36,15 @@ class WidgetStateStoreTest {
         Assertions.assertEquals(70, config.managerPanelHeightPercent);
         Assertions.assertTrue(config.runtimeDragging);
         Assertions.assertFalse(config.managerLauncherVisible);
+        Assertions.assertEquals(1.4, config.managerLauncherScale);
+        Assertions.assertEquals(1.4, store.managerLauncherScale());
         Assertions.assertEquals(launcherPosition, config.managerLauncherPosition);
-        Assertions.assertEquals(5, saves.get());
+        Assertions.assertEquals(6, saves.get());
+
+        store.setManagerLauncherScale(5.0, false);
+        Assertions.assertEquals(WidgetScaleResolver.MAX_SCALE, store.managerLauncherScale());
+        store.setManagerLauncherScale(0.1, false);
+        Assertions.assertEquals(WidgetScaleResolver.MIN_SCALE, store.managerLauncherScale());
     }
 
     @Test

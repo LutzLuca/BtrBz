@@ -177,6 +177,22 @@ public final class WidgetStateStore {
         }
     }
 
+    public double managerLauncherScale() {
+        return WidgetScaleResolver.clampScale(this.config().managerLauncherScale);
+    }
+
+    public void setManagerLauncherScale(double value, boolean persist) {
+        this.config().managerLauncherScale = WidgetScaleResolver.clampScale(value);
+
+        if (persist) {
+            this.saveAction.run();
+        }
+    }
+
+    public double requestedLauncherScale() {
+        return this.managerLauncherScale() * WidgetScaleResolver.automaticGuiScale();
+    }
+
     public WidgetPlacement managerLauncherPosition() {
         var placement = this.config().managerLauncherPosition;
 
