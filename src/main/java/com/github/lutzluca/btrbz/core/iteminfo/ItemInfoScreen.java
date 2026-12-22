@@ -1,16 +1,26 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
-import com.github.lutzluca.btrbz.core.appearance.UiColor;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.PlatformCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
-import com.github.lutzluca.btrbz.core.ui.RestorableVerticalScrollContainer;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
@@ -21,17 +31,6 @@ import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
 import io.vavr.control.Try;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -43,13 +42,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -58,7 +54,7 @@ import org.jetbrains.annotations.Nullable;
  * <p>Keeps fixed header, live quotes, navigation bar, and footer mounted while swapping only
  * the body slot between Order Book, History, and inline Product Search.
  */
-public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
+public final class ItemInfoScreen extends UiScreen {
     private static final int SEARCH_LIMIT = 14;
 
     private final @Nullable Screen parent;
@@ -73,7 +69,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     private final LiveQuoteStrip quotes = new LiveQuoteStrip();
     private final OrderBookDepthTable bookTable;
     private final HistoryView historyView;
-    private final LabelComponent statusLabel = UiComponents.label("", UiStyles.palette().textMuted());
+    private final UiLabel statusLabel = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
     private Tab activeTab;
     private boolean searching;
@@ -86,16 +82,17 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     private boolean dirty = true;
     private boolean openingExternalLink;
 
-    private @Nullable FlowLayout headerTitleSlot;
-    private @Nullable UiButton searchToggleButton;
-    private @Nullable FlowLayout navRow;
-    private @Nullable UiSegmentedControl<Tab> tabControl;
-    private @Nullable UiSegmentedControl<DepthMode> depthControl;
-    private @Nullable UiButton ordersToggleButton;
-    private @Nullable FlowLayout bodySlot;
-    private @Nullable RestorableVerticalScrollContainer<FlowLayout> bookScroll;
+    private @Nullable UiFlow headerTitleSlot;
+    private @Nullable UiKitButton searchToggleButton;
+    private @Nullable UiFlow navRow;
+    private @Nullable UiKitSegmentedControl<Tab> tabControl;
+    private @Nullable UiKitSegmentedControl<DepthMode> depthControl;
+    private @Nullable UiKitButton ordersToggleButton;
+    private @Nullable UiFlow bodySlot;
+    private @Nullable UiFlow footerRow;
+    private @Nullable UiScrollView bookScroll;
     private @Nullable ProductSearchControls searchControls;
-    private @Nullable UiButton coflnetButton;
+    private @Nullable UiKitButton coflnetButton;
 
     private boolean headerRendered;
     private @Nullable ProductIdentity renderedHeaderProduct;
@@ -136,53 +133,43 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     @Override
-    protected @NotNull OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, UIContainers::verticalFlow);
-    }
-
-    @Override
-    protected void build(FlowLayout root) {
-        var palette = UiStyles.palette();
-        root.surface(Surface.flat(palette.screenBackdrop()));
-        root.alignment(HorizontalAlignment.CENTER, VerticalAlignment.CENTER);
+    protected void build(UiFlow root) {
+        var palette = UiTokens.colors();
+        root.surface(UiSurface.flat(palette.scrim()));
+        root.alignment(UiAlign.Horizontal.CENTER, UiAlign.Vertical.CENTER);
 
         int panelWidth = Math.min(620, Math.max(240, this.width - 20));
         int panelHeight = Math.min(440, Math.max(220, this.height - 20));
-        int pad = panelWidth < 400 ? 8 : 12;
-        this.innerWidth = panelWidth - pad * 2;
+        int padX = panelWidth < 400 ? 8 : 12;
+        int padY = panelWidth < 400 ? 6 : 8;
+        this.innerWidth = panelWidth - padX * 2;
 
-        var panel = UIContainers.verticalFlow(Sizing.fixed(panelWidth), Sizing.fixed(panelHeight));
-        panel.padding(Insets.of(pad));
-        panel.gap(7);
-        panel.surface(UiSurfaces.roundedPanel(palette.panelBackground(), 6));
+        var panel = UiFlow.vertical(UiSizing.fixed(panelWidth), UiSizing.fixed(panelHeight));
+        panel.padding(UiInsets.both(padX, padY));
+        panel.gap(6);
+        panel.surface(UiKitSurfaces.roundedPanel(palette.panelBackground(), 6));
         root.child(panel);
 
         // Fixed header row: product icon + name on left, primary-text Search + subtle Close on right.
-        this.headerTitleSlot = UIContainers.horizontalFlow(Sizing.expand(100), Sizing.fixed(20));
-        this.headerTitleSlot.gap(6);
-        this.headerTitleSlot.verticalAlignment(VerticalAlignment.CENTER);
-
-        this.searchToggleButton = UiButton.subtle(
-            Component.literal("Search").withStyle(UiStyles.color(palette.textPrimary())),
-            this::toggleSearch);
-        var closeButton = UiButton.subtle("×", this::onClose);
-        closeButton.horizontalSizing(Sizing.fixed(20));
-        closeButton.tooltip(Component.literal("Close Item Info"));
-
-        var header = UiComponents.row(6, this.headerTitleSlot, this.searchToggleButton, closeButton);
-        panel.child(header);
+        this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(18))
+            .gap(6)
+            .verticalAlignment(UiAlign.Vertical.CENTER);
+        this.searchToggleButton = UiKitButton.subtle("Search", this::toggleSearch);
+        var closeButton = UiKitButton.subtleIcon(
+            UiIcons.CLOSE, 9, Component.literal("Close Item Info"), this::onClose);
+        panel.child(UiFlow.row(this.headerTitleSlot, this.searchToggleButton, closeButton).gap(6));
 
         // Compact single-band live quote strip.
         panel.child(this.quotes);
 
         // Navigation row: flat underline tabs on left, inline Order Book depth controls on right.
-        this.tabControl = UiSegmentedControl.tabs(
+        this.tabControl = UiKitSegmentedControl.tabs(
             List.of(
                 Segment.of(Tab.OrderBook, "Order book"),
                 Segment.of(Tab.History, "History")),
             this.activeTab,
             this::selectTab);
-        this.depthControl = UiSegmentedControl.content(
+        this.depthControl = UiKitSegmentedControl.content(
             List.of(
                 Segment.of(DepthMode.Cumulative, "Depth", Component.literal("Cumulative depth bars")),
                 Segment.of(DepthMode.Relative, "Bars", Component.literal("Per-level quantity bars")),
@@ -194,7 +181,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 this.renderedDepthMode = null;
                 this.dirty = true;
             });
-        this.ordersToggleButton = UiButton.subtle("", () -> {
+        this.ordersToggleButton = UiKitButton.subtle("", () -> {
             this.config.showOrders = !this.config.showOrders;
             this.save.run();
             this.updateOrdersToggleStyle();
@@ -204,24 +191,24 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         this.ordersToggleButton.tooltip(Component.literal("Toggle order count column"));
         this.updateOrdersToggleStyle();
 
-        this.navRow = UiComponents.row(6);
+        this.navRow = UiFlow.horizontal(UiSizing.fill(), UiSizing.fixed(UiTokens.density().controlHeight()))
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(6);
         panel.child(this.navRow);
 
-        // Body slot fills all remaining vertical space.
-        this.bodySlot = UIContainers.verticalFlow(Sizing.fill(100), Sizing.expand(100));
-        this.bodySlot.horizontalAlignment(HorizontalAlignment.CENTER);
+        this.bodySlot = UiFlow.vertical(UiSizing.fill(), UiSizing.expand())
+            .horizontalAlignment(UiAlign.Horizontal.CENTER);
         panel.child(this.bodySlot);
 
-        // Quiet footer row.
-        this.statusLabel.horizontalSizing(Sizing.expand(100));
-        this.statusLabel.maxWidth(Math.max(40, this.innerWidth - 110));
-        this.coflnetButton = UiButton.subtle("View on Coflnet", this::openCoflnetLink);
-        panel.child(UiComponents.row(6, this.statusLabel, this.coflnetButton));
+        this.statusLabel.horizontalSizing(UiSizing.expand());
+        this.coflnetButton = UiKitButton.subtle("View on Coflnet", this::openCoflnetLink);
+        this.coflnetButton.verticalSizing(UiSizing.fixed(14));
+        this.footerRow = UiFlow.row(this.statusLabel, this.coflnetButton).gap(6);
+        panel.child(this.footerRow);
 
-        // Estimate stable body height for immediate initial layout before first mount pass.
-        // Header (20) + Quotes (30) + Nav (20) + Footer (20) + 4 gaps (28) + padding.
-        this.bodyHeight = Math.max(100, panelHeight - pad * 2 - 20 - 30 - 20 - 20 - 28);
-
+        // Measure the fixed rows before sizing the search viewport or chart stack.
+        Objects.requireNonNull(this.uiHost()).ensureLayout();
+        this.bodyHeight = this.bodySlot.height();
         this.headerRendered = false;
         this.renderedHeaderProduct = null;
         this.renderedBookLive = null;
@@ -231,38 +218,32 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
 
     @Override
     public void resize(int width, int height) {
-        double bookOffset = this.bookScroll == null ? 0.0 : this.bookScroll.savedScrollOffset();
+        double bookOffset = this.bookScroll == null ? 0.0 : this.bookScroll.scrollOffset();
         var searchState = this.searchControls == null ? null : this.searchControls.saveViewState();
         super.resize(width, height);
-        if (this.uiAdapter != null) {
-            this.rebuildScreen();
-            if (this.bookScroll != null) {
-                this.bookScroll.restoreScrollOffset(bookOffset);
-            }
-            if (this.searchControls != null && searchState != null) {
-                this.searchControls.restoreViewState(searchState);
-            }
+        if (this.bookScroll != null) {
+            this.bookScroll.restoreScrollOffset(bookOffset);
         }
-    }
-
-    private void rebuildScreen() {
-        var root = this.uiAdapter.rootComponent;
-        this.clearUiFocus();
-        root.clearChildren();
-        this.build(root);
-    }
-
-    private void clearUiFocus() {
-        if (this.uiAdapter != null && this.uiAdapter.rootComponent.focusHandler() != null) {
-            this.uiAdapter.rootComponent.focusHandler().focus(null, UIComponent.FocusSource.MOUSE_CLICK);
+        if (this.searchControls != null && searchState != null) {
+            var host = this.uiHost();
+            if (!searchState.searchFocused() && host != null) {
+                host.focus(null);
+            }
+            this.searchControls.restoreViewState(searchState);
         }
     }
 
     private void mountActiveBody() {
-        if (this.bodySlot == null || this.navRow == null || this.searchToggleButton == null) {
+        var host = this.uiHost();
+        if (host == null || this.bodySlot == null || this.navRow == null || this.searchToggleButton == null) {
             return;
         }
-        this.clearUiFocus();
+        boolean restoreTabFocus = !this.searching
+            && this.session.data().product() != null
+            && this.tabControl != null
+            && host.focused() == this.tabControl;
+        boolean keepKeyboardFocus = host.isKeyboardFocusVisible();
+        host.focus(null);
         this.bodySlot.clearChildren();
         this.navRow.clearChildren();
         this.searchControls = null;
@@ -270,13 +251,19 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
 
         var data = this.session.data();
         boolean hasProduct = data.product() != null;
-        var palette = UiStyles.palette();
-        this.searchToggleButton.setMessage(Component.literal(this.searching && hasProduct ? "Back" : "Search")
+        var palette = UiTokens.colors();
+        this.quotes.visible(!this.searching && hasProduct);
+        if (this.footerRow != null) {
+            this.footerRow.visible(!this.searching && hasProduct);
+        }
+        host.ensureLayout();
+        this.bodyHeight = this.bodySlot.height();
+        this.searchToggleButton.message(Component.literal(this.searching && hasProduct ? "Back" : "Search")
             .withStyle(UiStyles.color(palette.textPrimary())));
 
         if (this.searching || !hasProduct) {
-            this.navRow.child(UiComponents.label("Find a Bazaar product", palette.textSecondary()));
-            int resultHeight = Math.max(60, this.currentBodyHeight() - 36);
+            this.navRow.child(new UiLabel(Component.literal("Find a Bazaar product"), palette.textSecondary()));
+            int resultHeight = Math.max(60, this.bodyHeight - 36);
             this.searchControls = new ProductSearchControls(
                 this.market,
                 this::searchProducts,
@@ -285,31 +272,49 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 this.searchQuery,
                 value -> this.searchQuery = value,
                 product -> this.selectProduct(ProductIdentity.fromIndex(product)));
-            this.bodySlot.child(this.searchControls);
             var controls = this.searchControls;
-            Minecraft.getInstance().schedule(() -> {
-                if (this.searchControls == controls && GameUtils.screen() == this) {
-                    controls.focusSearch();
-                }
-            });
+            this.bodySlot.child(controls);
+            if (host.isCapturingMouse()) {
+                // Mouse dispatch focuses the Search button after its action returns.
+                Minecraft.getInstance().schedule(() -> {
+                    if (this.searchControls == controls && GameUtils.screen() == this) {
+                        controls.focusSearch();
+                    }
+                });
+            } else {
+                controls.focusSearch();
+            }
             return;
         }
 
-        this.navRow.child(this.tabControl).child(UiComponents.spacer());
+        this.navRow.child(this.tabControl).child(UiFlow.spacer());
         if (this.activeTab == Tab.OrderBook) {
-            if (this.innerWidth >= 430 && this.depthControl != null && this.ordersToggleButton != null) {
-                this.navRow.child(this.depthControl).child(this.ordersToggleButton);
+            if (this.depthControl != null && this.ordersToggleButton != null) {
+                if (this.innerWidth >= 430) {
+                    this.navRow.child(this.depthControl).child(this.ordersToggleButton);
+                } else {
+                    var controlsRow = UiFlow.row(this.depthControl, this.ordersToggleButton)
+                        .gap(6)
+                        .margins(UiInsets.of(2, 4, 0, 0));
+                    this.bodySlot.child(controlsRow);
+                }
             }
-            var bookWrap = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-            bookWrap.padding(Insets.top(4));
-            bookWrap.horizontalAlignment(HorizontalAlignment.CENTER);
-            bookWrap.child(this.bookTable);
-            this.bookScroll = new RestorableVerticalScrollContainer<>(Sizing.fill(100), Sizing.fill(100), bookWrap);
-            this.bookScroll.scrollbarThiccness(3);
+            var bookWrap = UiFlow.vertical(UiSizing.fill(), UiSizing.content())
+                .padding(UiInsets.of(4, 0, 0, 0))
+                .horizontalAlignment(UiAlign.Horizontal.CENTER)
+                .child(this.bookTable);
+            this.bookScroll = new UiScrollView(UiSizing.fill(), UiSizing.expand(), bookWrap)
+                .scrollbarThickness(UiTokens.density().scrollbarThickness());
             this.bodySlot.child(this.bookScroll);
+            host.ensureLayout();
             this.renderedBookLive = null;
         } else {
-            this.bodySlot.child(this.historyView);
+            var historyScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), this.historyView)
+                .scrollbarThickness(UiTokens.density().scrollbarThickness());
+            this.bodySlot.child(historyScroll);
+        }
+        if (restoreTabFocus) {
+            host.focus(this.tabControl, keepKeyboardFocus);
         }
     }
 
@@ -383,8 +388,8 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         if (this.ordersToggleButton == null) {
             return;
         }
-        var palette = UiStyles.palette();
-        this.ordersToggleButton.setMessage(Component.literal("Order count")
+        var palette = UiTokens.colors();
+        this.ordersToggleButton.message(Component.literal("Order count")
             .withStyle(UiStyles.color(this.config.showOrders ? palette.textPrimary() : palette.textMuted())));
     }
 
@@ -415,9 +420,12 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         if (this.searchControls != null) {
             this.searchControls.refresh(false);
         } else if (!this.searching && data.product() != null) {
-            int availHeight = this.currentBodyHeight();
+            int availHeight = this.bodyHeight;
             if (this.activeTab == Tab.OrderBook) {
-                this.refreshOrderBook(data, Math.max(60, availHeight - 4));
+                int bookHeight = this.bookScroll != null && this.bookScroll.height() > 0
+                    ? this.bookScroll.height()
+                    : availHeight;
+                this.refreshOrderBook(data, Math.max(60, bookHeight - 4));
             } else {
                 this.historyView.update(data, this.innerWidth, availHeight);
             }
@@ -434,15 +442,15 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         this.headerRendered = true;
         this.renderedHeaderProduct = product;
         this.headerTitleSlot.clearChildren();
-        if (product == null) {
-            this.headerTitleSlot.child(UiComponents.boldLabel("Item Info", UiStyles.palette().textPrimary()));
-            return;
+        if (product != null) {
+            this.market.productStack(product).ifPresent(stack -> this.headerTitleSlot.child(new UiItem(stack, 18)));
         }
-        this.market.productStack(product).ifPresent(stack -> this.headerTitleSlot.child(UiComponents.item(stack, 18)));
-        var title = UiComponents.boldLabel("", UiStyles.palette().textPrimary())
-            .maxWidth(Math.max(60, this.innerWidth - 130));
-        title.text(UiStyles.productName(product.visualName()).copy().withStyle(style -> style.withBold(true)));
-        this.headerTitleSlot.child(title);
+        var name = product == null
+            ? Component.literal("Item Info")
+            : UiStyles.productName(product.visualName());
+        var title = new UiLabel(
+            name.copy().withStyle(style -> style.withBold(true)), UiTokens.colors().textPrimary());
+        this.headerTitleSlot.child(title.horizontalSizing(UiSizing.expand()));
     }
 
     private void refreshOrderBook(ItemInfoSession.Data data, int availHeight) {
@@ -469,10 +477,9 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void updateStatus(ItemInfoSession.Data data) {
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
         if (this.searching || data.product() == null) {
-            this.statusLabel.text(Component.literal("Type to filter Bazaar products, Enter selects first match")
-                .withColor(palette.textMuted()));
+            this.statusLabel.text(Component.empty());
             return;
         }
         if (this.activeTab == Tab.History) {
@@ -490,13 +497,6 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 + (this.innerWidth < 400 ? "" : ", " + actionHint))
             .orElse(data.live().isEmpty() ? "Live order book unavailable" : standaloneHint);
         this.statusLabel.text(Component.literal(text).withColor(palette.textMuted()));
-    }
-
-    private int currentBodyHeight() {
-        if (this.bodySlot != null && this.bodySlot.height() > 20) {
-            return this.bodySlot.height();
-        }
-        return this.bodyHeight;
     }
 
     private static String historyStatus(ItemInfoSession.HistoryState history) {
@@ -528,7 +528,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (event.isEscape() && this.searching && this.session.data().product() != null) {
+        if (InputCompat.isEscapeKey(event) && this.searching && this.session.data().product() != null) {
             this.toggleSearch();
             return true;
         }
@@ -580,7 +580,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     /** Confirmation dialog that closes the Item Info session if dismissed externally without returning. */
-    static final class ExternalLinkConfirmScreen extends ConfirmLinkScreen {
+    static final class ExternalLinkConfirmScreen extends PlatformCompat.CrossVersionConfirmLinkScreen {
         private final ItemInfoScreen owner;
         private final ItemInfoSession session;
         private boolean returningToOwner;
@@ -588,9 +588,9 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
         private ExternalLinkConfirmScreen(ItemInfoScreen owner, ItemInfoSession session, String url) {
             super(confirmed -> {
                 if (confirmed && session.isCurrent()) {
-                    Try.run(() -> Util.getPlatform().openUri(URI.create(url)))
-                        .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link: ")
-                            .withStyle(UiStyles.color(UiColor.Error))
+                    Try.run(() -> PlatformCompat.openUri(URI.create(url)))
+                        .onFailure(_ -> Notifier.notifyPlayer(Component.literal("Could not open link ")
+                            .withStyle(UiStyles.color(UiTokens.colors().error()))
                             .append(Component.literal(url).withStyle(UiStyles.action()))));
                 }
                 owner.openingExternalLink = false;
@@ -602,7 +602,7 @@ public final class ItemInfoScreen extends BaseOwoScreen<FlowLayout> {
                 } else {
                     GameUtils.setScreen(null);
                 }
-            }, url, true);
+            }, URI.create(url), true);
             this.owner = owner;
             this.session = session;
         }

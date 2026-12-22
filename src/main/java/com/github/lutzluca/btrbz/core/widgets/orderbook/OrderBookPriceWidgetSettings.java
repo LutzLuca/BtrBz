@@ -1,18 +1,18 @@
 package com.github.lutzluca.btrbz.core.widgets.orderbook;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
-import io.wispforest.owo.ui.core.UIComponent;
 
 public final class OrderBookPriceWidgetSettings {
     private OrderBookPriceWidgetSettings() {}
 
-    public static UIComponent create(WidgetConfigBinding<OrderBookPriceWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigBinding<OrderBookPriceWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
-            (c, v) -> c.contentWidth = v, 240, 440,
-            "Controls the total width used when both price sides are visible.");
+            (c, v) -> c.contentWidth = v, 140, 440,
+            "Controls the total preferred width of the order book widget.");
 
         WidgetSettingsPanel.integer(panel, "Levels per side", binding, c -> c.visibleRows,
             (c, v) -> c.visibleRows = v, 1, 10,

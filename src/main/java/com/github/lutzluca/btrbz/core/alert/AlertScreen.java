@@ -1,41 +1,38 @@
 package com.github.lutzluca.btrbz.core.alert;
 
-import com.github.lutzluca.btrbz.Assets;
-import java.util.function.BiPredicate;
-import java.util.function.Consumer;
-
-import io.wispforest.owo.ui.core.Color;
-
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
-
-import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
+import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
-import com.github.lutzluca.btrbz.core.ui.RestorableVerticalScrollContainer;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import io.vavr.control.Try;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Surface;
-import io.wispforest.owo.ui.core.UIComponent;
-import io.wispforest.owo.ui.core.VerticalAlignment;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -44,6 +41,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -51,11 +50,10 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Product picking and alert editing share a retained, live market view. */
-public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
+public final class AlertScreen extends UiScreen {
     private static final DateTimeFormatter CAPTURE_TIME = DateTimeFormatter
         .ofPattern("dd MMM, HH:mm", Locale.ENGLISH).withZone(ZoneId.systemDefault());
 
@@ -71,28 +69,27 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     private final List<ActiveQuote> activeQuotes = new ArrayList<>();
 
     private Tab tab;
+    private Tab returnTab;
     private int contentWidth;
     private int resultHeight;
     private String error = "";
-    private long appearanceRevision = UiStyles.appearanceRevision();
     private long marketRevision;
     private long indexRevision;
     private long alertRevision;
 
-    private FlowLayout content;
-    private RestorableVerticalScrollContainer<FlowLayout> scroller;
-    private @Nullable FlowLayout productPane;
+    private UiFlow content;
+    private UiScrollView scroller;
+    private @Nullable UiFlow productPane;
     private @Nullable ProductSearchControls searchControls;
-    private @Nullable FlowLayout alertRows;
-    private @Nullable LabelComponent buyQuote;
-    private @Nullable LabelComponent sellQuote;
-    private @Nullable LabelComponent previewValue;
-    private LabelComponent feedback;
-    private UiButton activeTabButton;
-    private UiButton inboxTabButton;
-    private @Nullable UiButton historyButton;
-    private @Nullable UiButton dismissAllButton;
-    private @Nullable UiButton saveButton;
+    private @Nullable UiFlow alertRows;
+    private @Nullable UiLabel buyQuote;
+    private @Nullable UiLabel sellQuote;
+    private @Nullable UiWrappedLabel previewValue;
+    private UiWrappedLabel feedback;
+    private @Nullable UiKitSegmentedControl<Tab> tabControl;
+    private @Nullable UiKitSegmentedControl<Kind> alertTypeControl;
+    private @Nullable UiKitButton dismissAllButton;
+    private @Nullable UiKitButton saveButton;
 
     public AlertScreen(
         @Nullable Screen parent,
@@ -111,9 +108,13 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
         this.tab = manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active;
+        this.returnTab = this.tab;
     }
 
     public void preselectProduct(IndexedProduct product) {
+        if (this.tab != Tab.Editor) {
+            this.returnTab = this.tab;
+        }
         this.editor.select(this.data.refreshIndexedProduct(Objects.requireNonNull(product, "product")));
         this.tab = Tab.Editor;
     }
@@ -124,80 +125,94 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
 
     public void openInbox() {
         this.tab = Tab.Inbox;
+        this.returnTab = Tab.Inbox;
+    }
+
+    public void openWatching() {
+        this.tab = Tab.Active;
+        this.returnTab = Tab.Active;
     }
 
     @Override
-    protected @NotNull OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, UIContainers::verticalFlow);
-    }
-
-    @Override
-    protected void build(FlowLayout root) {
+    protected void build(UiFlow root) {
+        var colors = UiTokens.colors();
         int width = Math.max(200, Math.min(460, this.width - 24));
-        int height = Math.max(140, Math.min(350, this.height - 96));
-        this.contentWidth = width - 24;
+        int height = Math.max(140, Math.min(395, this.height - 48));
+        this.contentWidth = width - 30;
         boolean columns = width >= 400;
         this.resultHeight = Math.max(48, Math.min(200, height - 150));
 
-        root.surface(Surface.flat(UiStyles.palette().screenBackdrop()));
-        root.alignment(HorizontalAlignment.CENTER, VerticalAlignment.CENTER);
-        var panel = UIContainers.verticalFlow(Sizing.fixed(width), Sizing.fixed(height));
-        panel.surface(UiSurfaces.roundedPanel(UiStyles.palette().panelBackground(), 6));
-        panel.padding(Insets.of(12));
-        panel.gap(8);
+        root.surface(UiSurface.flat(colors.scrim()));
+        root.alignment(UiAlign.Horizontal.CENTER, UiAlign.Vertical.CENTER);
 
-        var title = text(this.tab == Tab.Editor
-            ? this.editor.editingId() == null ? "New alert" : "Edit alert"
-            : this.tab == Tab.History ? "Alert history" : "Alerts", UiStyles.palette().textPrimary()).shadow(true);
-        var close = UiButton.text("×", this::onClose);
-        close.tooltip(Component.literal(this.tab == Tab.Editor ? "Close and discard this draft" : "Close alerts"));
-        close.horizontalSizing(Sizing.fixed(22));
+        var panel = UiFlow.vertical(UiSizing.fixed(width), UiSizing.fixed(height))
+            .padding(UiInsets.of(12))
+            .gap(8);
+        panel.surface(UiKitSurfaces.borderedCard(
+            colors.surface(), colors.border(), UiTokens.density().panelRadius()));
+
+        var title = new UiLabel(
+            Component.literal(this.tab == Tab.Editor
+                ? this.editor.editingId() == null ? "New alert" : "Edit alert"
+                : "Alerts").withStyle(UiStyles.heading()),
+            colors.textPrimary());
+        var close = UiKitButton.subtleIcon(
+            UiIcons.CLOSE, 9,
+            Component.literal(this.tab == Tab.Editor ? "Close and discard this draft" : "Close alerts"),
+            this::onClose);
+
         var heading = row();
         if (this.tab == Tab.Editor) {
-            var cancel = UiButton.text("Cancel", () -> this.defer(() -> {
+            var cancel = UiKitButton.subtle("Cancel", () -> {
                 this.editor.reset();
-                this.switchTab(this.manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active);
-            }));
+                this.switchTab(this.returnTab);
+            });
             cancel.tooltip(Component.literal("Discard this draft and return to your alerts"));
             heading.child(cancel);
         }
-        heading.child(title).child(UiComponents.spacer());
-        panel.child(heading.child(close));
-        this.historyButton = null;
+        heading.child(title).child(UiFlow.spacer()).child(close);
+        panel.child(heading);
+        panel.child(new UiDivider());
+
+        this.tabControl = null;
         this.dismissAllButton = null;
         if (this.tab != Tab.Editor) {
-            this.inboxTabButton = UiButton.text("Inbox", () -> this.defer(() -> this.switchTab(Tab.Inbox)));
-            this.activeTabButton = UiButton.text("Watching", () -> this.defer(() -> this.switchTab(Tab.Active)));
-            var create = UiButton.text("New alert", () -> this.defer(() -> {
+            this.tabControl = UiKitSegmentedControl.tabs(
+                List.of(
+                    Segment.of(Tab.Inbox, this.tabLabel(Tab.Inbox)),
+                    Segment.of(Tab.Active, this.tabLabel(Tab.Active)),
+                    Segment.of(Tab.History, this.tabLabel(Tab.History))),
+                this.tab,
+                this::switchTab);
+            this.tabControl.horizontalSizing(UiSizing.expand(100));
+            var create = UiKitButton.primary("New alert", () -> {
                 this.editor.reset();
+                this.returnTab = this.tab;
                 this.switchTab(Tab.Editor);
                 this.focusSearch();
-            }));
-            var tabs = splitRow(this.inboxTabButton, this.activeTabButton);
-            tabs.horizontalSizing(Sizing.expand(100));
-            panel.child(row(tabs, create));
+            });
+            panel.child(row(this.tabControl, create));
         }
 
-        this.content = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        this.content.gap(8);
-        this.scroller = new RestorableVerticalScrollContainer<>(Sizing.fill(100), Sizing.expand(100), this.content);
-        this.scroller.scrollbarThiccness(3);
+        this.content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 0, 0, 6))
+            .gap(8);
+        this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), this.content)
+            .scrollbarThickness(3);
         panel.child(this.scroller);
-        if (this.tab != Tab.Editor) {
-            this.historyButton = UiButton.text("History", () -> this.defer(() -> this.switchTab(Tab.History)));
-            var footer = row(this.historyButton);
-            if (this.tab == Tab.Inbox) {
-                this.dismissAllButton = UiButton.text("Dismiss all", () -> this.defer(this::dismissAll));
-                this.dismissAllButton
-                    .tooltip(Component.literal("Move these alerts to History and stop their reminders. "
-                        + "Repeating watches resume after dismissal."));
-                footer.child(this.dismissAllButton);
-            }
-            panel.child(footer);
+
+        if (this.tab == Tab.Inbox) {
+            this.dismissAllButton = UiKitButton.text("Dismiss all", this::dismissAll);
+            this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
+                "Move these alerts to History and stop their reminders. "
+                    + "Repeating watches resume after dismissal."));
+            panel.child(row(this.dismissAllButton));
         }
-        this.feedback = text(this.error, UiStyles.palette().error()).maxWidth(this.contentWidth);
-        this.feedback.verticalSizing(this.error.isEmpty() ? Sizing.fixed(0) : Sizing.content());
+
+        this.feedback = new UiWrappedLabel(Component.literal(this.error), colors.error());
+        this.feedback.visible(!this.error.isEmpty());
         panel.child(this.feedback);
+
         root.child(panel);
         this.buildContent(columns);
         this.refreshTabs();
@@ -213,10 +228,11 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         this.buyQuote = null;
         this.sellQuote = null;
         this.previewValue = null;
+        this.alertTypeControl = null;
         this.saveButton = null;
+
         if (this.tab != Tab.Editor) {
-            this.alertRows = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-            this.alertRows.gap(6);
+            this.alertRows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
             this.content.child(this.alertRows);
             this.refreshAlertRows();
         } else {
@@ -230,101 +246,134 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         }
     }
 
-    private FlowLayout buildSettings(boolean columns) {
+    private UiFlow buildSettings(boolean columns) {
+        var colors = UiTokens.colors();
         var settings = card();
-        settings.child(text("Alert type", UiStyles.palette().textPrimary()));
-        settings.child(segments(this.choices(this.editor.mode(), this::switchMode,
-            new Choice<>(Kind.Price, "Price", "Watch the instant buy or sell price."),
-            new Choice<>(Kind.Liquidity, "Liquidity",
+        settings.child(label("Alert type", colors.textSecondary()));
+        this.alertTypeControl = this.segmentedChoices(this.editor.mode(), this::switchMode, List.of(
+            Segment.of(Kind.Price, "Price", Component.literal("Watch the instant buy or sell price.")),
+            Segment.of(Kind.Liquidity, "Liquidity", Component.literal(
                 "Watch quantities within your price limit. Hypixel provides the top 30 orders per side."))));
+        settings.child(this.alertTypeControl);
 
-        var trade = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content()).gap(5);
-        var target = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content()).gap(5);
-        var priceLimit = text("Target price", UiStyles.palette().textPrimary());
+        var trade = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
+        var target = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(5);
+        var priceLimit = label("Target price", colors.textSecondary());
+
         if (this.editor.mode() == Kind.Price) {
-            trade.child(text("Price to watch", UiStyles.palette().textPrimary()));
-            trade.child(segments(this.choices(this.editor.source(), this.editor::source,
-                new Choice<>(PriceSource.Buy, "Buy price", "Lowest sell offer"),
-                new Choice<>(PriceSource.Sell, "Sell price", "Highest buy order"))));
-            target.child(text("Alert when", UiStyles.palette().textPrimary()));
-            target.child(segments(this.choices(this.editor.direction(), this.editor::direction,
-                new Choice<>(Direction.Below, Direction.Below.label(), "At or below your target, including equality"),
-                new Choice<>(Direction.Above, Direction.Above.label(),
-                    "At or above your target, including equality"))));
+            trade.child(label("Price to watch", colors.textSecondary()));
+            trade.child(this.segmentedChoices(this.editor.source(), this.editor::source, List.of(
+                Segment.of(PriceSource.Buy, "Buy price", Component.literal("Lowest sell offer")),
+                Segment.of(PriceSource.Sell, "Sell price", Component.literal("Highest buy order")))));
+            target.child(label("Alert when", colors.textSecondary()));
+            target.child(this.segmentedChoices(this.editor.direction(), this.editor::direction, List.of(
+                Segment.of(Direction.Below, Direction.Below.label(),
+                    Component.literal("At or below your target, including equality")),
+                Segment.of(Direction.Above, Direction.Above.label(),
+                    Component.literal("At or above your target, including equality")))));
         } else {
-            trade.child(text("I want to", UiStyles.palette().textPrimary()));
+            trade.child(label("I want to", colors.textSecondary()));
             Consumer<LiquiditySide> select = side -> {
                 this.editor.liquiditySide(side);
                 priceLimit.text(Component.literal(side == LiquiditySide.SellOffers
                     ? "Maximum price per item" : "Minimum price per item"));
             };
             select.accept(this.editor.liquiditySide());
-            trade.child(segments(this.choices(this.editor.liquiditySide(), select,
-                new Choice<>(LiquiditySide.SellOffers, "Buy instantly",
-                    "Buy from sell offers at or below your maximum price."),
-                new Choice<>(LiquiditySide.BuyOrders, "Sell instantly",
-                    "Sell to buy orders at or above your minimum price."))));
-            target.child(text("Item quantity", UiStyles.palette().textPrimary()));
-            var quantity = AlertFields.quantity();
-            quantity.setMaxLength(32);
-            quantity.text(this.editor.quantity());
-            quantity.onChanged().subscribe(value -> {
-                this.editor.quantity(value);
+            trade.child(this.segmentedChoices(this.editor.liquiditySide(), select, List.of(
+                Segment.of(LiquiditySide.SellOffers, "Buy instantly",
+                    Component.literal("Buy from sell offers at or below your maximum price.")),
+                Segment.of(LiquiditySide.BuyOrders, "Sell instantly",
+                    Component.literal("Sell to buy orders at or above your minimum price.")))));
+            target.child(label("Item quantity", colors.textSecondary()));
+            var quantity = new UiTextBox("e.g. 1,250")
+                .maxLength(32)
+                .value(this.editor.quantity())
+                .onChanged(value -> {
+                    this.editor.quantity(value);
+                    this.setError("");
+                    this.refreshPreview();
+                });
+            quantity.onBlur(() -> quantity.value(this.editor.formatQuantity()));
+            target.child(quantity);
+        }
+
+        settings.child(columns
+            ? splitRow(trade, target).gap(12)
+            : UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(7).child(trade).child(target));
+
+        var helpIcon = UiIconView.tinted(UiIcons.HELP, 10, 12, colors::textMuted);
+        helpIcon.tooltip(WidgetTooltips.wrapped("""
+            Expressions: Use +, -, *, / and parentheses ().
+            Reference current prices with buy and sell.
+            Examples: buy * 1.1, sell - 10k or 2.5m.
+            Expressions resolve to a fixed target when saved."""));
+        settings.child(row(priceLimit, helpIcon));
+
+        var expression = new UiTextBox("e.g. 1,250 or buy * 1.1")
+            .maxLength(256)
+            .value(this.editor.expression())
+            .onChanged(value -> {
+                this.editor.expression(value);
                 this.setError("");
                 this.refreshPreview();
             });
-            target.child(UiComponents.field(quantity));
+        settings.child(expression);
+
+        settings.child(label("Trigger again", colors.textSecondary()));
+        if (this.contentWidth < 360) {
+            var choices = this.choices(this.editor.lifecycle(), this.editor::lifecycle,
+                new Choice<>(AlertLifecycle.Once, AlertLifecycle.Once.label(), AlertLifecycle.Once.description()),
+                new Choice<>(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(),
+                    AlertLifecycle.Repeat.description()));
+            settings.child(UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(4)
+                .child(choices[0].horizontalSizing(UiSizing.fill(100)))
+                .child(choices[1].horizontalSizing(UiSizing.fill(100))));
+        } else {
+            settings.child(this.segmentedChoices(this.editor.lifecycle(), this.editor::lifecycle, List.of(
+                Segment.of(AlertLifecycle.Once, AlertLifecycle.Once.label(),
+                    Component.literal(AlertLifecycle.Once.description())),
+                Segment.of(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(),
+                    Component.literal(AlertLifecycle.Repeat.description())))));
         }
-        settings.child(columns
-            ? splitRow(trade, target).gap(12)
-            : UIContainers.verticalFlow(Sizing.fill(100), Sizing.content()).child(trade).child(target).gap(7));
-        settings.child(row(priceLimit, Assets.HELP.component(10, Component.literal("""
-            Expressions
-            Use +, -, *, / and parentheses ().
-            Reference current prices with buy and sell.
-            Examples: buy * 1.1, sell - 10k or 2.5m
-            Expressions resolve to a fixed target when saved."""))));
-        var expression = UiComponents.textBox("e.g. 1,250 or buy * 1.1");
-        expression.setMaxLength(256);
-        expression.text(this.editor.expression());
-        expression.onChanged().subscribe(value -> {
-            this.editor.expression(value);
-            this.setError("");
-            this.refreshPreview();
-        });
-        settings.child(UiComponents.field(expression));
-        var choices = this.choices(this.editor.lifecycle(), this.editor::lifecycle,
-            new Choice<>(AlertLifecycle.Once, AlertLifecycle.Once.label(), AlertLifecycle.Once.description()),
-            new Choice<>(AlertLifecycle.Repeat, AlertLifecycle.Repeat.label(), AlertLifecycle.Repeat.description()));
-        settings.child(text("Trigger again", UiStyles.palette().textPrimary()));
-        settings.child(this.contentWidth < 360
-            ? UIContainers.verticalFlow(Sizing.fill(100), Sizing.content()).gap(4)
-                .child(choices[0].horizontalSizing(Sizing.fill(100)))
-                .child(choices[1].horizontalSizing(Sizing.fill(100)))
-            : row(choices));
-        this.previewValue = text("", UiStyles.palette().textPrimary()).maxWidth(this.contentWidth - 16);
-        this.previewValue.margins(Insets.vertical(4));
+
+        this.previewValue = new UiWrappedLabel(Component.empty(), colors.textPrimary());
+        this.previewValue.margins(UiInsets.both(0, 3));
         settings.child(this.previewValue);
-        this.saveButton = UiButton.text(this.editor.editingId() == null ? "Create alert" : "Save changes", this::save);
-        this.saveButton.sizing(Sizing.fill(100), Sizing.fixed(24));
-        settings.child(this.saveButton.primary(true));
+
+        this.saveButton = UiKitButton.primary(
+            this.editor.editingId() == null ? "Create alert" : "Save changes",
+            this::save);
+        this.saveButton.sizing(UiSizing.fill(100), UiSizing.fixed(22));
+        settings.child(this.saveButton);
         return settings;
     }
 
+    private <E> UiKitSegmentedControl<E> segmentedChoices(
+        E selected,
+        Consumer<E> select,
+        List<Segment<E>> segments
+    ) {
+        return UiKitSegmentedControl.fill(segments, selected, value -> {
+            select.accept(value);
+            this.setError("");
+            this.refreshPreview();
+        });
+    }
+
     @SafeVarargs
-    private final <E> UiButton[] choices(E selected, Consumer<E> select, Choice<E>... choices) {
-        var buttons = new UiButton[choices.length];
+    private final <E> UiKitButton[] choices(E selected, Consumer<E> select, Choice<E>... choices) {
+        var buttons = new UiKitButton[choices.length];
         for (int index = 0; index < choices.length; index++) {
             var choice = choices[index];
-            buttons[index] = UiButton.text(choice.label(), () -> this.defer(() -> {
+            buttons[index] = UiKitButton.text(choice.label(), () -> {
                 select.accept(choice.value());
                 for (int item = 0; item < choices.length; item++) {
                     buttons[item].selected(choices[item].value().equals(choice.value()));
                 }
                 this.setError("");
                 this.refreshPreview();
-            })).selected(choice.value().equals(selected));
-            buttons[index].tooltip(Component.literal(choice.description()));
+            }).selected(choice.value().equals(selected));
+            buttons[index].tooltip(WidgetTooltips.wrapped(choice.description()));
         }
         return buttons;
     }
@@ -333,42 +382,46 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         if (this.productPane == null) {
             return;
         }
+        var colors = UiTokens.colors();
         this.productPane.clearChildren();
         this.searchControls = null;
         this.buyQuote = null;
         this.sellQuote = null;
+
         if (this.editor.searching()) {
-            var heading = row(text("Search items", UiStyles.palette().textPrimary()), UiComponents.spacer());
+            var heading = row(label("Search items", colors.textPrimary()), UiFlow.spacer());
             if (this.editor.product() != null) {
-                heading.child(UiButton.text("Cancel", () -> this.defer(this::cancelSearch)));
+                heading.child(UiKitButton.subtle("Cancel", this::cancelSearch));
             }
             this.productPane.child(heading);
             this.searchControls = new ProductSearchControls(this.data,
                 query -> ProductSearchControls.marketResults(this.data, query), this.contentWidth, this.resultHeight,
-                this.editor.query(), this.editor::query, product -> this.defer(() -> this.selectProduct(product)));
+                this.editor.query(), this.editor::query, this::selectProduct);
             this.productPane.child(this.searchControls);
-        } else {
-            var changeItem = UiButton.text("Change item", () -> this.defer(this::beginSearch));
-            var itemInfo = UiButton.text("Item info", this::openItemInfo);
-            var actions = row(itemInfo, changeItem).horizontalSizing(Sizing.content());
-            boolean inline = this.contentWidth >= 360;
-            int nameWidth = this.contentWidth - (inline ? 180 : 16);
-            var product = new ProductSearchRow(this.data, this.editor.product(), nameWidth, false, null);
-            product.horizontalSizing(Sizing.expand(100));
-            if (inline) {
-                this.productPane.child(row(product, actions));
-            } else {
-                this.productPane.child(product).child(actions);
-            }
-            int quoteWidth = this.contentWidth - 16;
-            this.buyQuote = text("", UiStyles.palette().textPrimary()).maxWidth(quoteWidth);
-            this.sellQuote = text("", UiStyles.palette().textPrimary()).maxWidth(quoteWidth);
-            var quotes = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-            quotes.gap(4);
-            quotes.child(this.buyQuote).child(this.sellQuote);
-            this.productPane.child(quotes);
-            this.refreshQuotes();
+            return;
         }
+
+        var changeItem = UiKitButton.text("Change item", this::beginSearch);
+        var itemInfo = UiKitButton.text("Item info", this::openItemInfo);
+        var actions = row(itemInfo, changeItem);
+        actions.horizontalSizing(UiSizing.content());
+        boolean inline = this.contentWidth >= 360;
+        int nameWidth = this.contentWidth - (inline ? 180 : 16);
+        var product = new ProductSearchRow(this.data, this.editor.product(), nameWidth, false, null);
+        product.horizontalSizing(UiSizing.expand(100));
+        if (inline) {
+            this.productPane.child(row(product, actions));
+        } else {
+            this.productPane.child(product).child(actions);
+        }
+
+        int quoteWidth = this.contentWidth - 16;
+        this.buyQuote = new UiLabel(Component.empty(), colors.textPrimary()).maxWidth(quoteWidth);
+        this.sellQuote = new UiLabel(Component.empty(), colors.textPrimary()).maxWidth(quoteWidth);
+        var quotes = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(4);
+        quotes.child(this.buyQuote).child(this.sellQuote);
+        this.productPane.child(quotes);
+        this.refreshQuotes();
     }
 
     private void openItemInfo() {
@@ -403,9 +456,19 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
 
     private void switchMode(Kind mode) {
         if (this.editor.mode() != mode) {
+            var host = this.uiHost();
+            boolean restoreFocus = host != null
+                && this.alertTypeControl != null
+                && host.focused() == this.alertTypeControl;
+            boolean keepKeyboard = host != null && host.isKeyboardFocusVisible();
+            double offset = this.scrollOffset();
             this.editor.mode(mode);
             this.error = "";
             this.rebuild();
+            this.restoreScroll(offset);
+            if (restoreFocus && this.alertTypeControl != null) {
+                host.focus(this.alertTypeControl, keepKeyboard);
+            }
         }
     }
 
@@ -428,8 +491,8 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         }
         if (this.editor.editingId() != null && this.manager.alerts().stream()
             .noneMatch(alert -> alert.id.equals(this.editor.editingId()))) {
-            return Try
-                .failure(new IllegalArgumentException("This alert no longer exists. Cancel the edit to continue."));
+            return Try.failure(new IllegalArgumentException(
+                "This alert no longer exists. Cancel the edit to continue."));
         }
         return Try.success(null);
     }
@@ -441,18 +504,20 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void refreshPreview() {
-        if (this.previewValue == null) {
+        if (this.previewValue == null || this.saveButton == null) {
             return;
         }
         var resolved = this.resolveDraft();
         this.saveButton.active(resolved.isSuccess());
-        this.previewValue.color(Color.ofArgb(UiStyles.palette().textPrimary()));
+        this.previewValue.color(UiTokens.colors().textPrimary());
         if (resolved.isFailure()) {
-            String error = errorMessage(resolved.getCause());
-            this.previewValue.text(Component.literal(this.editor.mode() == Kind.Price
+            String message = errorMessage(resolved.getCause());
+            boolean emptyPrompt = this.editor.mode() == Kind.Price
                 && this.editor.expression().isBlank()
-                && this.editor.hasSelection() ? "Enter your target price" : error));
-            this.saveButton.tooltip(Component.literal(error));
+                && this.editor.hasSelection();
+            this.previewValue.color(emptyPrompt ? UiTokens.colors().textMuted() : UiTokens.colors().warning());
+            this.previewValue.text(Component.literal(emptyPrompt ? "Enter your target price" : message));
+            this.saveButton.tooltip(Component.literal(message));
             return;
         }
         var definition = resolved.get();
@@ -464,13 +529,13 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
                 .withStyle(UiStyles.primary()));
         }
         this.previewValue.text(preview);
-        this.saveButton.tooltip(List.<Component>of());
+        this.saveButton.tooltip((Component) null);
     }
 
     private void save() {
         var result = this.resolveDraft()
-            .flatMap(
-                definition -> this.manager.saveAlert(this.editor.editingId(), definition, this.editor.lifecycle()));
+            .flatMap(definition -> this.manager.saveAlert(
+                this.editor.editingId(), definition, this.editor.lifecycle()));
         if (result.isFailure()) {
             this.setError(errorMessage(result.getCause()));
             this.refreshPreview();
@@ -503,54 +568,52 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             }
         }
         if (this.alertRows.children().isEmpty()) {
-            this.alertRows.child(text(switch (this.tab) {
+            this.alertRows.child(new UiLabel(Component.literal(switch (this.tab) {
                 case Inbox -> "No pending alerts";
                 case Active -> "No watches";
                 default -> "No history";
-            }, UiStyles.palette().textPrimary()).maxWidth(this.contentWidth - 12));
+            }), UiTokens.colors().textMuted()).maxWidth(this.contentWidth - 12));
         }
         this.refreshActiveQuotes();
         this.restoreScroll(offset);
     }
 
-    private FlowLayout activeAlertRow(Alert alert) {
+    private UiFlow activeAlertRow(Alert alert) {
         var product = this.data.refreshIndexedProduct(alert.product);
-        var current = text("", UiStyles.palette().textPrimary());
+        var current = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
         this.activeQuotes.add(new ActiveQuote(alert, current, false));
         return this.alertRow(alert, product, Component.literal(alert.lifecycle.description()), current,
-            UiButton.text("Edit", () -> this.defer(() -> this.edit(alert.id))),
-            UiButton.text("Delete", () -> this.defer(() -> this.delete(alert.id, false))));
+            UiKitButton.text("Edit", () -> this.edit(alert.id)),
+            UiKitButton.text("Delete", () -> this.delete(alert.id, false)));
     }
 
-    private FlowLayout reachedAlertRow(ReachedAlert entry) {
+    private UiFlow reachedAlertRow(ReachedAlert entry) {
         var alert = entry.alert();
         var product = this.data.refreshIndexedProduct(alert.product);
         var observed = AlertNotice.from(entry, product).observation();
-        LabelComponent current = null;
-        var buttons = new ArrayList<UiButton>();
+        UiLabel current = null;
+        var buttons = new ArrayList<UiKitButton>();
         if (entry.pending()) {
-            current = text("", UiStyles.palette().textPrimary());
+            current = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
             this.activeQuotes.add(new ActiveQuote(alert, current, true));
-            buttons.add(UiButton.text("Open Bazaar", () -> this.openBazaar(product)).primary(true));
-            var done = UiButton.text("Dismiss", () -> this.defer(() -> this.dismiss(entry.id())));
-            done.tooltip(Component.literal("Move to History and stop reminders. A repeating watch resumes."));
+            buttons.add(UiKitButton.primary("Open Bazaar", () -> this.openBazaar(product)));
+            var done = UiKitButton.text("Dismiss", () -> this.dismiss(entry.id()));
+            done.tooltip(WidgetTooltips.wrapped(
+                "Move to History and stop reminders. A repeating watch resumes."));
             buttons.add(done);
         } else if (this.manager.alerts().stream().noneMatch(active -> active.matches(alert))) {
-            var again = UiButton.text("Watch again", () -> this.defer(() -> this.watchAgain(entry.id())));
-            again.tooltip(
-                Component
-                    .literal("Create a new alert with this saved condition."));
+            var again = UiKitButton.text("Watch again", () -> this.watchAgain(entry.id()));
+            again.tooltip(Component.literal("Create a new alert with this saved condition."));
             buttons.add(again);
         }
         if (!entry.pending()) {
-            buttons.add(UiButton.text("Delete", () -> this.defer(() -> this.delete(entry.id(), true))));
+            buttons.add(UiKitButton.text("Delete", () -> this.delete(entry.id(), true)));
         }
-        var details = Component.literal("Triggered " + captureTime(entry.reachedAt()) + "\n")
-            .append(observed);
+        var details = Component.literal("Triggered " + captureTime(entry.reachedAt()) + "\n").append(observed);
         if (!entry.pending()) {
             details.append("\nDismissed " + captureTime(entry.dismissedAt()));
         }
-        return this.alertRow(alert, product, details, current, buttons.toArray(UiButton[]::new));
+        return this.alertRow(alert, product, details, current, buttons.toArray(UiKitButton[]::new));
     }
 
     private void openBazaar(IndexedProduct product) {
@@ -560,44 +623,46 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         }
     }
 
-    private FlowLayout alertRow(
+    private UiFlow alertRow(
         Alert alert,
         IndexedProduct product,
         @Nullable Component details,
-        @Nullable LabelComponent current,
-        UiButton... buttons
+        @Nullable UiLabel current,
+        UiKitButton... buttons
     ) {
-        var card = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        card.surface(UiSurfaces.roundedPanel(UiStyles.palette().surfaceRaised(), 4));
-        card.padding(Insets.of(6));
-        card.gap(3);
+        var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(7))
+            .gap(4);
+        card.surface(UiKitSurfaces.raisedCard());
+
         int detailsWidth = this.contentWidth - 18;
         int actionWidth = 0;
         for (var button : buttons) {
-            actionWidth += Minecraft.getInstance().font.width(button.getMessage()) + 16;
+            actionWidth += Minecraft.getInstance().font.width(button.message()) + 16;
         }
         actionWidth += Math.max(0, buttons.length - 1) * 6;
         var conditionText = AlertNotice.conditionText(alert.condition);
         boolean inlineActions = detailsWidth >= Minecraft.getInstance().font.width(conditionText) + actionWidth + 6;
         int textWidth = inlineActions ? detailsWidth - actionWidth - 6 : detailsWidth;
-        var name = new ProductSearchRow(this.data, product, detailsWidth, false, null);
-        card.child(name);
-        var lines = UIContainers.verticalFlow(Sizing.expand(100), Sizing.content());
-        lines.gap(3);
-        var condition = text("", UiStyles.palette().textPrimary()).maxWidth(textWidth);
-        condition.text(conditionText);
+
+        card.child(new ProductSearchRow(this.data, product, detailsWidth, false, null));
+
+        var lines = UiFlow.vertical(UiSizing.expand(100), UiSizing.content()).gap(3);
+        var condition = new UiLabel(conditionText, UiTokens.colors().textPrimary()).maxWidth(textWidth);
         lines.child(condition);
         if (details != null) {
-            condition.tooltip(details);
+            condition.tooltip(WidgetTooltips.wrapped(List.of(details)));
         }
         if (current != null) {
             lines.child(current.maxWidth(textWidth));
         }
-        var actions = row(buttons).horizontalSizing(Sizing.content());
+
+        var actions = row(buttons);
+        actions.horizontalSizing(UiSizing.content());
         if (inlineActions) {
             card.child(row(lines, actions));
         } else {
-            lines.horizontalSizing(Sizing.fill(100));
+            lines.horizontalSizing(UiSizing.fill(100));
             card.child(lines).child(actions);
         }
         return card;
@@ -608,11 +673,12 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             var alert = quote.alert();
             var observation = this.manager.currentObservation(alert);
             if (observation.isEmpty()) {
-                quote.label().text(Component.literal("Waiting for fresh market data.").withStyle(UiStyles.primary()));
+                quote.label().text(Component.literal("Waiting for fresh market data.").withStyle(UiStyles.muted()));
+                quote.label().tooltip((Component) null);
                 continue;
             }
             boolean reached = alert.condition.isReached(observation.get());
-            String state = quote.event() ? reached ? "Still met" : "No longer met" : reached ? "Target met" : "Waiting";
+            String state = quote.event() ? reached ? "Still met" : "No longer met" : reached ? "Target met" : "Now";
             if (!quote.event() && this.manager.awaitingDismissal(alert)) {
                 state = "Paused until dismissed";
             } else if (!quote.event() && alert.waitingForReset()) {
@@ -662,6 +728,9 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             return;
         }
         var selected = alert.get();
+        if (this.tab != Tab.Editor) {
+            this.returnTab = this.tab;
+        }
         this.editor.edit(id, this.data.refreshIndexedProduct(selected.product), selected.condition);
         this.editor.lifecycle(selected.lifecycle);
         this.error = "";
@@ -686,7 +755,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
             } else {
                 this.manager.removeAlert(id);
             }
-        }).onFailure(error -> this.setError(errorMessage(error)));
+        }).onFailure(err -> this.setError(errorMessage(err)));
         this.refreshAlertRows();
         this.refreshTabs();
     }
@@ -695,23 +764,42 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         if (this.tab == tab) {
             return;
         }
+        var host = this.uiHost();
+        boolean restoreTabFocus = host != null
+            && this.tabControl != null
+            && host.focused() == this.tabControl
+            && tab != Tab.Editor;
+        boolean keepKeyboard = host != null && host.isKeyboardFocusVisible();
         this.tab = tab;
+        if (tab != Tab.Editor) {
+            this.returnTab = tab;
+        }
         this.error = "";
         this.rebuild();
+        if (restoreTabFocus && this.tabControl != null) {
+            host.focus(this.tabControl, keepKeyboard);
+        }
     }
 
     private void refreshTabs() {
-        if (this.tab != Tab.Editor) {
-            this.activeTabButton.setMessage(Component.literal("Watching (" + this.manager.alerts().size() + ")"));
-            this.inboxTabButton.setMessage(Component.literal("Inbox (" + this.manager.pendingCount() + ")"));
-            this.activeTabButton.selected(this.tab == Tab.Active);
-            this.inboxTabButton.selected(this.tab == Tab.Inbox);
-            this.historyButton.selected(this.tab == Tab.History);
+        if (this.tab != Tab.Editor && this.tabControl != null) {
+            this.tabControl.updateLabel(Tab.Inbox, this.tabLabel(Tab.Inbox));
+            this.tabControl.updateLabel(Tab.Active, this.tabLabel(Tab.Active));
+            this.tabControl.updateLabel(Tab.History, this.tabLabel(Tab.History));
+            this.tabControl.select(this.tab);
             if (this.dismissAllButton != null) {
                 this.dismissAllButton.active(this.manager.pendingCount() > 0);
-
             }
         }
+    }
+
+    private String tabLabel(Tab candidate) {
+        return switch (candidate) {
+            case Inbox -> "Inbox (" + this.manager.pendingCount() + ")";
+            case Active -> "Watching (" + this.manager.alerts().size() + ")";
+            case History -> "History (" + this.manager.history().size() + ")";
+            case Editor -> "";
+        };
     }
 
     private void captureRevisions() {
@@ -723,16 +811,6 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     @Override
     public void tick() {
         super.tick();
-        if (this.appearanceRevision != UiStyles.appearanceRevision()) {
-            this.appearanceRevision = UiStyles.appearanceRevision();
-            double offset = this.scrollOffset();
-            var search = this.searchControls == null ? null : this.searchControls.saveViewState();
-            this.rebuild();
-            this.restoreScroll(offset);
-            if (this.searchControls != null && search != null) {
-                this.searchControls.restoreViewState(search);
-            }
-        }
         boolean marketChanged = this.marketRevision != this.data.marketChanges().revision();
         boolean indexChanged = this.indexRevision != this.data.indexChanges().revision();
         boolean alertsChanged = this.alertRevision != this.manager.changes().revision();
@@ -780,10 +858,6 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         return super.keyPressed(event);
     }
 
-    private void defer(Runnable action) {
-        this.uiAdapter.rootComponent.queue(action);
-    }
-
     private void focusSearch() {
         if (this.searchControls != null) {
             this.searchControls.focusSearch();
@@ -791,15 +865,21 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     }
 
     private void clearUiFocus() {
-        if (this.uiAdapter != null && this.uiAdapter.rootComponent.focusHandler() != null) {
-            this.uiAdapter.rootComponent.focusHandler().focus(null, UIComponent.FocusSource.MOUSE_CLICK);
+        var host = this.uiHost();
+        if (host != null) {
+            host.focus(null);
         }
     }
 
     private void rebuild() {
+        var host = this.uiHost();
+        if (host == null) {
+            return;
+        }
         this.clearUiFocus();
-        this.uiAdapter.rootComponent.clearChildren();
-        this.build(this.uiAdapter.rootComponent);
+        host.root().clearChildren();
+        this.build(host.root());
+        host.ensureLayout();
     }
 
     @Override
@@ -807,23 +887,19 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         double offset = this.scrollOffset();
         var searchState = this.searchControls == null ? null : this.searchControls.saveViewState();
         super.resize(width, height);
-        if (this.uiAdapter != null) {
-            this.rebuild();
-            this.restoreScroll(offset);
-            if (this.searchControls != null && searchState != null) {
-                this.searchControls.restoreViewState(searchState);
-            }
+        this.restoreScroll(offset);
+        if (this.searchControls != null && searchState != null) {
+            this.searchControls.restoreViewState(searchState);
         }
     }
 
     private double scrollOffset() {
-        return this.scroller == null ? 0.0 : this.scroller.savedScrollOffset();
+        return this.scroller == null ? 0.0 : this.scroller.scrollOffset();
     }
 
     private void restoreScroll(double offset) {
         if (this.scroller != null) {
             this.scroller.restoreScrollOffset(offset);
-            this.scroller.onChildMutated(this.content);
         }
     }
 
@@ -855,50 +931,33 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
     private void setError(String error) {
         this.error = error;
         this.feedback.text(Component.literal(error));
-        this.feedback.verticalSizing(error.isEmpty() ? Sizing.fixed(0) : Sizing.content());
+        this.feedback.visible(!error.isEmpty());
     }
 
-    private static FlowLayout card() {
-        var card = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        card.padding(Insets.of(8));
-        card.gap(7);
-        card.surface(UiSurfaces.roundedPanel(UiStyles.palette().surfaceRaised(), 4));
+    private static UiFlow card() {
+        var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(8))
+            .gap(7);
+        card.surface(UiKitSurfaces.raisedCard());
         return card;
     }
 
-    private static FlowLayout row(UIComponent... children) {
-        var row = UIContainers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        row.gap(6);
-        row.verticalAlignment(VerticalAlignment.CENTER);
-        for (var child : children) {
-            row.child(child);
-        }
-        return row;
+    private static UiFlow row(UiNode... children) {
+        return UiFlow.row(children).gap(6);
     }
 
-    private static FlowLayout segments(UiButton... buttons) {
-        return splitRow(buttons[0], buttons[1]);
+    private static UiFlow splitRow(UiNode first, UiNode second) {
+        first.horizontalSizing(UiSizing.expand(50));
+        second.horizontalSizing(UiSizing.expand(50));
+        return UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(6)
+            .child(first)
+            .child(second);
     }
 
-    private static FlowLayout splitRow(UIComponent first, UIComponent second) {
-        var row = new FlowLayout(Sizing.fill(100), Sizing.content(), FlowLayout.Algorithm.HORIZONTAL) {
-            @Override
-            public void layout(Size space) {
-                int available = Math.max(0, this.width() - this.padding().get().horizontal() - this.gap());
-                int firstWidth = available / 2;
-                first.horizontalSizing(Sizing.fixed(firstWidth));
-                second.horizontalSizing(Sizing.fixed(available - firstWidth));
-                super.layout(space);
-            }
-        };
-        row.gap(6);
-        row.verticalAlignment(VerticalAlignment.CENTER);
-        row.child(first).child(second);
-        return row;
-    }
-
-    private static LabelComponent text(String value, int color) {
-        return UiComponents.label(value, color);
+    private static UiLabel label(String value, int color) {
+        return new UiLabel(Component.literal(value), color);
     }
 
     private static MutableComponent priceLabel(PriceSource source) {
@@ -916,7 +975,7 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
 
     private record Choice<E>(E value, String label, String description) {}
 
-    private record ActiveQuote(Alert alert, LabelComponent label, boolean event) {}
+    private record ActiveQuote(Alert alert, UiLabel label, boolean event) {}
 
     private enum Tab {
         Editor,
@@ -924,5 +983,4 @@ public final class AlertScreen extends BaseOwoScreen<FlowLayout> {
         Inbox,
         History
     }
-
 }

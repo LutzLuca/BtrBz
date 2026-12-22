@@ -9,7 +9,7 @@ public final class OrderBookPriceWidgetConfig {
     }
 
     public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.16, 0.11));
-    public int contentWidth = 400;
+    public int contentWidth = 220;
     public int visibleRows = 8;
     public boolean showOrderCount = true;
     public EmbeddedSideDisplay sideDisplay = EmbeddedSideDisplay.Relevant;

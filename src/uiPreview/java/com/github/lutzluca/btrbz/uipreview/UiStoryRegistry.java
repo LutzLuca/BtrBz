@@ -3,68 +3,28 @@ package com.github.lutzluca.btrbz.uipreview;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
 import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceConfig;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceManager;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceScreen;
-import com.github.lutzluca.btrbz.core.appearance.ThemePreset;
-import com.github.lutzluca.btrbz.core.appearance.UiTheme;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
 /** Single code-first registry of all UI preview stories. */
 public final class UiStoryRegistry {
+    private static final String SCENE_PREFIX = "scene/";
     private static final FeatureRuntime PREVIEW_RUNTIME = new FeatureRuntime(
         new Activation(() -> false, () -> false, _ -> {}),
         new BazaarData(), () -> {}, () -> {}, () -> {}, () -> {});
-
-    private static final List<SceneSpec> SCENES = List.of(
-        new SceneSpec(
-            "scene/bazaar-main",
-            "Bazaar: Main Menu",
-            List.of("tracked_orders_list", "bookmarks", "order_limit", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/bazaar-item",
-            "Bazaar: Item View",
-            List.of("tracked_orders_list", "bookmarks", "product_context", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/bazaar-orders",
-            "Bazaar: Manage Orders",
-            List.of("order_value", "bookmarks", "alerts"),
-            Map.of(),
-            true),
-        new SceneSpec(
-            "scene/sign-entry",
-            "Sign: Price & Presets",
-            List.of("order_book_price", "order_presets"),
-            Map.of("order_presets", "sign"),
-            false));
-
-    public record SceneSpec(
-        String id,
-        String title,
-        List<String> widgetPaths,
-        Map<String, String> profileOverrides,
-        boolean showContainerGuide
-    ) {}
 
     public record ResolvedScene(
         List<WidgetDefinition<?, ?, ?>> widgets,
@@ -79,30 +39,15 @@ public final class UiStoryRegistry {
     }
 
     static @Nullable ResolvedScene resolveScene(String storyId) {
-        var spec = SCENES.stream().filter(scene -> scene.id().equals(storyId)).findFirst().orElse(null);
+        if (!storyId.startsWith(SCENE_PREFIX)) {
+            return null;
+        }
+        var spec = WidgetScenarios.findSpecific(storyId.substring(SCENE_PREFIX.length()));
         if (spec == null) {
             return null;
         }
-        return resolveScene(spec);
-    }
-
-    private static ResolvedScene resolveScene(SceneSpec spec) {
-        var allWidgets = BtrBz.widgetRuntime().registry().all();
-        var widgets = new ArrayList<WidgetDefinition<?, ?, ?>>();
-        var profiles = new LinkedHashMap<WidgetId, String>();
-        for (var path : spec.widgetPaths()) {
-            for (var widget : allWidgets) {
-                if (widget.getId().identifier().getPath().equals(path)) {
-                    widgets.add(widget);
-                    String override = spec.profileOverrides().get(path);
-                    if (override != null) {
-                        profiles.put(widget.getId(), override);
-                    }
-                    break;
-                }
-            }
-        }
-        return new ResolvedScene(List.copyOf(widgets), Map.copyOf(profiles), spec.showContainerGuide());
+        var resolved = WidgetScenarios.resolve(spec, BtrBz.widgetRuntime().registry().all());
+        return new ResolvedScene(resolved.widgets(), resolved.profiles(), resolved.containerGuide());
     }
 
     public static List<UiStory> all() {
@@ -118,18 +63,18 @@ public final class UiStoryRegistry {
                 parent -> StorySurfaces.widget(widget, PREVIEW_RUNTIME, parent)));
         }
 
-        for (var spec : SCENES) {
+        for (var spec : WidgetScenarios.SPECIFIC) {
             stories.add(new UiStory(
-                spec.id(),
+                SCENE_PREFIX + spec.id(),
                 UiStory.Category.Scenes,
-                spec.title(),
+                spec.storyTitle(),
                 parent -> {
-                    var resolved = resolveScene(spec);
+                    var resolved = WidgetScenarios.resolve(spec, registry.all());
                     return StorySurfaces.scene(
-                        spec.title(),
+                        spec.storyTitle(),
                         resolved.widgets(),
-                        resolved.profileOverrides(),
-                        resolved.showContainerGuide(),
+                        resolved.profiles(),
+                        resolved.containerGuide(),
                         PREVIEW_RUNTIME,
                         parent);
                 }));
@@ -156,9 +101,11 @@ public final class UiStoryRegistry {
             "screen/alerts-watching",
             UiStory.Category.Screens,
             "Alerts: Watching",
-            parent -> StorySurfaces.nativeScreen(
-                () -> AlertPreviewFixtures.create(parent, true),
-                screen -> StorySurfaces.pressButton(screen, "Watching"))));
+            parent -> StorySurfaces.nativeScreen(() -> {
+                var screen = AlertPreviewFixtures.create(parent, true);
+                screen.openWatching();
+                return screen;
+            }, _ -> {})));
 
         stories.add(new UiStory(
             "screen/alerts-editor",
@@ -171,30 +118,6 @@ public final class UiStoryRegistry {
             }, _ -> {})));
 
         stories.add(new UiStory(
-            "screen/appearance-basics",
-            UiStory.Category.Screens,
-            "Appearance: Basics",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, false),
-                _ -> {})));
-
-        stories.add(new UiStory(
-            "screen/appearance-colors",
-            UiStory.Category.Screens,
-            "Appearance: Colors",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, false),
-                screen -> StorySurfaces.pressButton(screen, "Colors"))));
-
-        stories.add(new UiStory(
-            "screen/appearance-library",
-            UiStory.Category.Screens,
-            "Appearance: Library",
-            parent -> StorySurfaces.nativeScreen(
-                () -> createAppearanceScreen(parent, true),
-                screen -> StorySurfaces.pressButton(screen, "Theme 3"))));
-
-        stories.add(new UiStory(
             "screen/widget-manager",
             UiStory.Category.Screens,
             "Widget Manager",
@@ -202,9 +125,8 @@ public final class UiStoryRegistry {
                 () -> new WidgetManagementScreen(
                     parent,
                     BtrBz.widgetRuntime().registry(),
-                    new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {}),
-                    PREVIEW_RUNTIME,
-                    owner -> createAppearanceScreen(owner, false)),
+                    WidgetStateStore.isolated(new WidgetsConfig()),
+                    PREVIEW_RUNTIME),
                 _ -> {})));
 
         stories.add(new UiStory(
@@ -254,60 +176,43 @@ public final class UiStoryRegistry {
         if (query == null || query.isBlank()) {
             return stories;
         }
-        String needle = query.trim().toLowerCase(Locale.ROOT);
+        var needles = new ArrayList<String>();
+        for (var part : query.split(",")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) {
+                needles.add(trimmed);
+            }
+        }
+        if (needles.isEmpty()) {
+            return stories;
+        }
         return stories.stream()
-            .filter(story -> story.id().toLowerCase(Locale.ROOT).contains(needle)
-                || story.title().toLowerCase(Locale.ROOT).contains(needle))
+            .filter(story -> {
+                String id = story.id().toLowerCase(Locale.ROOT);
+                String title = story.title().toLowerCase(Locale.ROOT);
+                for (var needle : needles) {
+                    if (id.contains(needle) || title.contains(needle)) {
+                        return true;
+                    }
+                }
+                return false;
+            })
             .toList();
     }
 
-    public static ThemePreset resolveTheme(@Nullable String name) {
-        if (name == null || name.isBlank()) {
-            return ThemePreset.BtrBzDark;
-        }
-        String needle = name.trim().toLowerCase(Locale.ROOT);
-        for (var preset : ThemePreset.values()) {
-            if (preset.name().toLowerCase(Locale.ROOT).equals(needle)
-                || preset.theme().name().toLowerCase(Locale.ROOT).equals(needle)) {
-                return preset;
-            }
-        }
-        throw new IllegalArgumentException("Unknown theme preset: " + name);
-    }
-
-    public static ConfigBackup applyPreviewConfig(UiTheme theme, boolean resetWidgets) {
+    public static ConfigBackup applyPreviewConfig(boolean resetWidgets) {
         var config = ConfigStore.get().config();
-        var backup = new ConfigBackup(config.widgets, config.appearance);
+        var backup = new ConfigBackup(config.widgets);
         if (resetWidgets) {
             config.widgets = new WidgetsConfig();
         }
-        config.appearance = new AppearanceConfig();
-        config.appearance.theme = theme;
-        UiStyles.configure(theme);
         return backup;
     }
 
     public static void restoreConfig(ConfigBackup backup) {
         var config = ConfigStore.get().config();
         config.widgets = backup.widgets();
-        config.appearance = backup.appearance();
-        UiStyles.configure(backup.appearance().theme);
     }
 
-    public record ConfigBackup(WidgetsConfig widgets, AppearanceConfig appearance) {}
-
-    private static Screen createAppearanceScreen(@Nullable Screen parent, boolean populateLibrary) {
-        var appearance = new AppearanceConfig();
-        appearance.theme = ConfigStore.get().config().appearance.theme;
-        if (populateLibrary) {
-            for (int index = 1; index <= 4; index++) {
-                appearance.savedThemes.add(appearance.theme.withName("Theme " + index));
-            }
-        }
-        return new AppearanceScreen(
-            parent,
-            new AppearanceManager(() -> appearance, () -> {}),
-            null,
-            BtrBz.widgetRuntime().registry());
-    }
+    public record ConfigBackup(WidgetsConfig widgets) {}
 }

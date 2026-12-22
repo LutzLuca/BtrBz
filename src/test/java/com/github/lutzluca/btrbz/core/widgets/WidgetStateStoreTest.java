@@ -50,7 +50,7 @@ class WidgetStateStoreTest {
         store.resetManagerLauncherPosition(true);
 
         Assertions.assertFalse(config.managerLauncherVisible);
-        Assertions.assertEquals(WidgetPlacement.topLeft(0.0, 1.0), config.managerLauncherPosition);
+        Assertions.assertEquals(WidgetPlacement.topLeft(0.0, 0.0), config.managerLauncherPosition);
         Assertions.assertEquals(1, saves.get());
     }
 

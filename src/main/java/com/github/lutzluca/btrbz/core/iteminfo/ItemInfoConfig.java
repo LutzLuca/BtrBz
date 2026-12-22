@@ -25,7 +25,7 @@ public final class ItemInfoConfig {
     @SerialEntry
     public VolumeMetric volumeMetric = VolumeMetric.MovingWeek;
     @SerialEntry
-    public OrderBookDepthTable.DepthMode depth = OrderBookDepthTable.DepthMode.Cumulative;
+    public OrderBookDepthTable.DepthMode depth = OrderBookDepthTable.DepthMode.Hidden;
     @SerialEntry
     public boolean showOrders = true;
 

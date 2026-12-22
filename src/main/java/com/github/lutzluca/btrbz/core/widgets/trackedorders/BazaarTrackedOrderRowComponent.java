@@ -1,63 +1,53 @@
 package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 
-import com.github.lutzluca.btrbz.core.ui.UiText;
-
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
-import com.github.lutzluca.btrbz.core.widgets.WidgetMath;
+import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
-import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseParentUIComponent;
-import io.wispforest.owo.ui.component.ItemComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
+import java.util.List;
+import java.util.Objects;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.function.Consumer;
-
 /** Full-name tracked-order row with an optional, layout-stable live fill bar. */
-final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
-    static final int STANDARD_HEIGHT = 23;
-    static final int COMPACT_HEIGHT = 16;
+final class BazaarTrackedOrderRowComponent extends UiNode {
+    static final int STANDARD_HEIGHT = 26;
+    static final int COMPACT_HEIGHT = 17;
     private static final int STANDARD_ICON_SIZE = 16;
     private static final int COMPACT_ICON_SIZE = 12;
     private static final int TEXT_GAP = WidgetLayoutTokens.ORDER_TEXT_GAP;
-    private static final int STANDARD_PROGRESS_HEIGHT = 1;
+    private static final int STANDARD_PROGRESS_HEIGHT = 2;
     private static final int COMPACT_PROGRESS_HEIGHT = 1;
 
-    private final BazaarTrackedOrderListComponent list;
-    private @Nullable ItemComponent item;
+    private final UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list;
+    private @Nullable UiItem item;
 
     private BazaarWidgetViewData.Order order;
     private TrackedOrdersWidgetConfig options;
     private Component productName;
-    private int index;
-
-    private boolean reorderable;
     private boolean interactive;
-    private Consumer<TrackedOrdersAction> actions;
+    private boolean reserveScrollbarSpace;
 
     private @Nullable BazaarWidgetViewData.Order lastOrder;
     private @Nullable TrackedOrdersWidgetConfig.Snapshot lastOptions;
-    private int lastIndex = -1;
     private boolean lastInteractive;
+    private boolean lastReserveScrollbarSpace;
     private boolean initialized;
 
     private @Nullable DrawLayout drawLayout;
@@ -72,35 +62,30 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         @Nullable Component marketText, int marketX
     ) {}
 
-    private final RetainedTextRow retainedText = new RetainedTextRow();
+    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
     BazaarTrackedOrderRowComponent(
-        BazaarTrackedOrderListComponent list,
+        UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list,
         BazaarWidgetViewData.Order order,
         TrackedOrdersWidgetConfig options,
         List<Component> tooltip,
-        int index,
         boolean interactive,
-        Consumer<TrackedOrdersAction> actions
+        boolean reserveScrollbarSpace
     ) {
-        super(Sizing.fill(100), Sizing.fixed(
-            options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact ? COMPACT_HEIGHT : STANDARD_HEIGHT));
         this.list = list;
+        this.sizing(UiSizing.fill(100), UiSizing.fixed(
+            options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact ? COMPACT_HEIGHT : STANDARD_HEIGHT));
 
-        this.allowOverflow(true);
-
-        this.update(order, options, tooltip, index, interactive, actions);
+        this.update(order, options, tooltip, interactive, reserveScrollbarSpace);
     }
 
     void update(
         BazaarWidgetViewData.Order order,
         TrackedOrdersWidgetConfig options,
         List<Component> tooltip,
-        int index,
         boolean interactive,
-        Consumer<TrackedOrdersAction> actions
+        boolean reserveScrollbarSpace
     ) {
-        this.actions = actions;
         this.order = order;
         this.options = options;
 
@@ -109,46 +94,46 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         if (this.initialized
             && order == this.lastOrder
             && optionsSnapshot.equals(this.lastOptions)
-            && index == this.lastIndex
-            && interactive == this.lastInteractive) {
+            && interactive == this.lastInteractive
+            && reserveScrollbarSpace == this.lastReserveScrollbarSpace) {
             return;
         }
 
         this.drawLayout = null;
-
         boolean layoutChanged = this.lastOptions == null || this.lastOptions.layout() != optionsSnapshot.layout();
 
         this.productName = UiStyles.productName(order.nativeName(), false);
-        this.index = index;
-        this.reorderable = interactive && options.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
         this.interactive = interactive;
+        this.reserveScrollbarSpace = reserveScrollbarSpace;
 
         int iconSize = options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact
             ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE;
 
+        var previousItem = this.item;
         this.item = BazaarUi.reconcileItem(this.item, order.itemStack(), iconSize);
-
-        if (layoutChanged && this.item != null) {
-            this.item.sizing(Sizing.fixed(iconSize), Sizing.fixed(iconSize));
+        if (this.item != previousItem) {
+            if (this.item != null) {
+                this.attachChild(this.item);
+            }
+            this.invalidateLayout();
         }
 
         if (layoutChanged) {
-            this.verticalSizing(Sizing.fixed(
+            this.verticalSizing(UiSizing.fixed(
                 options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact ? COMPACT_HEIGHT : STANDARD_HEIGHT));
         }
 
         this.tooltip(interactive ? WidgetTooltips.wrapped(tooltip) : List.of());
-        this.updateLayout();
 
         this.initialized = true;
         this.lastOrder = order;
         this.lastOptions = optionsSnapshot;
-        this.lastIndex = index;
         this.lastInteractive = interactive;
+        this.lastReserveScrollbarSpace = reserveScrollbarSpace;
     }
 
     @Override
-    public void layout(Size space) {
+    protected void onLayout() {
         if (this.item == null) {
             return;
         }
@@ -158,92 +143,52 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         int progressHeight = compact ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
         int iconX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
 
-        this.itemComponent().inflate(Size.of(iconSize, iconSize));
-        this.itemComponent().mount(
-            this,
+        this.itemComponent().layout(
             iconX,
-            this.y + Math.max(0, (this.height - progressHeight - iconSize) / 2));
+            this.y + Math.max(0, (this.height - progressHeight - iconSize) / 2),
+            iconSize,
+            iconSize);
     }
 
     @Override
-    public List<UIComponent> children() {
+    public List<UiNode> children() {
         return this.item == null ? List.of() : List.of(this.itemComponent());
-    }
-
-    @Override
-    public ParentUIComponent removeChild(UIComponent child) {
-        throw new UnsupportedOperationException("Tracked row owns its item component");
-    }
-
-    @Override
-    public boolean canFocus(FocusSource source) {
-        return this.reorderable && source == FocusSource.MOUSE_CLICK;
-    }
-
-    @Override
-    public boolean onMouseDown(MouseButtonEvent click, boolean doubled) {
-        if (!this.reorderable || click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
-            return super.onMouseDown(click, doubled);
-        }
-
-        return this.list.beginDrag(this.order.id(), this.index);
-    }
-
-    @Override
-    public boolean onMouseDrag(MouseButtonEvent click, double deltaX, double deltaY) {
-        if (!this.reorderable || !this.list.trackingDrag(this.order.id())) {
-            return false;
-        }
-
-        this.list.dragPointer(this.y + (int) click.y());
-
-        return true;
-    }
-
-    @Override
-    public boolean onMouseUp(MouseButtonEvent click) {
-        if (!this.reorderable || !this.list.trackingDrag(this.order.id())) {
-            return false;
-        }
-
-        var result = this.list.finishDrag().orElse(null);
-
-        if (result == null) {
-            return false;
-        }
-
-        if (result.moved()) {
-            this.actions.accept(new TrackedOrdersAction.Reorder(result.key(), result.dropIndex()));
-        }
-
-        return true;
     }
 
     @Override
     public boolean shouldDrawTooltip(double mouseX, double mouseY) {
         return this.interactive
-            && this.list.isHovered(this.order.id())
+            && !this.list.isDragging()
+            && !this.list.scrollbarCaptured()
             && super.shouldDrawTooltip(mouseX, mouseY);
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-
-        boolean hovered = this.interactive && this.list.isHovered(this.order.id());
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
+        }
+        boolean dragged = this.order.id().equals(this.list.draggedKey());
+        boolean hovered = this.interactive
+            && !this.list.isDragging()
+            && !this.list.scrollbarCaptured()
+            && this.isInBoundingBox(mouseX, mouseY);
 
         if (hovered) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowHover());
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
         }
 
-        if (this.list.dragging(this.order.id())) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowDrag());
+        if (dragged) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowSelected());
         } else if (this.order.status() == BazaarWidgetViewData.OrderStatus.Undercut) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().undercutRow());
+            graphics.fill(this.x, this.y + 1, this.x + 2, this.y + this.height - 1,
+                UiTokens.colors().warning());
         }
+
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         if (this.item != null) {
-            this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, List.of(this.itemComponent()));
+            this.itemComponent().draw(graphics, mouseX, mouseY, partialTick, delta);
         }
 
         if (this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact) {
@@ -255,7 +200,7 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         this.drawProgress(graphics);
     }
 
-    private void drawStandard(OwoUIGraphics graphics) {
+    private void drawStandard(GuiGraphicsExtractor graphics) {
         long revision = TextRenderRevision.current();
 
         if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
@@ -268,42 +213,41 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         var font = Minecraft.getInstance().font;
 
         int x = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-
         if (this.item != null) {
             x += STANDARD_ICON_SIZE + TEXT_GAP;
         }
 
         this.retainedText.begin();
 
+        int firstY = this.y + 2;
         this.retainedText.draw(graphics, font, layout.productText(),
-            x, this.y + 1, UiStyles.palette().textPrimary(), false);
+            x, firstY, UiTokens.colors().textPrimary(), false);
         this.retainedText.draw(graphics, font, layout.status().getVisualOrderText(),
-            this.x + layout.statusX(), this.y + 1, UiStyles.argb(this.order.status().role()), false);
+            this.x + layout.statusX(), firstY, UiStyles.argb(this.order.status().role()), false);
         this.retainedText.draw(graphics, font, layout.side().getVisualOrderText(),
-            this.x + layout.sideX(), this.y + 1, UiStyles.argb(this.order.side().role()), false);
+            this.x + layout.sideX(), firstY, UiStyles.argb(this.order.side().role()), false);
 
-        int secondY = this.y + 1 + font.lineHeight + WidgetLayoutTokens.LINE_GAP;
+        int secondY = firstY + font.lineHeight + WidgetLayoutTokens.LINE_GAP;
 
         if (layout.identityText() != null) {
             this.retainedText.draw(graphics, font, layout.identityText(),
-                x, secondY, UiStyles.palette().textSecondary(), false);
+                x, secondY, UiTokens.colors().textSecondary(), false);
         }
 
         if (layout.marketText() != null) {
             this.retainedText.draw(graphics, font, layout.marketText().getVisualOrderText(),
-                this.x + layout.marketX(), secondY, UiStyles.palette().textSecondary(), false);
+                this.x + layout.marketX(), secondY, UiTokens.colors().textSecondary(), false);
         }
     }
 
     private DrawLayout computeStandardLayout() {
         var font = Minecraft.getInstance().font;
         int x = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-
         if (this.item != null) {
             x += STANDARD_ICON_SIZE + TEXT_GAP;
         }
 
-        int right = this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
 
         var side = Component.literal(this.order.side().label());
         int sideX = right - font.width(side);
@@ -327,7 +271,7 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
             marketX);
     }
 
-    private void drawCompact(OwoUIGraphics graphics) {
+    private void drawCompact(GuiGraphicsExtractor graphics) {
         long revision = TextRenderRevision.current();
 
         if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
@@ -341,7 +285,6 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
 
         int textY = this.y + Math.max(0, (this.height - COMPACT_PROGRESS_HEIGHT - font.lineHeight) / 2);
         int x = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-
         if (this.item != null) {
             x += COMPACT_ICON_SIZE + TEXT_GAP;
         }
@@ -349,7 +292,7 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         this.retainedText.begin();
 
         this.retainedText.draw(graphics, font, layout.productText(),
-            x, textY, UiStyles.palette().textPrimary(), false);
+            x, textY, UiTokens.colors().textPrimary(), false);
         this.retainedText.draw(graphics, font, layout.status().getVisualOrderText(),
             this.x + layout.statusX(), textY, UiStyles.argb(this.order.status().role()), false);
         this.retainedText.draw(graphics, font, layout.side().getVisualOrderText(),
@@ -359,12 +302,11 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
     private DrawLayout computeCompactLayout() {
         var font = Minecraft.getInstance().font;
         int x = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-
         if (this.item != null) {
             x += COMPACT_ICON_SIZE + TEXT_GAP;
         }
 
-        int right = this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
 
         var side = Component.literal(this.order.side().label());
         int sideX = right - font.width(side);
@@ -376,32 +318,33 @@ final class BazaarTrackedOrderRowComponent extends BaseParentUIComponent {
         return new DrawLayout(side, sideX, status, statusX, productText, null, null, 0);
     }
 
-    private void drawProgress(OwoUIGraphics graphics) {
+    private void drawProgress(GuiGraphicsExtractor graphics) {
         if (this.order.liveProgress().isEmpty()) {
             return;
         }
 
         var progress = this.order.liveProgress().orElseThrow();
-        int progressHeight = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact
-            ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
-        int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        int right = this.x + this.width - WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        int top = this.y + this.height - progressHeight;
+        boolean compact = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact;
+        int progressHeight = compact ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
+        int iconOffset = this.item == null ? 0 : (compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE) + TEXT_GAP;
+        int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + iconOffset;
+        int right = this.x + this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
+        int top = this.y + this.height - progressHeight - 1;
 
-        graphics.fill(left, top, right, top + progressHeight, UiStyles.palette().progressTrack());
+        graphics.fill(left, top, right, top + progressHeight, UiTokens.colors().progressTrack());
         graphics.fill(left, top, left + progressFillWidth(right - left, progress.fraction()),
-            top + progressHeight, UiStyles.palette().progressFill());
+            top + progressHeight, UiStyles.argb(this.order.side().role()));
     }
 
     static int progressFillWidth(int availableWidth, double fraction) {
-        return WidgetMath.portion(availableWidth, fraction);
+        return UiMath.portion(availableWidth, fraction);
     }
 
     TrackedOrderId orderId() {
         return this.order.id();
     }
 
-    private ItemComponent itemComponent() {
+    private UiItem itemComponent() {
         return Objects.requireNonNull(this.item, "item");
     }
 }

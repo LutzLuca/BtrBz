@@ -1,28 +1,27 @@
 package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
-
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.ScrollOffsetView;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import java.util.function.Consumer;
+import net.minecraft.network.chat.Component;
 
 final class BookmarksWidgetView implements
     WidgetView<BookmarksWidgetData.Snapshot, BookmarksWidgetConfig, BookmarksAction>,
     ScrollOffsetView {
-    private final FlowLayout root = BazaarUi.panel(1);
-    private final LabelComponent title = UiComponents.label("Bookmarks", UiStyles.palette().textPrimary());
+    private final UiFlow root = BazaarUi.panel(1);
+    private final UiLabel title = new UiLabel(
+        Component.literal("Bookmarks").withStyle(UiStyles.heading()),
+        UiTokens.colors().textPrimary());
 
     private final BazaarBookmarkListComponent list = new BazaarBookmarkListComponent();
-
     private final BookmarkAdditionTracker additions = new BookmarkAdditionTracker();
 
     BookmarksWidgetView() {
@@ -31,7 +30,7 @@ final class BookmarksWidgetView implements
     }
 
     @Override
-    public UIComponent root() {
+    public UiNode root() {
         return this.root;
     }
 
@@ -52,7 +51,7 @@ final class BookmarksWidgetView implements
         WidgetSession session,
         Consumer<BookmarksAction> actions
     ) {
-        this.root.horizontalSizing(Sizing.fixed(config.contentWidth));
+        this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
         boolean added = this.additions.update(
             data.bookmarks().stream().map(BookmarksWidgetData.Bookmark::productId).toList());

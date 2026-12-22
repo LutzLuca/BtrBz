@@ -23,7 +23,6 @@ public class Commands {
         Runnable openAlertScreen,
         Consumer<String> openItemInfo,
         Runnable openConfigScreen,
-        Runnable openThemeScreen,
         Function<Boolean, String> setEnabled
     ) {
         var rootCommand = ClientCommands.literal("btrbz").executes(_ -> {
@@ -39,10 +38,6 @@ public class Commands {
             return 1;
         }));
         rootCommand.then(WidgetCommand.build(widgetRuntime));
-        rootCommand.then(ClientCommands.literal("theme").executes(_ -> {
-            openThemeScreen.run();
-            return 1;
-        }));
         rootCommand.then(AlertCommand.build(openAlertScreen, alertManager));
         rootCommand.then(ItemInfoCommand.build(openItemInfo));
         rootCommand.then(ConversionCommand.build(bazaarData));

@@ -1,13 +1,13 @@
 package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
-import io.wispforest.owo.ui.core.UIComponent;
 
 public final class TrackedOrdersWidgetSettings {
     private TrackedOrdersWidgetSettings() {}
 
-    public static UIComponent create(WidgetConfigBinding<TrackedOrdersWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigBinding<TrackedOrdersWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,

@@ -54,8 +54,6 @@ import com.github.lutzluca.btrbz.core.widgets.cache.MemoizedWidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.UtcDayTracker;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceManager;
-import com.github.lutzluca.btrbz.core.appearance.AppearanceScreen;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage;
@@ -77,6 +75,7 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.mojang.serialization.Codec;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -89,6 +88,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -217,7 +217,6 @@ public class BtrBz implements ClientModInitializer {
         instance = this;
         var configStore = ConfigStore.get();
         configStore.load();
-        var appearance = new AppearanceManager(() -> configStore.config().appearance, configStore::save);
         this.activation = new Activation(
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
@@ -226,8 +225,26 @@ public class BtrBz implements ClientModInitializer {
         var messageDispatcher = new BazaarMessageDispatcher();
         this.utcDayTracker = new UtcDayTracker();
         this.clipboardTracker = new ClipboardTracker(
-            () -> Minecraft.getInstance().keyboardHandler.getClipboard());
-        this.purseTracker = new PurseTracker(GameUtils::getPurse);
+            () -> Minecraft.getInstance().keyboardHandler.getClipboard(),
+            () -> {
+                var presets = configStore.config().widgets.orderPresets;
+                return presets.frame.enabled && presets.clipboard
+                    && (ScreenTracker.inBazaar()
+                        || (this.activation.isActive()
+                            && GameUtils.screen() instanceof SignEditScreen));
+            });
+        this.purseTracker = new PurseTracker(
+            GameUtils::getPurse,
+            () -> configStore.config().widgets.orderPresets.frame.enabled
+                && (ScreenTracker.inBazaar()
+                    || (this.activation.isActive()
+                        && GameUtils.screen() instanceof SignEditScreen)));
+        ScreenTracker.registerOnSwitch(info -> {
+            if (info.inBazaar() || GameUtils.screen() instanceof SignEditScreen) {
+                this.clipboardTracker.pollIfRunning();
+                this.purseTracker.pollIfRunning();
+            }
+        });
         this.bazaarPoller = new BazaarPoller(reply -> {
             this.runtime.onMarketReply(reply);
             if (this.marketHibernationAnnounced && this.runtime.isActive()) {
@@ -340,8 +357,7 @@ public class BtrBz implements ClientModInitializer {
             productContextWidgetDefinition,
             alertsWidgetDefinition);
         var widgetStateStore = new WidgetStateStore(() -> configStore.config().widgets, configStore::save);
-        this.widgetRuntime = new WidgetRuntime(widgetRegistry, widgetStateStore, sessionProvider, this.runtime,
-            parent -> new AppearanceScreen(parent, appearance, null, widgetRegistry));
+        this.widgetRuntime = new WidgetRuntime(widgetRegistry, widgetStateStore, sessionProvider, this.runtime);
 
         this.coflnetClient = new CoflnetHistoryClient();
         this.itemInfoController = new ItemInfoController(
@@ -362,7 +378,6 @@ public class BtrBz implements ClientModInitializer {
 
         this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
-            (parent, highlightOpacity) -> new AppearanceScreen(parent, appearance, highlightOpacity, widgetRegistry),
             parent -> new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
                 this.itemInfoController::open));
         var hudHint = new BazaarHudHintController(
@@ -380,8 +395,6 @@ public class BtrBz implements ClientModInitializer {
                     this.itemInfoController::open))),
             this.itemInfoController::openFromCommand,
             this.configScreen::open,
-            () -> Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
-                new AppearanceScreen(GameUtils.screen(), appearance, null, widgetRegistry))),
             this::setEnabled);
         BtrBzWidgetKeybinds.registerHandler(
             toggleHudKey, bazaarOrdersWidgetDefinition, widgetStateStore, hudHint::dismiss);
@@ -422,6 +435,7 @@ public class BtrBz implements ClientModInitializer {
             this.profileTracker.onLocation(Optional.empty());
             this.runtime.deactivate();
             configStore.save();
+            configStore.flushSync();
             this.bazaarPoller.close();
             this.coflnetClient.close();
         });
@@ -429,6 +443,7 @@ public class BtrBz implements ClientModInitializer {
             this.alertDelivery.disconnect();
             this.toastNotifications.invalidate();
             SoundUtil.invalidatePending();
+            configStore.flushSync();
         });
 
         this.flipHelper = new FlipHelper(
@@ -452,7 +467,10 @@ public class BtrBz implements ClientModInitializer {
             info -> dailyLimit.onTransaction(info.total()));
 
         this.bazaarData.addConversionEventListener(this::handleConversionEvent);
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> this.bazaarData.loadConversions());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            this.bazaarData.loadConversions();
+            this.bazaarData.prewarmStackFixer();
+        });
 
         var textRevisionId = Identifier.fromNamespaceAndPath(MOD_ID, "text_render_revision");
         var clientResources = ResourceLoader.get(PackType.CLIENT_RESOURCES);
@@ -541,6 +559,28 @@ public class BtrBz implements ClientModInitializer {
             this.automaticConversionRefreshStarted = true;
             this.bazaarData.refreshConversions(false);
         }
+        this.prewarmSessionProductStacks();
+    }
+
+    private void prewarmSessionProductStacks() {
+        var cfg = ConfigStore.get().config();
+        var ids = new ArrayList<String>();
+        for (var bookmark : cfg.widgets.bookmarks.products) {
+            if (bookmark != null) {
+                ids.add(bookmark.product().productId());
+            }
+        }
+        for (var alert : cfg.alert.alerts) {
+            if (alert != null && alert.product != null) {
+                ids.add(alert.product.productId());
+            }
+        }
+        for (var reached : cfg.alert.reachedAlerts) {
+            if (reached != null && reached.alert() != null && reached.alert().product != null) {
+                ids.add(reached.alert().product.productId());
+            }
+        }
+        this.bazaarData.prewarmProductStacks(ids);
     }
 
     private void warnBazaarUnavailable(String message) {
@@ -573,6 +613,7 @@ public class BtrBz implements ClientModInitializer {
         this.utcDayTracker.close();
         this.clipboardTracker.close();
         this.resetSessionState();
+        ConfigStore.get().flushSync();
         log.debug("Deactivation cleanup completed: trackers stopped and session UI cleared");
     }
 
@@ -587,6 +628,7 @@ public class BtrBz implements ClientModInitializer {
         this.flipHelper.resetWorkflow();
         this.flipSubmissionTracker.clear();
         this.bazaarProductContext.clear();
+        this.bazaarData.clearProductStackCache();
         this.highlightManager.clear();
         this.orderValue.clear();
         ScreenTracker.get().discard();

@@ -1,6 +1,6 @@
 package com.github.lutzluca.btrbz.core.orderdisplay;
 
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.cache.CacheToken;
@@ -33,7 +33,7 @@ public class OrderTooltipProvider {
     /** Native item tooltips reuse styled output without invalidating their computed content. */
     private static final class ItemTooltipPresentation {
         private final OrderTooltipData data;
-        private long appearanceRevision = -1;
+        private long textRevision = -1;
         private List<Component> lines = List.of();
 
         private ItemTooltipPresentation(OrderTooltipData data) {
@@ -41,9 +41,9 @@ public class OrderTooltipProvider {
         }
 
         private List<Component> lines() {
-            if (this.appearanceRevision != UiStyles.appearanceRevision()) {
+            if (this.textRevision != TextRenderRevision.current()) {
                 this.lines = OrderTooltipFormatter.format(this.data);
-                this.appearanceRevision = UiStyles.appearanceRevision();
+                this.textRevision = TextRenderRevision.current();
             }
             return this.lines;
         }

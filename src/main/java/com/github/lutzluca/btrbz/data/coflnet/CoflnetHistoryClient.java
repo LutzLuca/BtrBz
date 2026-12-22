@@ -50,6 +50,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.GZIPInputStream;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -296,6 +297,7 @@ public final class CoflnetHistoryClient implements AutoCloseable {
                 .GET()
                 .timeout(this.attemptDeadline)
                 .header("Accept", "application/json")
+                .header("Accept-Encoding", "gzip")
                 .header("User-Agent", USER_AGENT)
                 .build();
 
@@ -336,6 +338,9 @@ public final class CoflnetHistoryClient implements AutoCloseable {
             if (status == 204) {
                 result = new HistoryResponse(List.of(), checked, null, null, job.source);
             } else {
+                if (isGzipEncoded(response.headers())) {
+                    bytes = decompressGzipBounded(bytes, BODY_LIMIT, job.uri);
+                }
                 result = parseHistory(bytes, job.source, checked, job.uri);
             }
             expires = cacheExpiry(response.headers(), requestTime, checked);
@@ -788,12 +793,68 @@ public final class CoflnetHistoryClient implements AutoCloseable {
         }
     }
 
+    private static boolean isGzipEncoded(HttpHeaders headers) {
+        for (String value : headers.allValues("Content-Encoding")) {
+            if (value == null) {
+                continue;
+            }
+            int start = 0;
+            while (start <= value.length()) {
+                int comma = value.indexOf(',', start);
+                int end = comma < 0 ? value.length() : comma;
+                String normalized = value.substring(start, end).trim().toLowerCase(Locale.ROOT);
+                if ("gzip".equals(normalized) || "x-gzip".equals(normalized)) {
+                    return true;
+                }
+                if (comma < 0) {
+                    break;
+                }
+                start = comma + 1;
+            }
+        }
+        return false;
+    }
+
+    private static byte[] decompressGzipBounded(byte[] compressed, int limit, URI uri) {
+        if (compressed == null || compressed.length == 0) {
+            throw error(CoflnetException.Kind.PARSING, uri, 200, "Empty gzip response body from Coflnet", null);
+        }
+        try (
+            var in = new GZIPInputStream(new ByteArrayInputStream(compressed));
+            var out = new ByteArrayOutputStream(Math.min(limit, Math.max(1024, compressed.length * 4)))
+        ) {
+            byte[] buf = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = in.read(buf)) >= 0) {
+                total += read;
+                if (total > limit) {
+                    throw error(CoflnetException.Kind.BODY_LIMIT, uri, 200, "Response exceeds body limit", null);
+                }
+                out.write(buf, 0, read);
+            }
+            return out.toByteArray();
+        } catch (CoflnetException exception) {
+            throw exception;
+        } catch (IOException exception) {
+            throw error(CoflnetException.Kind.PARSING, uri, 200, "Invalid gzip Coflnet response", exception);
+        }
+    }
+
     private static @Nullable Long parseNonNegativeCount(@Nullable String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
+        String trimmed = value.trim();
+        if (isAsciiDigits(trimmed)) {
+            try {
+                return Long.parseLong(trimmed);
+            } catch (NumberFormatException _) {
+                return null;
+            }
+        }
         try {
-            BigDecimal decimal = new BigDecimal(value.trim());
+            BigDecimal decimal = new BigDecimal(trimmed);
             if (decimal.signum() < 0) {
                 return null;
             }
@@ -803,28 +864,102 @@ public final class CoflnetHistoryClient implements AutoCloseable {
         }
     }
 
+    private static boolean isAsciiDigits(String value) {
+        int len = value.length();
+        if (len == 0) {
+            return false;
+        }
+        for (int i = 0; i < len; i++) {
+            char ch = value.charAt(i);
+            if (ch < '0' || ch > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static @Nullable Instant parseTimestamp(@Nullable String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
         String trimmed = value.trim();
-        try {
-            return OffsetDateTime.parse(trimmed).toInstant();
-        } catch (RuntimeException _) {
-            // Try fallback formats below.
+        boolean hasSlash = trimmed.indexOf('/') >= 0;
+        boolean hasOffset = hasTimezoneOffset(trimmed);
+        if (hasSlash) {
+            Instant parsed = hasOffset ? tryParseSlashOffset(trimmed) : tryParseSlashLocal(trimmed);
+            if (parsed != null) {
+                return parsed;
+            }
+            return hasOffset ? tryParseSlashLocal(trimmed) : tryParseSlashOffset(trimmed);
         }
-        try {
-            return LocalDateTime.parse(trimmed).toInstant(ZoneOffset.UTC);
-        } catch (RuntimeException _) {
-            // Try strict slash formats below.
+
+        Instant parsed = hasOffset ? tryParseIsoOffset(trimmed) : tryParseIsoLocal(trimmed);
+        if (parsed != null) {
+            return parsed;
         }
-        try {
-            return OffsetDateTime.parse(trimmed, SLASH_OFFSET).toInstant();
-        } catch (RuntimeException _) {
-            // Try local slash format below.
+        parsed = hasOffset ? tryParseIsoLocal(trimmed) : tryParseIsoOffset(trimmed);
+        if (parsed != null) {
+            return parsed;
         }
+        parsed = tryParseSlashOffset(trimmed);
+        return parsed != null ? parsed : tryParseSlashLocal(trimmed);
+    }
+
+    private static boolean hasTimezoneOffset(String value) {
+        int len = value.length();
+        if (len == 0) {
+            return false;
+        }
+        char last = value.charAt(len - 1);
+        if (last == 'Z' || last == 'z') {
+            return true;
+        }
+        int sep = value.indexOf('T');
+        if (sep < 0) {
+            sep = value.indexOf('t');
+        }
+        if (sep < 0) {
+            sep = value.indexOf(' ');
+        }
+        if (sep < 0) {
+            return false;
+        }
+        for (int i = sep + 1; i < len; i++) {
+            char ch = value.charAt(i);
+            if (ch == '+' || ch == '-') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable Instant tryParseIsoOffset(String value) {
         try {
-            return LocalDateTime.parse(trimmed, SLASH_LOCAL).toInstant(ZoneOffset.UTC);
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (RuntimeException _) {
+            return null;
+        }
+    }
+
+    private static @Nullable Instant tryParseIsoLocal(String value) {
+        try {
+            return LocalDateTime.parse(value).toInstant(ZoneOffset.UTC);
+        } catch (RuntimeException _) {
+            return null;
+        }
+    }
+
+    private static @Nullable Instant tryParseSlashOffset(String value) {
+        try {
+            return OffsetDateTime.parse(value, SLASH_OFFSET).toInstant();
+        } catch (RuntimeException _) {
+            return null;
+        }
+    }
+
+    private static @Nullable Instant tryParseSlashLocal(String value) {
+        try {
+            return LocalDateTime.parse(value, SLASH_LOCAL).toInstant(ZoneOffset.UTC);
         } catch (RuntimeException _) {
             return null;
         }

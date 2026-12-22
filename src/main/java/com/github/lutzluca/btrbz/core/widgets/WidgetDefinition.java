@@ -5,9 +5,9 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import io.wispforest.owo.ui.core.UIComponent;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +35,7 @@ public final class WidgetDefinition<D, C, A> {
 
     private final Supplier<WidgetPreview<D>> preview;
     private final Supplier<WidgetView<D, C, A>> viewFactory;
-    private final Function<WidgetConfigBinding<C>, UIComponent> settingsPanel;
+    private final Function<WidgetConfigBinding<C>, UiNode> settingsPanel;
     private final WidgetActionHandler<A> actionHandler;
 
     private final Map<String, String> placementProfiles;
@@ -96,15 +96,6 @@ public final class WidgetDefinition<D, C, A> {
         return this.supports.test(session);
     }
 
-    public WidgetPreview<D> captureRuntimePreview(WidgetSession session) {
-        if (!this.supports(session)) {
-            throw new IllegalArgumentException("Widget does not support this session: " + this.id);
-        }
-
-        var data = Objects.requireNonNull(this.dataSource.snapshot(session), "runtime widget data");
-        return new WidgetPreview<>(data, session, this.placementProfile(session));
-    }
-
     public boolean isVisible(WidgetPreview<D> preview) {
         return this.visibility.test(preview.data(), this.config(), preview.session());
     }
@@ -126,7 +117,7 @@ public final class WidgetDefinition<D, C, A> {
         return new WidgetConfigBinding<>(this.configHandle, changed);
     }
 
-    public UIComponent settingsPanel(Runnable changed) {
+    public UiNode settingsPanel(Runnable changed) {
         return this.settingsPanel.apply(this.binding(changed));
     }
 
@@ -145,7 +136,7 @@ public final class WidgetDefinition<D, C, A> {
 
         private Supplier<WidgetPreview<D>> preview;
         private Supplier<WidgetView<D, C, A>> viewFactory;
-        private Function<WidgetConfigBinding<C>, UIComponent> settingsPanel = _ -> null;
+        private Function<WidgetConfigBinding<C>, UiNode> settingsPanel = _ -> null;
         private WidgetActionHandler<A> actionHandler = (action, current) -> {};
 
         private final Map<String, String> placementProfiles = new LinkedHashMap<>();
@@ -201,7 +192,7 @@ public final class WidgetDefinition<D, C, A> {
             return this;
         }
 
-        public Builder<D, C, A> settingsPanel(Function<WidgetConfigBinding<C>, UIComponent> settingsPanel) {
+        public Builder<D, C, A> settingsPanel(Function<WidgetConfigBinding<C>, UiNode> settingsPanel) {
             this.settingsPanel = settingsPanel;
             return this;
         }

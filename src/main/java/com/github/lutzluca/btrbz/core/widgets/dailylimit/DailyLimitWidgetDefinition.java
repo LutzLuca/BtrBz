@@ -14,7 +14,7 @@ import net.minecraft.resources.Identifier;
 
 public final class DailyLimitWidgetDefinition {
     public static final WidgetId ID = WidgetId.of(Identifier.fromNamespaceAndPath("btrbz", "order_limit"));
-    static final int MINIMUM_CONTENT_WIDTH = 60;
+    static final int MINIMUM_CONTENT_WIDTH = 86;
 
     private DailyLimitWidgetDefinition() {}
 

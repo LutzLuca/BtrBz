@@ -1,37 +1,35 @@
 package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-
-import com.github.lutzluca.btrbz.core.ui.UiText;
-
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.base.BaseParentUIComponent;
-import io.wispforest.owo.ui.component.ItemComponent;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.ParentUIComponent;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
-final class BazaarBookmarkRowComponent extends BaseParentUIComponent {
-    static final int HEIGHT = 20;
-    private static final int ICON_SIZE = 16;
-    private static final int DOT_SIZE = 5;
+final class BazaarBookmarkRowComponent extends UiNode {
+    static final int HEIGHT = 19;
+    private static final int ICON_SIZE = 14;
+    private static final int DOT_SIZE = 6;
+    private static final int DOT_GAP = 4;
 
-    private final BazaarBookmarkListComponent list;
-    private final ItemComponent item;
+    private final UiKeyedList<String, BookmarksWidgetData.Bookmark, BazaarBookmarkRowComponent> list;
+    private final UiItem item;
+    private final List<UiNode> children;
 
     private BookmarksWidgetData.Bookmark bookmark;
     private Component productName;
@@ -39,30 +37,28 @@ final class BazaarBookmarkRowComponent extends BaseParentUIComponent {
     private boolean interactive;
     private boolean reorderable;
     private boolean reserveScrollbarSpace;
-    private int index;
     private Consumer<BookmarksAction> actions;
 
-    private final RetainedTextRow retainedText = new RetainedTextRow();
+    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
     private @Nullable FormattedCharSequence drawName;
     private int drawNameWidth = -1;
     private long drawNameRevision = -1;
 
     BazaarBookmarkRowComponent(
-        BazaarBookmarkListComponent list,
+        UiKeyedList<String, BookmarksWidgetData.Bookmark, BazaarBookmarkRowComponent> list,
         BookmarksWidgetData.Bookmark bookmark,
         BookmarksWidgetConfig options,
         boolean interactive,
         boolean reserveScrollbarSpace,
-        int index,
         Consumer<BookmarksAction> actions
     ) {
-        super(Sizing.fill(100), Sizing.fixed(HEIGHT));
         this.list = list;
-        this.item = UiComponents.item(bookmark.itemStack(), ICON_SIZE);
+        this.item = new UiItem(bookmark.itemStack(), ICON_SIZE);
+        this.children = List.of(this.item);
+        this.attachChild(this.item);
+        this.sizing(UiSizing.fill(100), UiSizing.fixed(HEIGHT));
 
-        this.allowOverflow(true);
-
-        this.update(bookmark, options, interactive, reserveScrollbarSpace, index, actions);
+        this.update(bookmark, options, interactive, reserveScrollbarSpace, actions);
     }
 
     void update(
@@ -70,7 +66,6 @@ final class BazaarBookmarkRowComponent extends BaseParentUIComponent {
         BookmarksWidgetConfig options,
         boolean interactive,
         boolean reserveScrollbarSpace,
-        int index,
         Consumer<BookmarksAction> actions
     ) {
         this.bookmark = bookmark;
@@ -78,139 +73,108 @@ final class BazaarBookmarkRowComponent extends BaseParentUIComponent {
         this.interactive = interactive;
         this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
-        this.index = index;
         this.actions = actions;
         this.drawName = null;
         this.item.stack(bookmark.itemStack());
-
-        this.updateLayout();
+        this.cursor(interactive ? CursorTypes.POINTING_HAND : null);
     }
 
     @Override
-    public void layout(Size space) {
-        this.item.inflate(Size.of(ICON_SIZE, ICON_SIZE));
-        this.item.mount(
-            this,
+    public List<UiNode> children() {
+        return this.children;
+    }
+
+    @Override
+    protected void onLayout() {
+        this.item.layout(
             this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING,
-            this.y + (this.height - ICON_SIZE) / 2);
+            this.y + (this.height - ICON_SIZE) / 2,
+            ICON_SIZE,
+            ICON_SIZE);
     }
 
     @Override
-    public List<UIComponent> children() {
-        return List.of(this.item);
-    }
-
-    @Override
-    public ParentUIComponent removeChild(UIComponent child) {
-        throw new UnsupportedOperationException("Bookmark row owns its item icon");
-    }
-
-    @Override
-    public boolean canFocus(FocusSource source) {
-        return this.interactive && source == FocusSource.MOUSE_CLICK;
+    public boolean canFocus() {
+        return false;
     }
 
     @Override
     public boolean onMouseDown(MouseButtonEvent click, boolean doubled) {
         if (!this.interactive) {
-            return super.onMouseDown(click, doubled);
+            return false;
         }
 
-        if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            if (this.reorderable && this.list.beginDrag(this.bookmark.productId(), this.index)) {
-                return true;
+        if (InputCompat.isPrimaryClick(click)) {
+            if (this.reorderable) {
+                // Bubble to UiKeyedList to distinguish click from hold/drag reorder.
+                return false;
             }
-
             this.actions.accept(new BookmarksAction.Open(this.bookmark.productId()));
             return true;
         }
 
-        if (click.button() == InputConstants.MOUSE_BUTTON_RIGHT && click.hasControlDown()) {
+        if (InputCompat.isSecondaryClick(click) && click.hasControlDown()) {
             this.actions.accept(new BookmarksAction.Remove(this.bookmark.productId()));
             return true;
         }
 
-        return super.onMouseDown(click, doubled);
+        return false;
     }
 
     @Override
-    public boolean onMouseDrag(MouseButtonEvent click, double deltaX, double deltaY) {
-        if (!this.reorderable || !this.list.trackingDrag(this.bookmark.productId())) {
-            return false;
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
         }
-
-        this.list.dragPointer(this.y + (int) click.y());
-        return true;
-    }
-
-    @Override
-    public boolean onMouseUp(MouseButtonEvent click) {
-        if (!this.reorderable || !this.list.trackingDrag(this.bookmark.productId())) {
-            return false;
-        }
-
-        var result = this.list.finishDrag().orElse(null);
-        if (result == null) {
-            return false;
-        }
-
-        if (!result.moved()) {
-            this.actions.accept(new BookmarksAction.Open(result.key()));
-            return true;
-        }
-
-        this.actions.accept(new BookmarksAction.Reorder(result.key(), result.dropIndex()));
-        return true;
-    }
-
-    @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-
-        if (this.interactive
-            && !this.list.hoverSuppressed()
-            && this.list.isPointerInsideViewport(mouseX, mouseY)
+        boolean dragged = this.bookmark.productId().equals(this.list.draggedKey());
+        if (dragged) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowSelected());
+        } else if (this.interactive
+            && !this.list.isDragging()
+            && !this.list.scrollbarCaptured()
             && this.isInBoundingBox(mouseX, mouseY)) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowHover());
-        }
-        if (this.list.dragging(this.bookmark.productId())) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowDrag());
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
         }
 
-        this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, List.of(this.item));
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        this.item.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         var font = Minecraft.getInstance().font;
         int textX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + ICON_SIZE + 3;
 
         int indicatorCount = (this.bookmark.buyOrder() ? 1 : 0) + (this.bookmark.sellOrder() ? 1 : 0);
-        int indicatorWidth = indicatorCount == 0 ? 0 : indicatorCount * DOT_SIZE + (indicatorCount - 1) * 3;
+        int indicatorWidth = indicatorCount == 0
+            ? 0
+            : indicatorCount * DOT_SIZE + (indicatorCount - 1) * DOT_GAP;
 
         int trailingInset = WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
-        int available = Math.max(0, this.x + this.width - trailingInset
-            - indicatorWidth - 4 - textX);
+        int available = Math.max(0, this.x + this.width - trailingInset - indicatorWidth - 6 - textX);
 
         long revision = TextRenderRevision.current();
-
         if (this.drawName == null || this.drawNameWidth != this.width || this.drawNameRevision != revision) {
             this.drawName = UiText.ellipsize(this.productName, available);
             this.drawNameWidth = this.width;
             this.drawNameRevision = revision;
         }
 
+        int textY = this.y + (this.height - font.lineHeight) / 2;
         this.retainedText.begin();
-        this.retainedText.draw(graphics, font, this.drawName, textX,
-            this.y + (this.height - font.lineHeight) / 2, UiStyles.palette().textPrimary(), false);
+        this.retainedText.draw(graphics, font, this.drawName, textX, textY, UiTokens.colors().textPrimary(), false);
 
         int dotX = this.x + this.width - trailingInset - indicatorWidth;
         int dotY = this.y + (this.height - DOT_SIZE) / 2;
 
         if (this.bookmark.buyOrder()) {
-            graphics.fill(dotX, dotY, dotX + DOT_SIZE, dotY + DOT_SIZE, UiStyles.palette().buy());
-            dotX += DOT_SIZE + 3;
+            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().buyOrder());
+            dotX += DOT_SIZE + DOT_GAP;
         }
-
         if (this.bookmark.sellOrder()) {
-            graphics.fill(dotX, dotY, dotX + DOT_SIZE, dotY + DOT_SIZE, UiStyles.palette().sell());
+            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().sellOffer());
         }
+    }
+
+    private static void drawCircleDot(GuiGraphicsExtractor graphics, int x, int y, int color) {
+        graphics.fill(x + 1, y, x + DOT_SIZE - 1, y + DOT_SIZE, color);
+        graphics.fill(x, y + 1, x + DOT_SIZE, y + DOT_SIZE - 1, color);
     }
 }

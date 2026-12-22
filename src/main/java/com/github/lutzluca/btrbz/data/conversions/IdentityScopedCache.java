@@ -10,19 +10,59 @@ final class IdentityScopedCache<K, V> {
     private Object primaryScope;
     private Object secondaryScope;
 
-    synchronized Optional<V> getOrResolve(
+    synchronized void bindScope(Object primaryScope, Object secondaryScope) {
+        this.updateScope(primaryScope, secondaryScope);
+    }
+
+    boolean prewarm(
         Object primaryScope,
         Object secondaryScope,
         K key,
         Supplier<Optional<V>> resolver
     ) {
-        this.updateScope(primaryScope, secondaryScope);
-        if (this.values.containsKey(key)) {
-            return this.values.get(key);
+        synchronized (this) {
+            if (this.primaryScope != primaryScope || this.secondaryScope != secondaryScope) {
+                return false;
+            }
+            if (this.values.containsKey(key)) {
+                return true;
+            }
         }
 
         var resolved = resolver.get();
-        this.values.put(key, resolved);
+
+        synchronized (this) {
+            if (this.primaryScope != primaryScope || this.secondaryScope != secondaryScope) {
+                return false;
+            }
+            this.values.putIfAbsent(key, resolved);
+            return true;
+        }
+    }
+
+    Optional<V> getOrResolve(
+        Object primaryScope,
+        Object secondaryScope,
+        K key,
+        Supplier<Optional<V>> resolver
+    ) {
+        synchronized (this) {
+            this.updateScope(primaryScope, secondaryScope);
+            var cached = this.values.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
+        var resolved = resolver.get();
+
+        synchronized (this) {
+            if (this.primaryScope == primaryScope && this.secondaryScope == secondaryScope) {
+                var existing = this.values.putIfAbsent(key, resolved);
+                return existing != null ? existing : resolved;
+            }
+        }
+
         return resolved;
     }
 

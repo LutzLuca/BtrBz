@@ -1,36 +1,30 @@
 package com.github.lutzluca.btrbz.core.widgets.runtime;
 
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
+import com.github.lutzluca.btrbz.cache.CacheRevisions;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
+import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.widgets.ScrollOffsetView;
 import com.github.lutzluca.btrbz.core.widgets.WidgetActionHandler;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetPreview;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
-import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.cache.CacheDependencies;
-import com.github.lutzluca.btrbz.cache.CacheRevisions;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSessionProvider;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetCanvasComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSlotComponent;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Size;
-import io.wispforest.owo.ui.core.UIComponent;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
-import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -40,10 +34,17 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import org.jetbrains.annotations.Nullable;
 
 /** Retained runtime/preview host for the single ordered widget registry. */
 @Slf4j
 public final class WidgetHost {
+    private static final long TOOLTIP_DELAY_MILLIS = 200L;
+
     private final List<WidgetDefinition<?, ?, ?>> definitions;
     private final WidgetStateStore stateStore;
     private final boolean runtime;
@@ -51,17 +52,20 @@ public final class WidgetHost {
     private final FeatureRuntime features;
 
     private final @Nullable WidgetSessionProvider sessionProvider;
-    private @Nullable Map<WidgetId, WidgetPreview<?>> capturedPreviews;
     private final @Nullable Map<WidgetId, Double> scrollOffsets;
 
     private final Map<WidgetId, MountedWidget> mounted = new LinkedHashMap<>();
     private long textRevision = TextRenderRevision.current();
 
     private final Set<Integer> capturedMouseButtons = new HashSet<>();
+    private final Set<WidgetId> scratchAttached = new HashSet<>();
+    private final List<WidgetSlotComponent> scratchOrderedSlots = new ArrayList<>();
+    private final List<WidgetRenderResult> scratchResults = new ArrayList<>();
+    private final List<RuntimeWidgetHit> scratchHits = new ArrayList<>();
 
-    private OwoUIAdapter<WidgetCanvasComponent> adapter;
+    private @Nullable UiHost<WidgetCanvasComponent> uiHost;
     private List<RuntimeWidgetHit> runtimeWidgetHits = List.of();
-    private @Nullable RuntimePlacementDrag runtimePlacementDrag;
+    private @Nullable WidgetPlacementDrag runtimePlacementDrag;
 
     private WidgetHost(
         List<WidgetDefinition<?, ?, ?>> definitions,
@@ -69,7 +73,6 @@ public final class WidgetHost {
         boolean runtime,
         boolean runtimePlacementDragging,
         @Nullable WidgetSessionProvider sessionProvider,
-        @Nullable Map<WidgetId, WidgetPreview<?>> capturedPreviews,
         @Nullable Map<WidgetId, Double> scrollOffsets,
         FeatureRuntime features
     ) {
@@ -80,7 +83,6 @@ public final class WidgetHost {
         this.features = Objects.requireNonNull(features, "features");
 
         this.sessionProvider = sessionProvider;
-        this.capturedPreviews = capturedPreviews == null ? null : Map.copyOf(capturedPreviews);
         this.scrollOffsets = scrollOffsets;
     }
 
@@ -93,7 +95,7 @@ public final class WidgetHost {
         FeatureRuntime features
     ) {
         return new WidgetHost(
-            definitions, stateStore, true, placementDragging, sessionProvider, null, scrollOffsets, features);
+            definitions, stateStore, true, placementDragging, sessionProvider, scrollOffsets, features);
     }
 
     public static WidgetHost preview(
@@ -101,21 +103,7 @@ public final class WidgetHost {
         WidgetStateStore stateStore,
         FeatureRuntime features
     ) {
-        return new WidgetHost(definitions, stateStore, false, false, null, null, null, features);
-    }
-
-    public static WidgetHost preview(
-        List<WidgetDefinition<?, ?, ?>> definitions,
-        WidgetStateStore stateStore,
-        Map<WidgetId, WidgetPreview<?>> capturedPreviews,
-        FeatureRuntime features
-    ) {
-        return new WidgetHost(definitions, stateStore, false, false, null, capturedPreviews, null, features);
-    }
-
-    public void discardCapturedPreviews() {
-        this.capturedPreviews = null;
-        this.dispose();
+        return new WidgetHost(definitions, stateStore, false, false, null, null, features);
     }
 
     public List<WidgetRenderResult> render(
@@ -135,23 +123,35 @@ public final class WidgetHost {
             this.dispose();
             this.textRevision = TextRenderRevision.current();
         }
-        this.ensureAdapter();
+        this.ensureHost();
 
         WidgetSession runtimeSession = this.runtime ? this.currentSession(screen) : null;
 
-        var attached = new HashSet<WidgetId>();
-        var orderedSlots = new ArrayList<WidgetSlotComponent>();
-        var results = new ArrayList<WidgetRenderResult>();
-        var hits = new ArrayList<RuntimeWidgetHit>();
+        var attached = this.scratchAttached;
+        var orderedSlots = this.scratchOrderedSlots;
+        var results = this.scratchResults;
+        var hits = this.scratchHits;
+        attached.clear();
+        orderedSlots.clear();
+        results.clear();
+        hits.clear();
+        boolean geometryChanged = false;
 
-        for (var definition : this.definitions) {
-            boolean requested = options.shouldRender(definition.getId(), definition.frame().enabled);
+        for (int i = 0, size = this.definitions.size(); i < size; i++) {
+            var definition = this.definitions.get(i);
+            boolean enabled = this.stateStore.isActive(definition);
+            boolean requested = options.shouldRender(definition.getId(), enabled);
 
-            if (!requested || this.runtime && !definition.supports(runtimeSession)) {
+            if (!requested) {
                 continue;
             }
 
-            var prepared = this.prepare(definition, canvas, options, runtimeSession);
+            boolean useLiveData = this.runtime && definition.supports(runtimeSession);
+            if (this.runtime && !useLiveData && !options.drawManagementOverlay()) {
+                continue;
+            }
+
+            var prepared = this.prepare(definition, canvas, options, useLiveData ? runtimeSession : null);
 
             if (prepared == null) {
                 continue;
@@ -159,6 +159,7 @@ public final class WidgetHost {
 
             attached.add(definition.getId());
             orderedSlots.add(prepared.mounted().slot());
+            geometryChanged |= prepared.geometryChanged();
 
             if (prepared.result() != null) {
                 results.add(prepared.result());
@@ -170,17 +171,17 @@ public final class WidgetHost {
         }
 
         this.detachMissing(attached);
-        this.runtimeWidgetHits = List.copyOf(hits);
+        this.runtimeWidgetHits = hits.isEmpty() ? List.of() : List.copyOf(hits);
 
-        this.adapter.rootComponent.synchronizeSlots(orderedSlots);
-        this.adapter.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
-        this.adapter.extractRenderState(graphics, mouseX, mouseY, partialTicks);
+        this.uiHost.root().synchronizeSlots(orderedSlots, geometryChanged);
+        this.uiHost.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
+        this.uiHost.render(graphics, mouseX, mouseY, partialTicks);
 
         if (options.allowTooltips() && this.runtimePlacementDrag == null) {
-            this.adapter.drawTooltip(graphics, mouseX, mouseY, partialTicks);
+            this.uiHost.renderTooltip(graphics, mouseX, mouseY);
         }
 
-        return List.copyOf(results);
+        return results.isEmpty() ? List.of() : List.copyOf(results);
     }
 
     public void dispose() {
@@ -189,14 +190,14 @@ public final class WidgetHost {
         this.runtimeWidgetHits = List.of();
         this.runtimePlacementDrag = null;
 
-        var current = this.adapter;
-        this.adapter = null;
+        var current = this.uiHost;
+        this.uiHost = null;
 
         if (current != null) {
             try {
                 current.dispose();
             } catch (RuntimeException exception) {
-                log.warn("Failed to dispose widget host adapter", exception);
+                log.warn("Failed to dispose widget host", exception);
             }
         }
     }
@@ -212,10 +213,8 @@ public final class WidgetHost {
             if (hit != null) {
                 var result = hit.result();
 
-                this.runtimePlacementDrag = new RuntimePlacementDrag(
-                    result.definition(), result.placementProfile(), hit.anchorCanvas(),
-                    click.x() - result.bounds().x(), click.y() - result.bounds().y(),
-                    result.bounds().width(), result.bounds().height(), click.button());
+                this.runtimePlacementDrag = WidgetPlacementDrag.begin(
+                    result, hit.anchorCanvas(), click.x(), click.y(), click.button());
 
                 this.capturedMouseButtons.add(click.button());
 
@@ -223,7 +222,7 @@ public final class WidgetHost {
             }
         }
 
-        boolean handled = this.adapter.mouseClicked(click, doubled);
+        boolean handled = this.uiHost.mouseClicked(click, doubled);
 
         if (handled) {
             this.capturedMouseButtons.add(click.button());
@@ -247,7 +246,7 @@ public final class WidgetHost {
 
         boolean captured = this.capturedMouseButtons.remove(click.button());
 
-        return this.adapter == null ? captured : this.adapter.mouseReleased(click) || captured;
+        return this.uiHost == null ? captured : this.uiHost.mouseReleased(click) || captured;
     }
 
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
@@ -261,24 +260,33 @@ public final class WidgetHost {
 
         boolean captured = this.capturedMouseButtons.contains(click.button());
 
-        return this.adapter == null ? captured : this.adapter.mouseDragged(click, deltaX, deltaY) || captured;
+        return this.uiHost == null ? captured : this.uiHost.mouseDragged(click, deltaX, deltaY) || captured;
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        return this.acceptsInput() && this.adapter.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+        return this.acceptsInput() && this.uiHost.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
     public boolean keyPressed(KeyEvent input) {
-        return this.acceptsInput() && this.adapter.keyPressed(input);
+        return this.acceptsInput() && this.uiHost.keyPressed(input);
+    }
+
+    public boolean containsPoint(double mouseX, double mouseY) {
+        if (!this.acceptsInput()) {
+            return false;
+        }
+        var hit = this.uiHost.root().childAt(mouseX, mouseY);
+        return hit != null && hit != this.uiHost.root();
     }
 
     private boolean acceptsInput() {
-        return this.adapter != null && (!this.runtime || this.features.isActive());
+        return this.uiHost != null && (!this.runtime || this.features.isActive());
     }
 
-    private void ensureAdapter() {
-        if (this.adapter == null) {
-            this.adapter = OwoUIAdapter.createWithoutScreen(0, 0, 1, 1, WidgetCanvasComponent::new);
+    private void ensureHost() {
+        if (this.uiHost == null) {
+            this.uiHost = new UiHost<>(new WidgetCanvasComponent(), 0, 0, 1, 1)
+                .tooltipDelayMillis(TOOLTIP_DELAY_MILLIS);
         }
     }
 
@@ -295,7 +303,7 @@ public final class WidgetHost {
 
             WidgetPreview preview = null;
 
-            if (!this.runtime) {
+            if (runtimeSession == null) {
                 var cachedPreview = mountedWidget.previewCache;
 
                 if (cachedPreview != null
@@ -308,9 +316,9 @@ public final class WidgetHost {
                 }
             }
 
-            WidgetSession session = this.runtime ? runtimeSession : preview.session();
+            WidgetSession session = preview == null ? runtimeSession : preview.session();
 
-            String initialProfile = this.runtime
+            String initialProfile = preview == null
                 ? definition.placementProfile(session)
                 : preview.placementProfile();
             String profile = options.placementProfile(definition, initialProfile);
@@ -330,26 +338,36 @@ public final class WidgetHost {
                     : cached.stamp().missCauses(session, screenCanvas, options, profile, mountedWidget.dependencies));
             }
 
-            Object data = this.runtime ? definition.getDataSource().snapshot(session) : preview.data();
+            Object data = preview == null ? definition.getDataSource().snapshot(session) : preview.data();
             Object config = definition.config();
             long generation = mountedWidget.generation + 1;
 
-            Consumer actions = this.runtime
+            boolean visible = preview != null || data != null && definition.getVisibility().test(data, config, session);
+
+            // Samples supply view data only. Cache publication must match the session used for lookup.
+            WidgetSession viewSession = session;
+            if (options.drawManagementOverlay() && !visible) {
+                var sample = this.preview(definition);
+                data = sample.data();
+                viewSession = sample.session();
+                visible = true;
+            }
+
+            Consumer actions = this.runtime && !options.drawManagementOverlay()
                 ? action -> this.dispatch(mountedWidget, generation, action)
                 : _ -> {};
 
-            ((WidgetView) mountedWidget.view()).update(data, config, session, actions);
+            ((WidgetView) mountedWidget.view()).update(data, config, viewSession, actions);
 
-            boolean visible = !this.runtime || definition.getVisibility().test(data, config, session);
             var anchorCanvas = screenCanvas;
 
             if (!visible) {
-                mountedWidget.slot().update(
+                boolean changed = mountedWidget.slot().update(
                     this.stateStore.backgroundColor(definition),
                     mountedWidget.slot().localBounds(), 1, 1, 1,
                     options.isSelected(definition), options.drawManagementOverlay(), false);
 
-                var prepared = new PreparedWidget(mountedWidget, null, anchorCanvas);
+                var prepared = new PreparedWidget(mountedWidget, null, anchorCanvas, changed);
 
                 this.publishPreparation(
                     mountedWidget, preparedCaching, session, screenCanvas, options,
@@ -365,14 +383,14 @@ public final class WidgetHost {
 
             var component = mountedWidget.component();
 
-            var availableSpace = Size.of(
+            var availableSpace = UiSize.of(
                 Math.max(1, (int) Math.floor(anchorCanvas.width() / scale)),
                 Math.max(1, (int) Math.floor(anchorCanvas.height() / scale)));
             ((WidgetView) mountedWidget.view()).updateLayout(WidgetChrome.contentSpace(availableSpace));
-            component.inflate(availableSpace);
+            var measured = component.measure(availableSpace);
 
-            int logicalWidth = Math.max(definition.getMinWidth(), component.width());
-            int logicalHeight = Math.max(definition.getMinHeight(), component.height());
+            int logicalWidth = Math.max(definition.getMinWidth(), measured.width());
+            int logicalHeight = Math.max(definition.getMinHeight(), measured.height());
 
             scale = WidgetScaleResolver.fitToCanvas(
                 requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
@@ -395,7 +413,7 @@ public final class WidgetHost {
                 anchorCanvas.y() - screenCanvas.y() + resolved.y(),
                 resolved.width(), resolved.height());
 
-            mountedWidget.slot().update(
+            boolean changed = mountedWidget.slot().update(
                 this.stateStore.backgroundColor(definition),
                 localBounds, logicalWidth, logicalHeight, scale,
                 options.isSelected(definition), options.drawManagementOverlay(), true);
@@ -407,7 +425,7 @@ public final class WidgetHost {
                     localBounds.width(), localBounds.height()),
                 logicalWidth, logicalHeight, scale);
 
-            var prepared = new PreparedWidget(mountedWidget, result, anchorCanvas);
+            var prepared = new PreparedWidget(mountedWidget, result, anchorCanvas, changed);
 
             this.publishPreparation(
                 mountedWidget, preparedCaching, session, screenCanvas, options,
@@ -443,14 +461,13 @@ public final class WidgetHost {
                     session.id(), session.contextRevision(),
                     canvas.x(), canvas.y(), canvas.width(), canvas.height(), options,
                     placementProfile, revisions, TextRenderRevision.current()),
-                prepared)
+                prepared.withoutGeometryChange())
             : null;
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    @SuppressWarnings({"rawtypes"})
     private WidgetPreview preview(WidgetDefinition definition) {
-        return (WidgetPreview) WidgetPreviewResolver.resolve(
-            definition.getId(), this.capturedPreviews, definition.getPreview());
+        return (WidgetPreview) Objects.requireNonNull(definition.getPreview().get(), "widget preview");
     }
 
     @SuppressWarnings({"rawtypes"})
@@ -467,7 +484,6 @@ public final class WidgetHost {
             new WidgetBounds(0, 0, 1, 1), 1, 1, 1, false, false);
 
         CacheDependencies frameDependencies = CacheDependencies.of(
-            UiStyles.appearanceChanges(),
             this.stateStore.frameChanges(definition.getId()),
             this.stateStore.globalFrameChanges(),
             definition.getConfigHandle().contentChanges());
@@ -503,6 +519,12 @@ public final class WidgetHost {
     }
 
     private void detachMissing(Set<WidgetId> attached) {
+        if (this.mounted.isEmpty()) {
+            return;
+        }
+        if (this.mounted.size() == attached.size() && attached.containsAll(this.mounted.keySet())) {
+            return;
+        }
         for (var id : List.copyOf(this.mounted.keySet())) {
             if (!attached.contains(id)) {
                 this.detach(id);
@@ -554,27 +576,15 @@ public final class WidgetHost {
     }
 
     private void updateRuntimePlacement(double mouseX, double mouseY) {
-        var drag = this.runtimePlacementDrag;
-
-        if (drag == null) {
-            return;
+        if (this.runtimePlacementDrag != null) {
+            this.runtimePlacementDrag.apply(this.stateStore, mouseX, mouseY, false);
         }
-
-        int x = (int) Math.round(mouseX - drag.pointerOffsetX() - drag.anchorCanvas().x());
-        int y = (int) Math.round(mouseY - drag.pointerOffsetY() - drag.anchorCanvas().y());
-
-        this.stateStore.setPlacement(
-            drag.definition(), drag.placementProfile(),
-            WidgetPlacement.fromAbsolute(
-                x, y, drag.anchorCanvas().width(), drag.anchorCanvas().height(),
-                drag.scaledWidth(), drag.scaledHeight()),
-            false);
     }
 
     private static final class MountedWidget {
         private final WidgetDefinition<?, ?, ?> definition;
         private final WidgetView<?, ?, ?> view;
-        private final UIComponent component;
+        private final UiNode component;
         private final WidgetSlotComponent slot;
 
         private final CacheDependencies dependencies;
@@ -589,7 +599,7 @@ public final class WidgetHost {
         private MountedWidget(
             WidgetDefinition<?, ?, ?> definition,
             WidgetView<?, ?, ?> view,
-            UIComponent component,
+            UiNode component,
             WidgetSlotComponent slot,
             CacheDependencies dependencies
         ) {
@@ -605,7 +615,7 @@ public final class WidgetHost {
             return this.view;
         }
 
-        private UIComponent component() {
+        private UiNode component() {
             return this.component;
         }
 
@@ -629,19 +639,15 @@ public final class WidgetHost {
     private record PreparedWidget(
         MountedWidget mounted,
         @Nullable WidgetRenderResult result,
-        WidgetCanvas anchorCanvas
-    ) {}
+        WidgetCanvas anchorCanvas,
+        boolean geometryChanged
+    ) {
+        private PreparedWidget withoutGeometryChange() {
+            return this.geometryChanged
+                ? new PreparedWidget(this.mounted, this.result, this.anchorCanvas, false)
+                : this;
+        }
+    }
 
     private record RuntimeWidgetHit(WidgetRenderResult result, WidgetCanvas anchorCanvas) {}
-
-    private record RuntimePlacementDrag(
-        WidgetDefinition<?, ?, ?> definition,
-        String placementProfile,
-        WidgetCanvas anchorCanvas,
-        double pointerOffsetX,
-        double pointerOffsetY,
-        int scaledWidth,
-        int scaledHeight,
-        int button
-    ) {}
 }

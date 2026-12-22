@@ -1,33 +1,31 @@
 package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.BtrBz;
-import com.github.lutzluca.btrbz.core.appearance.ThemePreset;
-import com.github.lutzluca.btrbz.core.config.ConfigStore;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDragGesture;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import io.wispforest.owo.ui.base.BaseOwoScreen;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.ScrollContainer;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Color;
-import io.wispforest.owo.ui.core.HorizontalAlignment;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIAdapter;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.Surface;
-import io.wispforest.owo.ui.core.VerticalAlignment;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,44 +36,47 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Interactive dev-only Storybook for browsing widgets, settings panels, and screens live. */
-public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
+/** Interactive dev-only Storybook for browsing widgets, settings panels, editor mode, and screens live. */
+public final class UiStorybookScreen extends UiScreen {
     private static final int SIDEBAR_WIDTH = 200;
 
     private final @Nullable Screen parent;
     private final int originalGuiScale;
     private final UiStoryRegistry.ConfigBackup configBackup;
-    private final Map<String, UiButton> storyButtons = new LinkedHashMap<>();
-    private final List<LabelComponent> categoryHeadings = new ArrayList<>();
+    private final Map<String, UiKitButton> storyButtons = new LinkedHashMap<>();
+    private final UiDragGesture stageDragGesture = new UiDragGesture(2.0);
 
-    private ThemePreset theme = ThemePreset.BtrBzDark;
     private @Nullable String selectedStoryId;
     private boolean openingNativeStory;
     private boolean sessionClosed;
     private @Nullable UiStory.Surface activeNativeSurface;
 
-    private @Nullable LabelComponent titleLabel;
-    private @Nullable UiButton themeButton;
-    private @Nullable UiButton scaleButton;
-    private @Nullable FlowLayout stage;
+    private @Nullable UiKitButton scaleButton;
+    private @Nullable UiKitButton editModeButton;
+    private @Nullable UiFlow stage;
     private @Nullable WidgetStateStore stageState;
     private @Nullable WidgetHost stageHost;
+    private @Nullable WidgetEditor stageEditor;
     private @Nullable WidgetHostOptions stageOptions;
+    private List<WidgetRenderResult> stageResults = List.of();
+    private @Nullable WidgetPlacementDrag stagePlacementDrag;
     private boolean stageCentered;
     private boolean stageCenterSingleWidget;
     private boolean stageShowContainerGuide;
+    private boolean stageEditMode;
     private boolean stageMouseCaptured;
 
     public UiStorybookScreen(@Nullable Screen parent) {
         super(Component.literal("BtrBz UI Storybook"));
         this.parent = parent;
         this.originalGuiScale = currentGuiScale();
-        this.configBackup = UiStoryRegistry.applyPreviewConfig(this.theme.theme(), true);
+        this.configBackup = UiStoryRegistry.applyPreviewConfig(true);
     }
 
     @Override
@@ -83,105 +84,103 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         this.disposeNativeSurface();
         super.init();
         if (this.scaleButton != null) {
-            this.scaleButton.setMessage(Component.literal(scaleLabel()));
+            this.scaleButton.message(Component.literal(scaleLabel()));
         }
         this.stageCentered = false;
-        if (this.stage != null && this.selectedStoryId != null && this.selectedStoryId.startsWith("settings/")) {
-            this.selectStoryInPlace(UiStoryRegistry.all());
-        }
     }
 
     @Override
-    protected @NotNull OwoUIAdapter<FlowLayout> createAdapter() {
-        return OwoUIAdapter.create(this, UIContainers::verticalFlow);
-    }
-
-    @Override
-    protected void build(FlowLayout root) {
+    protected void build(UiFlow root) {
         this.disposeStageHost();
         this.storyButtons.clear();
-        this.categoryHeadings.clear();
-        UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
+        UiStoryRegistry.applyPreviewConfig(false);
 
         var stories = UiStoryRegistry.all();
         if (this.selectedStoryId == null && !stories.isEmpty()) {
             this.selectedStoryId = stories.getFirst().id();
         }
 
-        root.surface(Surface.flat(StorySurfaces.BACKDROP));
-        root.padding(Insets.of(12));
-        root.gap(10);
+        root.padding(UiInsets.of(10)).gap(8);
+        root.surface(UiSurface.flat(StorySurfaces.BACKDROP));
 
         root.child(this.buildHeader(stories));
 
-        var body = UIContainers.horizontalFlow(Sizing.fill(100), Sizing.expand(100));
-        body.gap(10);
+        var body = UiFlow.horizontal(UiSizing.fill(100), UiSizing.expand(100)).gap(8);
         body.child(this.buildSidebar(stories));
 
-        this.stage = UIContainers.verticalFlow(Sizing.expand(100), Sizing.fill(100));
-        this.stage.alignment(HorizontalAlignment.CENTER, VerticalAlignment.CENTER);
-        this.stage.padding(Insets.of(12));
-        this.stage.gap(8);
-        this.stage.surface(dynamicPanelSurface());
+        this.stage = UiFlow.vertical(UiSizing.expand(100), UiSizing.fill(100))
+            .alignment(UiAlign.Horizontal.CENTER, UiAlign.Vertical.CENTER)
+            .padding(UiInsets.of(12))
+            .gap(8);
+        this.stage.surface(UiKitSurfaces.defaultPanel());
         this.populateStage(stories);
         body.child(this.stage);
 
         root.child(body);
     }
 
-    private FlowLayout buildHeader(List<UiStory> stories) {
-        var header = UIContainers.horizontalFlow(Sizing.fill(100), Sizing.content());
-        header.verticalAlignment(VerticalAlignment.CENTER);
-        header.gap(8);
-        header.padding(Insets.of(8, 8, 10, 10));
-        header.surface(dynamicPanelSurface());
+    private UiFlow buildHeader(List<UiStory> stories) {
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .padding(UiInsets.both(10, 6))
+            .gap(6);
+        header.surface(UiKitSurfaces.defaultPanel());
 
-        this.titleLabel = UiComponents.boldLabel("BtrBz UI Storybook", UiStyles.palette().textPrimary());
-        header.child(this.titleLabel);
-        header.child(UIContainers.horizontalFlow(Sizing.expand(100), Sizing.fixed(1)));
+        header.child(new UiLabel(
+            Component.literal("BtrBz UI Storybook").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+        header.child(UiFlow.spacer());
 
-        this.themeButton = UiButton.text("Theme: " + this.theme.theme().name(), () -> {
-            var values = ThemePreset.values();
-            this.theme = values[(this.theme.ordinal() + 1) % values.length];
-            this.applyCurrentTheme(stories);
+        this.editModeButton = UiKitButton.subtle("Edit Mode", () -> {
+            this.stageEditMode = !this.stageEditMode;
+            this.updateEditModeButton();
+            this.selectStoryInPlace(stories);
         });
-        header.child(this.themeButton);
+        this.updateEditModeButton();
+        header.child(this.editModeButton);
 
-        this.scaleButton = UiButton.text(scaleLabel(), () -> {
+        this.scaleButton = UiKitButton.subtle(scaleLabel(), () -> {
             int current = currentGuiScale();
             int nextScale = current >= 3 ? 0 : current + 1;
             var client = Minecraft.getInstance();
             client.options.guiScale().set(nextScale);
             client.resizeGui();
             if (this.scaleButton != null) {
-                this.scaleButton.setMessage(Component.literal(scaleLabel()));
+                this.scaleButton.message(Component.literal(scaleLabel()));
             }
         });
         header.child(this.scaleButton);
 
-        header.child(UiButton.text("Reload", () -> this.selectStoryInPlace(stories)));
+        header.child(UiKitButton.subtle("Reload", () -> this.selectStoryInPlace(stories)));
 
         if (this.parent != null) {
-            header.child(UiButton.text("Close", this::onClose));
+            header.child(UiKitButton.subtle("Close", this::onClose));
         }
         return header;
     }
 
-    private ScrollContainer<FlowLayout> buildSidebar(List<UiStory> stories) {
-        var list = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        list.gap(4);
-        list.padding(Insets.of(6));
+    private void updateEditModeButton() {
+        if (this.editModeButton != null) {
+            this.editModeButton.selected(this.stageEditMode);
+        }
+    }
+
+    private UiScrollView buildSidebar(List<UiStory> stories) {
+        var list = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(6))
+            .gap(3);
 
         UiStory.Category lastCategory = null;
         for (var story : stories) {
             if (story.category() != lastCategory) {
                 lastCategory = story.category();
-                var heading = UiComponents.boldLabel(lastCategory.label(), UiStyles.palette().accent());
-                heading.margins(Insets.of(list.children().isEmpty() ? 2 : 8, 2, 2, 2));
-                this.categoryHeadings.add(heading);
+                var heading = new UiLabel(
+                    Component.literal(lastCategory.label()).withStyle(UiStyles.heading()),
+                    UiTokens.colors().accent());
+                heading.margins(UiInsets.of(list.children().isEmpty() ? 2 : 8, 2, 2, 2));
                 list.child(heading);
             }
-            var button = UiButton.text(story.title(), () -> {
+            var button = UiKitButton.text(story.title(), () -> {
                 this.selectedStoryId = story.id();
                 this.updateSelectedButtons();
                 if (story.category() == UiStory.Category.Screens) {
@@ -191,29 +190,14 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
                 }
             });
             button.selected(story.id().equals(this.selectedStoryId));
-            button.horizontalSizing(Sizing.fill(100));
+            button.horizontalSizing(UiSizing.fill(100));
             this.storyButtons.put(story.id(), button);
             list.child(button);
         }
 
-        var sidebar = UIContainers.verticalScroll(Sizing.fixed(SIDEBAR_WIDTH), Sizing.fill(100), list);
-        sidebar.surface(dynamicPanelSurface());
+        var sidebar = new UiScrollView(UiSizing.fixed(SIDEBAR_WIDTH), UiSizing.fill(100), list);
+        sidebar.surface(UiKitSurfaces.defaultPanel());
         return sidebar;
-    }
-
-    private void applyCurrentTheme(List<UiStory> stories) {
-        UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
-        if (this.themeButton != null) {
-            this.themeButton.setMessage(Component.literal("Theme: " + this.theme.theme().name()));
-        }
-        if (this.titleLabel != null) {
-            this.titleLabel.color(Color.ofArgb(UiStyles.palette().textPrimary()));
-        }
-        var accent = Color.ofArgb(UiStyles.palette().accent());
-        for (var heading : this.categoryHeadings) {
-            heading.color(accent);
-        }
-        this.selectStoryInPlace(stories);
     }
 
     private void updateSelectedButtons() {
@@ -244,28 +228,37 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
             case Widgets -> {
                 var widget = findWidget(selected.id().substring("widget/".length()));
                 if (widget != null) {
-                    var placementConfig = new WidgetsConfig();
-                    this.stageState = new WidgetStateStore(() -> placementConfig, () -> {});
+                    this.stageState = WidgetStateStore.isolated(new WidgetsConfig());
                     this.stageHost = WidgetHost.preview(
                         List.of(widget), this.stageState, UiStoryRegistry.previewRuntime());
                     this.stageOptions = new WidgetHostOptions(
-                        null, false, false, Set.of(widget.getId()), Map.of());
+                        null, false, true, Set.of(widget.getId()), Map.of());
                     this.stageCentered = false;
                     this.stageCenterSingleWidget = true;
                     this.stageShowContainerGuide = false;
+                    if (this.stageEditMode) {
+                        this.stageEditor = new WidgetEditor(
+                            BtrBz.widgetRuntime().registry(), this.stageState, false, () -> {});
+                        this.stageEditor.open(List.of(widget), Map.of(), widget.getId());
+                    }
                 }
             }
             case Scenes -> {
                 var scene = UiStoryRegistry.resolveScene(selected.id());
                 if (scene != null && !scene.widgets().isEmpty()) {
-                    this.stageState = new WidgetStateStore(() -> ConfigStore.get().config().widgets, () -> {});
+                    this.stageState = WidgetStateStore.isolated(new WidgetsConfig());
                     this.stageHost = WidgetHost.preview(
                         scene.widgets(), this.stageState, UiStoryRegistry.previewRuntime());
                     var ids = scene.widgets().stream().map(WidgetDefinition::getId).collect(Collectors.toSet());
-                    this.stageOptions = new WidgetHostOptions(null, false, false, ids, scene.profileOverrides());
+                    this.stageOptions = new WidgetHostOptions(null, false, true, ids, scene.profileOverrides());
                     this.stageCentered = true;
                     this.stageCenterSingleWidget = false;
                     this.stageShowContainerGuide = scene.showContainerGuide();
+                    if (this.stageEditMode) {
+                        this.stageEditor = new WidgetEditor(
+                            BtrBz.widgetRuntime().registry(), this.stageState, false, () -> {});
+                        this.stageEditor.open(scene.widgets(), scene.profileOverrides(), null);
+                    }
                 }
             }
             case Settings -> {
@@ -275,24 +268,28 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
                         ? this.stage.width()
                         : Math.max(120, this.width - SIDEBAR_WIDTH - 34);
                     int scrollerWidth = Math.min(348, Math.max(110, stageWidth - 24));
-                    int cardWidth = Math.max(100, scrollerWidth - 8);
-                    var card = UIContainers.verticalFlow(Sizing.fixed(cardWidth), Sizing.content());
-                    card.padding(Insets.of(12));
-                    card.gap(8);
-                    card.surface(dynamicRaisedSurface());
-                    card.child(UiComponents.boldLabel(widget.getDisplayName(), UiStyles.palette().textPrimary()));
+                    var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+                        .padding(UiInsets.of(12))
+                        .gap(8);
+                    card.surface(UiKitSurfaces.raisedCard());
+                    card.child(new UiLabel(
+                        Component.literal(widget.getDisplayName()).withStyle(UiStyles.heading()),
+                        UiTokens.colors().textPrimary()));
                     var panel = widget.settingsPanel(() -> {});
                     card.child(panel == null
-                        ? UiComponents.label("No content settings", UiStyles.palette().textSecondary()) : panel);
-                    this.stage.child(UIContainers.verticalScroll(Sizing.fixed(scrollerWidth), Sizing.fill(90), card));
+                        ? new UiLabel(Component.literal("No content settings"), UiTokens.colors().textSecondary())
+                        : panel);
+                    this.stage.child(new UiScrollView(UiSizing.fixed(scrollerWidth), UiSizing.fill(90), card));
                 }
             }
             case Screens -> {
-                this.stage.child(UiComponents.boldLabel(selected.title(), UiStyles.palette().textPrimary()));
-                this.stage.child(UiComponents.label(
-                    "Full screen preview. Press Esc inside it to return here.",
-                    UiStyles.palette().textSecondary()));
-                this.stage.child(UiButton.text("Open " + selected.title(), () -> this.openNativeStory(selected)));
+                this.stage.child(new UiLabel(
+                    Component.literal(selected.title()).withStyle(UiStyles.heading()),
+                    UiTokens.colors().textPrimary()));
+                this.stage.child(new UiLabel(
+                    Component.literal("Full screen preview. Press Esc inside it to return here."),
+                    UiTokens.colors().textSecondary()));
+                this.stage.child(UiKitButton.primary("Open " + selected.title(), () -> this.openNativeStory(selected)));
             }
         }
     }
@@ -314,10 +311,11 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         var stageCanvas = new WidgetCanvas(this.stage.x(), this.stage.y(), stageWidth, stageHeight);
         int stageMouseX = this.isOverStage(mouseX, mouseY) ? mouseX : -1000;
         int stageMouseY = this.isOverStage(mouseX, mouseY) ? mouseY : -1000;
-        var results = this.stageHost.render(
-            graphics, stageMouseX, stageMouseY, partialTick, stageCanvas, this.stageOptions, this);
-        if (this.stageCenterSingleWidget && !this.stageCentered && results.size() == 1) {
-            var result = results.getFirst();
+        var options = this.stageEditor != null ? this.stageEditor.hostOptions() : this.stageOptions;
+        this.stageResults = this.stageHost.render(
+            graphics, stageMouseX, stageMouseY, partialTick, stageCanvas, options, this);
+        if (this.stageCenterSingleWidget && !this.stageCentered && this.stageResults.size() == 1) {
+            var result = this.stageResults.getFirst();
             this.stageState.setPlacement(
                 result.definition(),
                 result.placementProfile(),
@@ -329,23 +327,68 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
                 false);
             this.stageCentered = true;
         }
+        if (this.stageEditor != null) {
+            this.stageEditor.renderOverlay(graphics, mouseX, mouseY, partialTick, stageCanvas, this.stageResults, 8);
+        }
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-        if (this.stageHost != null && this.isOverStage(click.x(), click.y())
-            && this.stageHost.mouseClicked(this.toStageLocal(click), doubled)) {
+        if (this.stageEditor != null && this.isOverStage(click.x(), click.y())
+            && this.stageEditor.mouseClicked(click, doubled)) {
             this.stageMouseCaptured = true;
             return true;
+        }
+        if (this.stageHost != null && this.isOverStage(click.x(), click.y())) {
+            if (InputCompat.isPrimaryClick(click) && click.hasAltDown() && this.stage != null) {
+                var hit = this.stageHitAt(click.x(), click.y());
+                if (hit != null) {
+                    var canvas = new WidgetCanvas(
+                        this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
+                    this.stageDragGesture.begin(click.x(), click.y());
+                    this.stagePlacementDrag = WidgetPlacementDrag.begin(
+                        hit, canvas, click.x(), click.y(), click.button());
+                    this.stageMouseCaptured = true;
+                    return true;
+                }
+            }
+            if (this.stageHost.mouseClicked(click, doubled)) {
+                this.stageMouseCaptured = true;
+                return true;
+            }
+            if (InputCompat.isPrimaryClick(click) && this.stage != null) {
+                var hit = this.stageHitAt(click.x(), click.y());
+                if (hit != null) {
+                    var canvas = new WidgetCanvas(
+                        this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
+                    this.stageDragGesture.begin(click.x(), click.y());
+                    this.stagePlacementDrag = WidgetPlacementDrag.begin(
+                        hit, canvas, click.x(), click.y(), click.button());
+                    this.stageMouseCaptured = true;
+                    return true;
+                }
+            }
         }
         return super.mouseClicked(click, doubled);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent click) {
+        if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
+            boolean moved = this.stageDragGesture.end();
+            if (moved && this.stageState != null) {
+                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y(), false);
+            }
+            this.stagePlacementDrag = null;
+            this.stageMouseCaptured = false;
+            return true;
+        }
         if (this.stageMouseCaptured) {
             this.stageMouseCaptured = false;
-            if (this.stageHost != null && this.stageHost.mouseReleased(this.toStageLocal(click))) {
+            if (this.stageEditor != null && this.stageEditor.mouseReleased(click)) {
+                return true;
+            }
+            if (this.stageHost != null && this.stageHost.mouseReleased(click)) {
                 return true;
             }
         }
@@ -354,29 +397,60 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
-        if (this.stageMouseCaptured && this.stageHost != null
-            && this.stageHost.mouseDragged(this.toStageLocal(click), deltaX, deltaY)) {
+        if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
+            if (this.stageDragGesture.update(click.x(), click.y()) && this.stageState != null) {
+                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y(), false);
+            }
             return true;
+        }
+        if (this.stageMouseCaptured) {
+            if (this.stageEditor != null && this.stageEditor.mouseDragged(click, deltaX, deltaY)) {
+                return true;
+            }
+            if (this.stageHost != null && this.stageHost.mouseDragged(click, deltaX, deltaY)) {
+                return true;
+            }
         }
         return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        if (this.stageHost != null && this.stage != null
-            && this.isOverStage(mouseX, mouseY)
-            && this.stageHost.mouseScrolled(
-                mouseX - this.stage.x(), mouseY - this.stage.y(), horizontalAmount, verticalAmount)) {
+        if (this.stageEditor != null && this.isOverStage(mouseX, mouseY)
+            && this.stageEditor.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)) {
+            return true;
+        }
+        if (this.stageHost != null && this.isOverStage(mouseX, mouseY)
+            && this.stageHost.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
-    private MouseButtonEvent toStageLocal(MouseButtonEvent click) {
-        if (this.stage == null) {
-            return click;
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (this.stageEditor != null && !InputCompat.isEscapeKey(event) && this.stageEditor.keyPressed(event)) {
+            return true;
         }
-        return new MouseButtonEvent(click.x() - this.stage.x(), click.y() - this.stage.y(), click.buttonInfo());
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (this.stageEditor != null && this.stageEditor.charTyped(event)) {
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
+    private @Nullable WidgetRenderResult stageHitAt(double x, double y) {
+        for (int index = this.stageResults.size() - 1; index >= 0; index--) {
+            var result = this.stageResults.get(index);
+            if (result.bounds().contains(x, y)) {
+                return result;
+            }
+        }
+        return null;
     }
 
     private boolean isOverStage(double mouseX, double mouseY) {
@@ -391,21 +465,31 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         this.disposeNativeSurface();
         this.openingNativeStory = true;
         try {
-            UiStoryRegistry.applyPreviewConfig(this.theme.theme(), false);
             var surface = story.factory().apply(this);
             this.activeNativeSurface = surface;
             var target = surface.screen();
             GameUtils.setScreen(target);
-            ScreenEvents.remove(target).register(_ -> Minecraft.getInstance().execute(() -> {
-                var current = GameUtils.screen();
-                if (current == null || current instanceof TitleScreen) {
-                    this.endPreviewSession();
-                }
-            }));
-            Minecraft.getInstance().execute(surface::afterTick);
+            ScreenEvents.afterTick(target).register(_ -> surface.afterTick());
         } finally {
             this.openingNativeStory = false;
         }
+    }
+
+    private void disposeStageHost() {
+        this.stageMouseCaptured = false;
+        this.stagePlacementDrag = null;
+        this.stageDragGesture.cancel();
+        this.stageResults = List.of();
+        if (this.stageEditor != null) {
+            this.stageEditor.close();
+            this.stageEditor = null;
+        }
+        if (this.stageHost != null) {
+            this.stageHost.dispose();
+            this.stageHost = null;
+        }
+        this.stageState = null;
+        this.stageOptions = null;
     }
 
     private void disposeNativeSurface() {
@@ -415,30 +499,27 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
         }
     }
 
-    private void disposeStageHost() {
-        if (this.stageHost != null) {
-            this.stageHost.dispose();
-            this.stageHost = null;
-        }
-        this.stageState = null;
-        this.stageOptions = null;
-        this.stageCentered = false;
-        this.stageCenterSingleWidget = false;
-        this.stageShowContainerGuide = false;
-        this.stageMouseCaptured = false;
-    }
-
-    private void endPreviewSession() {
+    private void endSession() {
         if (this.sessionClosed) {
             return;
         }
         this.sessionClosed = true;
         this.disposeNativeSurface();
-        UiStoryRegistry.restoreConfig(this.configBackup);
         var client = Minecraft.getInstance();
         if (client.options.guiScale().get() != this.originalGuiScale) {
             client.options.guiScale().set(this.originalGuiScale);
             client.resizeGui();
+        }
+        UiStoryRegistry.restoreConfig(this.configBackup);
+    }
+
+    @Override
+    public void onClose() {
+        this.endSession();
+        if (this.parent != null) {
+            GameUtils.setScreen(this.parent);
+        } else {
+            GameUtils.setScreen(new TitleScreen());
         }
     }
 
@@ -446,33 +527,9 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
     public void removed() {
         this.disposeStageHost();
         if (!this.openingNativeStory) {
-            this.endPreviewSession();
+            this.endSession();
         }
         super.removed();
-    }
-
-    @Override
-    public void onClose() {
-        GameUtils.setScreen(this.parent);
-    }
-
-    private static Surface dynamicPanelSurface() {
-        return (graphics, component) -> UiSurfaces.roundedPanel(UiStyles.palette().panelBackground(), 6)
-            .draw(graphics, component);
-    }
-
-    private static Surface dynamicRaisedSurface() {
-        return (graphics, component) -> UiSurfaces.roundedPanel(UiStyles.palette().surfaceRaised(), 6)
-            .draw(graphics, component);
-    }
-
-    private static int currentGuiScale() {
-        return Minecraft.getInstance().options.guiScale().get();
-    }
-
-    private static String scaleLabel() {
-        int current = currentGuiScale();
-        return current == 0 ? "Scale: Auto" : "Scale: " + current + "x";
     }
 
     private static @Nullable WidgetDefinition<?, ?, ?> findWidget(String path) {
@@ -482,5 +539,14 @@ public final class UiStorybookScreen extends BaseOwoScreen<FlowLayout> {
             }
         }
         return null;
+    }
+
+    private static int currentGuiScale() {
+        return Minecraft.getInstance().options.guiScale().get();
+    }
+
+    private static String scaleLabel() {
+        int scale = currentGuiScale();
+        return "GUI Scale: " + (scale == 0 ? "Auto" : scale + "x");
     }
 }

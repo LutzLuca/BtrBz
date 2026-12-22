@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.utils.ClientTickDispatcher;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -16,6 +17,7 @@ public final class PurseTracker implements AutoCloseable {
     private static final int POLL_TICKS = 5;
 
     private final Supplier<Optional<Double>> valueSupplier;
+    private final BooleanSupplier shouldPoll;
     @Getter
     @Accessors(fluent = true)
     private final CacheToken changes = CacheToken.named("external.purse");
@@ -28,8 +30,15 @@ public final class PurseTracker implements AutoCloseable {
     private ClientTickDispatcher.TaskHandle taskHandle;
 
     public PurseTracker(Supplier<Optional<Double>> valueSupplier) {
+        this(valueSupplier, () -> true);
+    }
+
+    public PurseTracker(Supplier<Optional<Double>> valueSupplier, BooleanSupplier shouldPoll) {
         this.valueSupplier = Objects.requireNonNull(valueSupplier, "valueSupplier");
-        this.readInitial();
+        this.shouldPoll = Objects.requireNonNull(shouldPoll, "shouldPoll");
+        if (this.shouldPoll.getAsBoolean()) {
+            this.readInitial();
+        }
     }
 
     public void start() {
@@ -40,6 +49,9 @@ public final class PurseTracker implements AutoCloseable {
     }
 
     public boolean poll() {
+        if (!this.shouldPoll.getAsBoolean()) {
+            return false;
+        }
         try {
             Optional<Double> next = valid(this.valueSupplier.get());
             this.failureLogged = false;
@@ -61,6 +73,13 @@ public final class PurseTracker implements AutoCloseable {
 
             return false;
         }
+    }
+
+    public boolean pollIfRunning() {
+        if (this.taskHandle == null) {
+            return false;
+        }
+        return this.poll();
     }
 
     @Override

@@ -98,7 +98,7 @@ class WidgetConfigBindingTest {
             assertEquals(1.0, config.frame.scale);
             assertFalse(store.hasBackgroundOverride(definition));
             assertEquals(UiStyles.palette().panelBackground(), store.backgroundColor(definition));
-            assertEquals(400, config.contentWidth);
+            assertEquals(220, config.contentWidth);
             assertEquals(8, config.visibleRows);
             assertTrue(config.showOrderCount);
             assertEquals(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant, config.sideDisplay);

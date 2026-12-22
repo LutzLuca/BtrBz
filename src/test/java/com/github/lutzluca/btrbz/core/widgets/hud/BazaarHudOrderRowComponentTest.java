@@ -28,8 +28,8 @@ class BazaarHudOrderRowComponentTest {
 
         Assertions.assertEquals(
             List.of(
-                "gap 0.1 · [3/72]",
-                "gap 0.1 · [72]",
+                "gap 0.1  [3/72]",
+                "gap 0.1  [72]",
                 "[3/72]",
                 "[72]",
                 "gap 0.1"),

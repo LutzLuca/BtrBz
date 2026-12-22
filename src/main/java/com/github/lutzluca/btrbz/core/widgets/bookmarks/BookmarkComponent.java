@@ -215,6 +215,16 @@ public final class BookmarkComponent {
 
     private final class BookmarkHook implements SlotHook {
         @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(BazaarMenuType.Item);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return PRODUCT_SLOT;
+        }
+
+        @Override
         public boolean matches(SlotView view) {
             return BookmarkComponent.this.config.get().frame.enabled
                 && view.slotIdx() == PRODUCT_SLOT
@@ -230,7 +240,10 @@ public final class BookmarkComponent {
                 return null;
             }
 
-            raw.set(BtrBz.BOOKMARKED, contains(product.productId()));
+            boolean bookmarked = BookmarkComponent.this.contains(product.productId());
+            if (!Boolean.valueOf(bookmarked).equals(raw.get(BtrBz.BOOKMARKED))) {
+                raw.set(BtrBz.BOOKMARKED, bookmarked);
+            }
 
             return raw;
         }
@@ -248,7 +261,7 @@ public final class BookmarkComponent {
                 return SlotClickResult.Pass;
             }
 
-            raw.set(BtrBz.BOOKMARKED, toggle());
+            raw.set(BtrBz.BOOKMARKED, BookmarkComponent.this.toggle());
 
             return SlotClickResult.Consume;
         }

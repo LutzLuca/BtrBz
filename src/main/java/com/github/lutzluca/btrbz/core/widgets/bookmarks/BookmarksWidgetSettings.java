@@ -1,13 +1,16 @@
 package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
-import io.wispforest.owo.ui.core.UIComponent;
+import net.minecraft.network.chat.Component;
 
 public final class BookmarksWidgetSettings {
     private BookmarksWidgetSettings() {}
 
-    public static UIComponent create(WidgetConfigBinding<BookmarksWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigBinding<BookmarksWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
@@ -20,6 +23,10 @@ public final class BookmarksWidgetSettings {
 
         WidgetSettingsPanel.enumeration(panel, "Sort order", binding, c -> c.sort, (c, v) -> c.sort = v,
             "Manual supports drag reordering. Alphabetical sorts by the displayed product name.");
+
+        panel.child(new UiWrappedLabel(
+            Component.literal("Click a bookmark to open it. Ctrl+Right-Click to remove."),
+            UiTokens.colors().textMuted()));
 
         return panel;
     }

@@ -28,8 +28,7 @@
         "java": ">=25",
         "fabric-api": "*",
         "hypixel-mod-api": ">=1.0.2",
-        "yet_another_config_lib_v3": "*",
-        "owo-lib": "*"
+        "yet_another_config_lib_v3": "*"
     },
     "contact": {
         "homepage": "https://modrinth.com/project/btrbz",

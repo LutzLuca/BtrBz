@@ -1,24 +1,19 @@
 package com.github.lutzluca.btrbz.mixin;
 
-import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOwner;
-import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncherOwner;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetScreenControllerOwner;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.screens.inventory.SignEditScreen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// We inject into ContainerEventHandler rather than a concrete screen subclass
-// because Mixin targets declared bytecode, not inherited dispatch. Screen and
-// AbstractSignEditScreen don't override these mouse methods the bytecode lives here.
-// Safe against double-firing: any screen that does override (e.g. AbstractContainerScreen)
-// never dispatches to this bytecode, so these injections never run for those screens.
+// Injects into ContainerEventHandler for events inherited by SignEditScreen (mouse, keyReleased)
+// and AbstractContainerScreen (charTyped, keyReleased). Every hook is scoped to the active receiver.
 @Mixin(ContainerEventHandler.class)
 public interface ContainerEventHandlerMixin {
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
@@ -30,10 +25,11 @@ public interface ContainerEventHandlerMixin {
         CallbackInfoReturnable<Boolean> cir
     ) {
         var screen = GameUtils.screen();
-
-        if (screen instanceof SignEditScreen
-            && screen instanceof WidgetHostOwner owner
-            && owner.btrbz$widgetHost().mouseScrolled(mouseX, mouseY, hAmt, vAmt)) {
+        if ((Object) this != screen || !(screen instanceof WidgetScreenControllerOwner owner)) {
+            return;
+        }
+        if (owner.btrbz$widgetController().mouseScrolled(mouseX, mouseY, hAmt, vAmt,
+            screen instanceof SignEditScreen)) {
             cir.setReturnValue(true);
         }
     }
@@ -45,12 +41,10 @@ public interface ContainerEventHandlerMixin {
         CallbackInfoReturnable<Boolean> cir
     ) {
         var screen = GameUtils.screen();
-
-        if (screen instanceof SignEditScreen
-            && screen instanceof WidgetHostOwner owner
-            && (screen instanceof WidgetManagerLauncherOwner launcherOwner
-                && launcherOwner.btrbz$managerLauncher().mouseClicked(event)
-                || owner.btrbz$widgetHost().mouseClicked(event, doubleClick))) {
+        if ((Object) this != screen || !(screen instanceof WidgetScreenControllerOwner owner)) {
+            return;
+        }
+        if (owner.btrbz$widgetController().mouseClicked(event, doubleClick, screen instanceof SignEditScreen)) {
             cir.setReturnValue(true);
         }
     }
@@ -58,13 +52,10 @@ public interface ContainerEventHandlerMixin {
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void onMouseReleased(MouseButtonEvent event, CallbackInfoReturnable<Boolean> cir) {
         var screen = GameUtils.screen();
-
-        if (screen instanceof SignEditScreen
-            && screen instanceof WidgetHostOwner owner
-            && (screen instanceof WidgetManagerLauncherOwner launcherOwner
-                && launcherOwner.btrbz$managerLauncher().mouseReleased(
-                    event, btrbz$canvas(), screen)
-                || owner.btrbz$widgetHost().mouseReleased(event))) {
+        if ((Object) this != screen || !(screen instanceof WidgetScreenControllerOwner owner)) {
+            return;
+        }
+        if (owner.btrbz$widgetController().mouseReleased(event, screen, screen instanceof SignEditScreen)) {
             cir.setReturnValue(true);
         }
     }
@@ -77,19 +68,31 @@ public interface ContainerEventHandlerMixin {
         CallbackInfoReturnable<Boolean> cir
     ) {
         var screen = GameUtils.screen();
-
-        if (screen instanceof SignEditScreen
-            && screen instanceof WidgetHostOwner owner
-            && (screen instanceof WidgetManagerLauncherOwner launcherOwner
-                && launcherOwner.btrbz$managerLauncher().mouseDragged(event, btrbz$canvas())
-                || owner.btrbz$widgetHost().mouseDragged(event, deltaX, deltaY))) {
+        if ((Object) this != screen || !(screen instanceof WidgetScreenControllerOwner owner)) {
+            return;
+        }
+        if (owner.btrbz$widgetController().mouseDragged(event, deltaX, deltaY, screen instanceof SignEditScreen)) {
             cir.setReturnValue(true);
         }
     }
 
-    @Unique
-    private static WidgetCanvas btrbz$canvas() {
-        var window = Minecraft.getInstance().getWindow();
-        return new WidgetCanvas(0, 0, window.getGuiScaledWidth(), window.getGuiScaledHeight());
+    @Inject(method = "keyReleased", at = @At("HEAD"), cancellable = true)
+    private void onKeyReleased(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
+        var screen = GameUtils.screen();
+        if ((Object) this == screen
+            && screen instanceof WidgetScreenControllerOwner owner
+            && owner.btrbz$widgetController().keyReleased(event)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    @Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
+    private void onCharTyped(CharacterEvent event, CallbackInfoReturnable<Boolean> cir) {
+        var screen = GameUtils.screen();
+        if ((Object) this == screen
+            && screen instanceof WidgetScreenControllerOwner owner
+            && owner.btrbz$widgetController().charTyped(event)) {
+            cir.setReturnValue(true);
+        }
     }
 }

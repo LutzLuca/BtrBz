@@ -1,29 +1,32 @@
 package com.github.lutzluca.btrbz.core.ui;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.component.TextBoxComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.UIComponent;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** Mounted product search input and scrollable result list. */
-public final class ProductSearchControls extends FlowLayout {
+public final class ProductSearchControls extends UiFlow {
     private static final int SEARCH_LIMIT = 12;
 
     private final BazaarData data;
     private final Function<String, Results> lookup;
     private final int productWidth;
-    private final TextBoxComponent searchBox;
-    private final FlowLayout resultRows;
-    private final RestorableVerticalScrollContainer<FlowLayout> scroller;
+    private final UiTextBox searchBox;
+    private final UiFlow resultRows;
+    private final UiScrollView scroller;
     private final Consumer<IndexedProduct> select;
     private Results results = new Results(List.of(), "");
 
@@ -36,25 +39,27 @@ public final class ProductSearchControls extends FlowLayout {
         Consumer<String> queryChanged,
         Consumer<IndexedProduct> select
     ) {
-        super(Sizing.fill(100), Sizing.content(), Algorithm.VERTICAL);
+        super(Axis.VERTICAL, UiSizing.fill(100), UiSizing.content());
         this.data = data;
         this.lookup = lookup;
         this.productWidth = productWidth;
         this.select = select;
         this.gap(7);
-        this.searchBox = UiComponents.textBox("Search items by name");
-        this.searchBox.setMaxLength(120);
-        this.searchBox.text(query);
-        this.searchBox.onChanged().subscribe(value -> {
-            queryChanged.accept(value);
-            this.refresh(true);
-        });
-        this.child(UiComponents.field(this.searchBox));
-        this.resultRows = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-        this.resultRows.gap(3);
-        this.scroller = new RestorableVerticalScrollContainer<>(Sizing.fill(100), Sizing.fixed(resultHeight),
-            this.resultRows);
-        this.scroller.scrollbarThiccness(3);
+
+        this.searchBox = new UiTextBox("Search items by name")
+            .maxLength(120)
+            .value(query)
+            .onChanged(value -> {
+                queryChanged.accept(value);
+                this.refresh(true);
+            });
+        this.child(this.searchBox);
+
+        this.resultRows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.of(0, 0, 0, 5))
+            .gap(3);
+        this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.fixed(resultHeight), this.resultRows)
+            .scrollbarThickness(3);
         this.child(this.scroller);
         this.refresh(true);
     }
@@ -68,7 +73,7 @@ public final class ProductSearchControls extends FlowLayout {
     }
 
     public void refresh(boolean force) {
-        var next = this.lookup.apply(this.searchBox.getValue());
+        var next = this.lookup.apply(this.searchBox.value());
         if (!force && next.equals(this.results)) {
             return;
         }
@@ -79,8 +84,9 @@ public final class ProductSearchControls extends FlowLayout {
         this.resultRows.clearChildren();
         if (next.matches().isEmpty()) {
             if (!next.emptyHint().isEmpty()) {
-                this.resultRows.child(UiComponents.label(next.emptyHint(), UiStyles.palette().textPrimary())
-                    .maxWidth(this.productWidth - 24));
+                this.resultRows.child(new UiLabel(
+                    Component.literal(next.emptyHint()),
+                    UiTokens.colors().textMuted()).maxWidth(this.productWidth - 24));
             }
             return;
         }
@@ -102,14 +108,14 @@ public final class ProductSearchControls extends FlowLayout {
     }
 
     public void focusSearch() {
-        var handler = this.focusHandler();
-        if (handler != null) {
-            handler.focus(this.searchBox, UIComponent.FocusSource.MOUSE_CLICK);
+        var currentHost = this.host();
+        if (currentHost != null) {
+            currentHost.focus(this.searchBox);
         }
     }
 
     public ViewState saveViewState() {
-        return new ViewState(this.scroller.savedScrollOffset(), this.searchFocused());
+        return new ViewState(this.scroller.scrollOffset(), this.searchFocused());
     }
 
     public void restoreViewState(ViewState state) {
@@ -120,8 +126,7 @@ public final class ProductSearchControls extends FlowLayout {
     }
 
     private boolean searchFocused() {
-        var handler = this.focusHandler();
-        return handler != null && handler.focused() == this.searchBox;
+        return this.searchBox.isFocused();
     }
 
     public record ViewState(double scrollOffset, boolean searchFocused) {}

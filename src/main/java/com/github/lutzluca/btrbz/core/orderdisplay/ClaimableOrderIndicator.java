@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.core.config.ConfigImages;
 import com.github.lutzluca.btrbz.core.config.ConfigUi;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
@@ -13,6 +14,7 @@ import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
+import java.util.Set;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -21,15 +23,33 @@ import org.jetbrains.annotations.Nullable;
 public final class ClaimableOrderIndicator implements SlotHook {
     private static final int MANAGE_ORDERS_SLOT = 50;
     private final TrackedOrderManager trackedOrders;
+    private @Nullable ItemStack cachedRawStack;
+    private int cachedRawCount;
+    private boolean cachedHasFilledOrders;
+    private @Nullable ItemStack cachedDisplayStack;
 
     public ClaimableOrderIndicator(TrackedOrderManager trackedOrders) {
         this.trackedOrders = trackedOrders;
+        ScreenTracker.registerOnSwitch(_ -> {
+            this.cachedRawStack = null;
+            this.cachedDisplayStack = null;
+        });
         SlotHookRegistry.register(this);
     }
 
     @Override
     public boolean requiresMarketData() {
         return false;
+    }
+
+    @Override
+    public Set<BazaarMenuType> displayMenus() {
+        return Set.of(BazaarMenuType.Main);
+    }
+
+    @Override
+    public int displaySlotIndex() {
+        return MANAGE_ORDERS_SLOT;
     }
 
     @Override
@@ -44,7 +64,16 @@ public final class ClaimableOrderIndicator implements SlotHook {
     @Override
     public @Nullable ItemStack createDisplayStack(SlotRenderContext context) {
         var raw = context.view().getRawStack();
-        boolean claimable = this.trackedOrders.filledOrderCount() > 0;
+        int count = raw.getCount();
+        boolean hasFilledOrders = this.trackedOrders.filledOrderCount() > 0;
+
+        if (this.cachedRawStack == raw
+            && this.cachedRawCount == count
+            && this.cachedHasFilledOrders == hasFilledOrders) {
+            return this.cachedDisplayStack;
+        }
+
+        boolean claimable = hasFilledOrders;
 
         // You have <amount> items to claim!
         // You have <coins> coins to claim!
@@ -59,12 +88,17 @@ public final class ClaimableOrderIndicator implements SlotHook {
             }
         }
 
+        this.cachedRawStack = raw;
+        this.cachedRawCount = count;
+        this.cachedHasFilledOrders = hasFilledOrders;
         if (!claimable) {
+            this.cachedDisplayStack = null;
             return null;
         }
 
         var display = raw.copy();
         display.set(BtrBz.CLAIMABLE, true);
+        this.cachedDisplayStack = display;
         return display;
     }
 

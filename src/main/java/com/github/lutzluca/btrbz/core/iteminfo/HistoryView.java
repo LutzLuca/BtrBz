@@ -1,23 +1,22 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
-import com.github.lutzluca.btrbz.Assets;
-import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartScale;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartSeriesLayout;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.LineChartComponent;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
-import com.github.lutzluca.btrbz.core.ui.UiButton;
-import com.github.lutzluca.btrbz.core.ui.UiComponents;
-import com.github.lutzluca.btrbz.core.ui.UiLegendToggle;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl;
-import com.github.lutzluca.btrbz.core.ui.UiSegmentedControl.Segment;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitLegendToggle;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
-import io.wispforest.owo.ui.component.LabelComponent;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.Sizing;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -30,11 +29,12 @@ import net.minecraft.network.chat.MutableComponent;
 import org.jetbrains.annotations.Nullable;
 
 /** Chart-first History tab with compact controls, enclosing axes, and aligned inline summary. */
-final class HistoryView extends FlowLayout {
+final class HistoryView extends UiFlow {
     private static final int TOOLBAR_HEIGHT = 20;
-    private static final int SUMMARY_HEIGHT = 12;
+    private static final int SUMMARY_HEIGHT = 10;
     private static final int VOLUME_BAR_HEIGHT = 16;
     private static final int VOLUME_BAR_TOP_GAP = 6;
+    private static final int MIN_PRICE_CHART_HEIGHT = 72;
     private static final int MIN_VOLUME_BODY_HEIGHT = 230;
     private static final int COMPACT_WIDTH = 430;
 
@@ -44,16 +44,16 @@ final class HistoryView extends FlowLayout {
     private final LineChartComponent priceChart = new LineChartComponent(false, this.hover);
     private final LineChartComponent volumeChart = new LineChartComponent(true, this.hover);
 
-    private final UiSegmentedControl<HistoryRange> rangeControl;
-    private final UiLegendToggle buyToggle;
-    private final UiLegendToggle sellToggle;
-    private final UiButton volumeToggle;
-    private final UiButton refreshButton;
-    private final UiSegmentedControl<VolumeMetric> metricControl;
-    private final FlowLayout toolbarSlot = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-    private final FlowLayout volumeBar;
-    private final FlowLayout chartStack = UIContainers.verticalFlow(Sizing.fill(100), Sizing.content());
-    private final LabelComponent summary = UiComponents.label("", UiStyles.palette().textSecondary());
+    private final UiKitSegmentedControl<HistoryRange> rangeControl;
+    private final UiKitLegendToggle buyToggle;
+    private final UiKitLegendToggle sellToggle;
+    private final UiKitButton volumeToggle;
+    private final UiKitButton refreshButton;
+    private final UiKitSegmentedControl<VolumeMetric> metricControl;
+    private final UiFlow toolbarSlot = UiFlow.vertical(UiSizing.fill(), UiSizing.content());
+    private final UiFlow volumeBar;
+    private final UiFlow chartStack = UiFlow.vertical(UiSizing.fill(), UiSizing.content());
+    private final UiLabel summary = new UiLabel(Component.empty(), UiTokens.colors().textSecondary());
 
     private @Nullable ItemInfoSession.Data lastData;
     private int lastWidth = -1;
@@ -73,7 +73,6 @@ final class HistoryView extends FlowLayout {
     private int syncedWidth = -1;
     private int syncedHeight = -1;
     private long syncedTextRevision = -1;
-    private long syncedAppearanceRevision = -1;
 
     HistoryView(
         ItemInfoConfig config,
@@ -81,7 +80,7 @@ final class HistoryView extends FlowLayout {
         Consumer<HistoryRange> onSelectRange,
         Runnable onRefresh
     ) {
-        super(Sizing.fill(100), Sizing.fill(100), Algorithm.VERTICAL);
+        super(Axis.VERTICAL, UiSizing.fill(), UiSizing.content());
         this.config = Objects.requireNonNull(config, "config");
         this.save = Objects.requireNonNull(save, "save");
         this.gap(5);
@@ -89,25 +88,26 @@ final class HistoryView extends FlowLayout {
         var rangeSegments = Arrays.stream(HistoryRange.values())
             .map(range -> Segment.of(range, range.label()))
             .toList();
-        this.rangeControl = UiSegmentedControl.content(rangeSegments, config.range, range -> {
+        this.rangeControl = UiKitSegmentedControl.content(rangeSegments, config.range, range -> {
             this.config.range = range;
             this.save.run();
             onSelectRange.accept(range);
         });
 
-        this.buyToggle = new UiLegendToggle("Buy orders", () -> UiStyles.palette().buy(), config.showBuyOrders,
+        var colors = UiTokens.colors();
+        this.buyToggle = new UiKitLegendToggle("Buy orders", colors::buyOrder, config.showBuyOrders,
             active -> {
                 this.config.showBuyOrders = active;
                 this.save.run();
                 this.syncCharts();
             });
-        this.sellToggle = new UiLegendToggle("Sell offers", () -> UiStyles.palette().sell(), config.showSellOffers,
+        this.sellToggle = new UiKitLegendToggle("Sell offers", colors::sellOffer, config.showSellOffers,
             active -> {
                 this.config.showSellOffers = active;
                 this.save.run();
                 this.syncCharts();
             });
-        this.volumeToggle = UiButton.subtle("", () -> {
+        this.volumeToggle = UiKitButton.subtle("", () -> {
             this.config.showVolume = !this.config.showVolume;
             this.save.run();
             this.updateVolumeToggleText();
@@ -116,7 +116,8 @@ final class HistoryView extends FlowLayout {
         this.volumeToggle.tooltip(Component.literal("Toggle secondary volume plot"));
         this.updateVolumeToggleText();
 
-        this.refreshButton = UiButton.subtleIcon(Assets.REDO_ICON, Component.literal("Refresh history"), onRefresh);
+        this.refreshButton = UiKitButton.subtleIcon(
+            UiIcons.REFRESH, 10, Component.literal("Refresh history"), onRefresh);
 
         this.toolbarSlot.gap(4);
         this.child(this.toolbarSlot);
@@ -124,17 +125,17 @@ final class HistoryView extends FlowLayout {
         var metricSegments = Arrays.stream(VolumeMetric.values())
             .map(metric -> Segment.of(metric, metric.label(), Component.literal(metric.description())))
             .toList();
-        this.metricControl = UiSegmentedControl.compact(metricSegments, config.volumeMetric, metric -> {
+        this.metricControl = UiKitSegmentedControl.compact(metricSegments, config.volumeMetric, metric -> {
             this.config.volumeMetric = metric;
             this.save.run();
             this.syncCharts();
         });
-        this.volumeBar = UiComponents.row(6, this.metricControl, UiComponents.spacer());
+        this.volumeBar = UiFlow.row(this.metricControl);
 
         this.chartStack.gap(3);
         this.child(this.chartStack);
 
-        this.summary.horizontalSizing(Sizing.fill(100));
+        this.summary.sizing(UiSizing.fill(), UiSizing.fixed(SUMMARY_HEIGHT));
         this.child(this.summary);
         this.lastVolumeVisible = !config.showVolume;
     }
@@ -152,8 +153,8 @@ final class HistoryView extends FlowLayout {
     private void applyLayout(int availableWidth, int availableHeight) {
         boolean compactToolbar = availableWidth < COMPACT_WIDTH;
         int toolbarHeight = compactToolbar ? TOOLBAR_HEIGHT * 2 + 4 : TOOLBAR_HEIGHT;
-        boolean showVolume = this.config.showVolume
-            && availableHeight - (toolbarHeight - TOOLBAR_HEIGHT) >= MIN_VOLUME_BODY_HEIGHT;
+        boolean volumeSpaceAvailable = availableHeight - (toolbarHeight - TOOLBAR_HEIGHT) >= MIN_VOLUME_BODY_HEIGHT;
+        boolean showVolume = this.config.showVolume && volumeSpaceAvailable;
 
         if (this.lastWidth == availableWidth
             && this.lastHeight == availableHeight
@@ -169,23 +170,31 @@ final class HistoryView extends FlowLayout {
         this.lastVolumeVisible = showVolume;
         this.hover.clearAll();
 
+        this.volumeToggle.active(volumeSpaceAvailable);
+        this.volumeToggle.tooltip(Component.literal(volumeSpaceAvailable
+            ? "Toggle secondary volume plot"
+            : "Increase window height to show volume plot"));
+
         this.toolbarSlot.clearChildren();
         if (compactToolbar) {
-            this.toolbarSlot.child(UiComponents.row(4, this.rangeControl, UiComponents.spacer(), this.refreshButton));
-            this.toolbarSlot.child(UiComponents.row(4,
-                this.buyToggle, this.sellToggle, UiComponents.spacer(), this.volumeToggle));
+            this.toolbarSlot.child(UiFlow.row(this.rangeControl, UiFlow.spacer(), this.refreshButton).gap(4));
+            this.toolbarSlot.child(UiFlow.row(
+                this.buyToggle, this.sellToggle, UiFlow.spacer(), this.volumeToggle).gap(4));
         } else {
-            this.toolbarSlot.child(UiComponents.row(4,
+            var divider = new UiDivider()
+                .sizing(UiSizing.fixed(1), UiSizing.fixed(12))
+                .margins(UiInsets.both(2, 0));
+            this.toolbarSlot.child(UiFlow.row(
                 this.rangeControl,
-                UiComponents.spacer(),
+                UiFlow.spacer(),
                 this.buyToggle,
                 this.sellToggle,
-                toolbarDivider(),
+                divider,
                 this.volumeToggle,
-                this.refreshButton));
+                this.refreshButton).gap(4));
         }
 
-        int chartBudget = Math.max(24, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
+        int chartBudget = Math.max(MIN_PRICE_CHART_HEIGHT, availableHeight - toolbarHeight - SUMMARY_HEIGHT - 10);
         if (showVolume != this.mountedVolume || this.chartStack.children().isEmpty()) {
             this.chartStack.clearChildren();
             this.chartStack.child(this.priceChart);
@@ -201,12 +210,12 @@ final class HistoryView extends FlowLayout {
             int volumeHeight = Math.clamp(remaining * 30 / 100, 52, 74);
             int priceHeight = Math.max(72, remaining - volumeHeight);
             this.priceChart.timeAxisVisible(false);
-            this.priceChart.verticalSizing(Sizing.fixed(priceHeight));
+            this.priceChart.verticalSizing(UiSizing.fixed(priceHeight));
             this.volumeChart.timeAxisVisible(true);
-            this.volumeChart.verticalSizing(Sizing.fixed(volumeHeight));
+            this.volumeChart.verticalSizing(UiSizing.fixed(volumeHeight));
         } else {
             this.priceChart.timeAxisVisible(true);
-            this.priceChart.verticalSizing(Sizing.fixed(chartBudget));
+            this.priceChart.verticalSizing(UiSizing.fixed(chartBudget));
         }
     }
 
@@ -225,7 +234,6 @@ final class HistoryView extends FlowLayout {
         var cadence = response == null ? null : response.source().cadence();
         String emptyMessage = resolveEmptyMessage(history, points);
         long textRevision = TextRenderRevision.current();
-        long appearanceRevision = UiStyles.appearanceRevision();
         if (Objects.equals(this.syncedPoints, points)
             && Objects.equals(this.syncedStart, query.start())
             && Objects.equals(this.syncedEnd, query.end())
@@ -237,8 +245,7 @@ final class HistoryView extends FlowLayout {
             && this.syncedMountedVolume == this.mountedVolume
             && this.syncedWidth == this.lastWidth
             && this.syncedHeight == this.lastHeight
-            && this.syncedTextRevision == textRevision
-            && this.syncedAppearanceRevision == appearanceRevision) {
+            && this.syncedTextRevision == textRevision) {
             return;
         }
         this.syncedPoints = points;
@@ -253,7 +260,6 @@ final class HistoryView extends FlowLayout {
         this.syncedWidth = this.lastWidth;
         this.syncedHeight = this.lastHeight;
         this.syncedTextRevision = textRevision;
-        this.syncedAppearanceRevision = appearanceRevision;
         this.updateVolumeToggleText();
 
         this.priceChart.setData(points, query.start(), query.end(), cadence,
@@ -263,36 +269,37 @@ final class HistoryView extends FlowLayout {
             this.volumeChart.setData(points, query.start(), query.end(), cadence,
                 this.config.showBuyOrders, this.config.showSellOffers, this.config.volumeMetric, emptyMessage);
             gutter = Math.max(
-                this.priceChart.naturalLeftGutter(Math.max(80, this.lastHeight * 2 / 3)),
-                this.volumeChart.naturalLeftGutter(Math.max(50, this.lastHeight / 3)));
+                this.priceChart.naturalLeftGutter(this.priceChart.verticalSizing().value()),
+                this.volumeChart.naturalLeftGutter(this.volumeChart.verticalSizing().value()));
             this.priceChart.minLeftGutter(gutter);
             this.volumeChart.minLeftGutter(gutter);
-            this.volumeBar.padding(Insets.of(VOLUME_BAR_TOP_GAP, 0, 0, gutter));
+            this.volumeBar.padding(UiInsets.of(VOLUME_BAR_TOP_GAP, 0, gutter, 0));
         } else {
-            gutter = this.priceChart.naturalLeftGutter(Math.max(100, this.lastHeight));
+            gutter = this.priceChart.naturalLeftGutter(this.priceChart.verticalSizing().value());
             this.priceChart.minLeftGutter(0);
         }
-        this.summary.margins(Insets.left(gutter));
-        this.summary.maxWidth(Math.max(40, this.lastWidth - gutter));
+        this.summary.margins(UiInsets.of(0, 0, gutter, 0));
         this.updateSummary(points, query.start(), query.end());
     }
 
     private void updateVolumeToggleText() {
-        var palette = UiStyles.palette();
-        var label = Component.literal("Volume")
-            .withStyle(UiStyles.color(this.config.showVolume ? palette.textPrimary() : palette.textMuted()));
-        this.volumeToggle.setMessage(label);
+        var palette = UiTokens.colors();
+        int color = !this.volumeToggle.active()
+            ? palette.textDisabled()
+            : this.config.showVolume ? palette.textPrimary() : palette.textMuted();
+        var label = Component.literal("Volume").withStyle(UiStyles.color(color));
+        this.volumeToggle.message(label);
     }
 
     private void updateSummary(List<HistoryPoint> points, Instant start, Instant end) {
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
         MutableComponent line = Component.empty();
         boolean appended = false;
 
         if (this.config.showBuyOrders) {
             var stats = ChartSeriesLayout.stats(points, start, end, HistoryPoint::buyOrderPrice);
             if (stats.isPresent()) {
-                appendSideStats(line, "Buy orders", palette.buy(), stats.orElseThrow(),
+                appendSideStats(line, "Buy orders", palette.buyOrder(), stats.orElseThrow(),
                     palette.textSecondary(), palette.textMuted());
                 appended = true;
             }
@@ -303,7 +310,7 @@ final class HistoryView extends FlowLayout {
                 if (appended) {
                     line.append(Component.literal("    ").withStyle(UiStyles.color(palette.textMuted())));
                 }
-                appendSideStats(line, "Sell offers", palette.sell(), stats.orElseThrow(),
+                appendSideStats(line, "Sell offers", palette.sellOffer(), stats.orElseThrow(),
                     palette.textSecondary(), palette.textMuted());
                 appended = true;
             }
@@ -332,15 +339,6 @@ final class HistoryView extends FlowLayout {
             .withStyle(UiStyles.color(valueColor)));
         target.append(Component.literal(" avg " + ChartScale.formatCompactPrice(stats.average()) + delta)
             .withStyle(UiStyles.color(mutedColor)));
-    }
-
-    private static FlowLayout toolbarDivider() {
-        var line = UIContainers.verticalFlow(Sizing.fixed(1), Sizing.fixed(12));
-        line.margins(Insets.horizontal(2));
-        line.surface((graphics, component) -> graphics.fill(
-            component.x(), component.y(), component.x() + 1, component.y() + component.height(),
-            UiPalette.alpha(UiStyles.palette().outline(), 0.45)));
-        return line;
     }
 
     private static @Nullable String resolveEmptyMessage(

@@ -9,7 +9,7 @@ public final class TrackedOrdersWidget {
     private TrackedOrdersWidget() {}
 
     static String headerStatus(BazaarWidgetViewData.OrdersData data, int activeOrderCount) {
-        return activeOrderCount + " active · " + data.filledOrderCount() + " filled";
+        return activeOrderCount + " active, " + data.filledOrderCount() + " filled";
     }
 
     public static List<BazaarWidgetViewData.Order> sortedOrders(

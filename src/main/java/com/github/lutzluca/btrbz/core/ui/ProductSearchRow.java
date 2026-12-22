@@ -1,22 +1,25 @@
 package com.github.lutzluca.btrbz.core.ui;
 
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
+import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.mojang.blaze3d.platform.InputConstants;
-import io.wispforest.owo.ui.container.FlowLayout;
-import io.wispforest.owo.ui.container.UIContainers;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.Insets;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
-import io.wispforest.owo.ui.core.VerticalAlignment;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** Shared item icon and styled product name row for search results and summaries. */
-public final class ProductSearchRow extends FlowLayout {
+public final class ProductSearchRow extends UiFlow {
     private final @Nullable Runnable select;
 
     public ProductSearchRow(
@@ -26,83 +29,59 @@ public final class ProductSearchRow extends FlowLayout {
         boolean distinguishId,
         @Nullable Runnable select
     ) {
-        super(Sizing.fill(100), Sizing.content(), Algorithm.HORIZONTAL);
+        super(Axis.HORIZONTAL, UiSizing.fill(100), UiSizing.content());
         this.select = select;
-        int padding = select == null ? 0 : 3;
-        this.padding(Insets.of(padding));
+        int padding = select == null ? 0 : 4;
+        this.padding(UiInsets.of(padding));
         this.gap(5);
-        this.verticalAlignment(VerticalAlignment.CENTER);
-        this.cursorStyle(select == null ? CursorStyle.POINTER : CursorStyle.HAND);
+        this.verticalAlignment(UiAlign.Vertical.CENTER);
+        this.cursor(select == null ? null : CursorTypes.POINTING_HAND);
         var name = UiStyles.productName(product.formattedName());
-        this.tooltip(Component.literal(product.productId()));
 
         var stack = data.productStack(product);
-        stack.ifPresent(item -> this.child(UiComponents.item(item, 18)));
-        var text = UIContainers.verticalFlow(Sizing.expand(100), Sizing.content());
-        text.gap(3);
-        var label = UiComponents.label("", UiStyles.palette().textPrimary());
-        label.text(name);
+        stack.ifPresent(item -> this.child(new UiItem(item, 18)));
+        var text = UiFlow.vertical(UiSizing.expand(100), UiSizing.content()).gap(2);
         int nameWidth = Math.max(45, width - (stack.isPresent() ? 23 : 0) - padding * 2);
-        label.maxWidth(nameWidth);
-        text.child(label);
+        text.child(new UiLabel(name, UiTokens.colors().textPrimary()).maxWidth(nameWidth));
         if (distinguishId) {
-            text.child(UiComponents.label(product.productId(), UiStyles.palette().textMuted())
+            text.child(new UiLabel(Component.literal(product.productId()), UiTokens.colors().textMuted())
                 .maxWidth(nameWidth));
         }
         this.child(text);
     }
 
     @Override
-    public boolean isInBoundingBox(double x, double y) {
-        if (!super.isInBoundingBox(x, y)) {
-            return false;
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
         }
-        for (var parent = this.parent(); parent != null; parent = parent.parent()) {
-            if (parent.allowOverflow()) {
-                continue;
-            }
-            var padding = parent.padding().get();
-            if (x < parent.x() + padding.left() || x >= parent.x() + parent.width() - padding.right()
-                || y < parent.y() + padding.top()
-                || y >= parent.y() + parent.height() - padding.bottom()) {
-                return false;
-            }
+        if (this.select != null && (this.isInBoundingBox(mouseX, mouseY) || this.isFocused())) {
+            UiKitSurfaces.drawRoundedRect(
+                graphics, this.x, this.y, this.width, this.height, UiTokens.colors().rowHover(), 3);
         }
-        return true;
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (this.select != null) {
-            boolean highlighted = this.isInBoundingBox(mouseX, mouseY) || this.focusHandler().focused() == this;
-            UiSurfaces.drawRoundedPanel(graphics, this.x(), this.y(), this.width(), this.height(),
-                highlighted ? UiStyles.palette().rowHover() : 0, 3);
-        }
-        super.draw(graphics, mouseX, mouseY, partialTicks, delta);
-    }
-
-    @Override
-    public boolean canFocus(FocusSource source) {
+    public boolean canFocus() {
         return this.select != null;
     }
 
     @Override
     public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
-        if (this.select != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+        if (this.select != null && InputCompat.isPrimaryClick(event)) {
             this.select.run();
             return true;
         }
-        return super.onMouseDown(event, doubled);
+        return false;
     }
 
     @Override
     public boolean onKeyPress(KeyEvent event) {
-        if (this.select != null
-            && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_SPACE
-                || event.key() == InputConstants.KEY_NUMPADENTER)) {
+        if (this.select != null && InputCompat.isConfirmKey(event)) {
             this.select.run();
             return true;
         }
-        return super.onKeyPress(event);
+        return false;
     }
 }

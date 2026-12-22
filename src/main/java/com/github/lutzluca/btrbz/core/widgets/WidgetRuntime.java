@@ -2,29 +2,28 @@ package com.github.lutzluca.btrbz.core.widgets;
 
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
-import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementContext;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSessionProvider;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Collections;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.WeakHashMap;
+import lombok.Getter;
+import lombok.experimental.Accessors;
+import lombok.extern.slf4j.Slf4j;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 import org.jetbrains.annotations.Nullable;
-import lombok.Getter;
-import lombok.experimental.Accessors;
-import lombok.extern.slf4j.Slf4j;
 
 /** Application facade over BtrBz's finalized production widget registry. */
 @Slf4j
@@ -37,26 +36,24 @@ public final class WidgetRuntime {
     private final WidgetStateStore stateStore;
     private final WidgetSessionProvider sessionProvider;
     private final FeatureRuntime runtime;
-    private final Function<Screen, Screen> appearanceScreen;
     private final Map<WidgetId, Double> scrollOffsets = new HashMap<>();
-    // Screens own their hosts; this set lets deactivation dispose even temporarily hidden hosts.
+    // Screens own their hosts; these sets let deactivation dispose even temporarily hidden hosts/editors.
     private final Set<WidgetHost> hosts = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<WidgetManagerLauncher> launchers = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<WidgetEditor> editors = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<WidgetManagementScreen> managementScreens = Collections.newSetFromMap(new WeakHashMap<>());
 
     public WidgetRuntime(
         WidgetRegistry registry,
         WidgetStateStore stateStore,
         WidgetSessionProvider sessionProvider,
-        FeatureRuntime runtime,
-        Function<Screen, Screen> appearanceScreen
+        FeatureRuntime runtime
     ) {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.registry.freeze();
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.sessionProvider = Objects.requireNonNull(sessionProvider, "sessionProvider");
         this.runtime = Objects.requireNonNull(runtime, "runtime");
-        this.appearanceScreen = Objects.requireNonNull(appearanceScreen, "appearanceScreen");
     }
 
     public void invalidateWidgetContent(WidgetId id, String reason) {
@@ -89,19 +86,37 @@ public final class WidgetRuntime {
         return launcher;
     }
 
+    public WidgetEditor createInPlaceEditor() {
+        var editor = new WidgetEditor(this.registry, this.stateStore, true, () -> {});
+        this.editors.add(editor);
+        return editor;
+    }
+
+    public void openInPlaceEditor(WidgetEditor editor, Screen screen) {
+        if (!this.canOpenContextualManager(screen)) {
+            return;
+        }
+        var session = this.sessionProvider.current(screen);
+        var supported = new ArrayList<WidgetDefinition<?, ?, ?>>();
+        var profiles = new LinkedHashMap<WidgetId, String>();
+        for (var definition : this.registry.all()) {
+            if (definition.supports(session)) {
+                supported.add(definition);
+                profiles.put(definition.getId(), definition.placementProfile(session));
+            }
+        }
+        editor.open(supported, profiles, null);
+    }
+
     public void disposeRuntimeWidgets() {
+        this.editors.forEach(WidgetEditor::close);
         this.hosts.forEach(WidgetHost::dispose);
         this.launchers.forEach(WidgetManagerLauncher::dispose);
-        this.managementScreens.forEach(WidgetManagementScreen::invalidateMarketPreview);
+        this.managementScreens.forEach(WidgetManagementScreen::disposePreview);
     }
 
     public WidgetManagementScreen createManagementScreen(@Nullable Screen previousScreen) {
-        var context = this.captureManagementContext(previousScreen);
-        var screen = context == null
-            ? new WidgetManagementScreen(previousScreen, this.registry, this.stateStore, this.runtime,
-                this.appearanceScreen)
-            : new WidgetManagementScreen(previousScreen, this.registry, this.stateStore, this.runtime,
-                this.appearanceScreen, context);
+        var screen = new WidgetManagementScreen(previousScreen, this.registry, this.stateStore, this.runtime);
         this.managementScreens.add(screen);
         return screen;
     }
@@ -110,12 +125,8 @@ public final class WidgetRuntime {
         @Nullable Screen previousScreen,
         WidgetId widgetId
     ) {
-        var context = this.captureManagementContext(previousScreen);
-        var screen = context == null
-            ? new WidgetManagementScreen(previousScreen, this.registry, this.stateStore, this.runtime,
-                this.appearanceScreen, widgetId)
-            : new WidgetManagementScreen(
-                previousScreen, this.registry, this.stateStore, this.runtime, this.appearanceScreen, widgetId, context);
+        var screen = new WidgetManagementScreen(
+            previousScreen, this.registry, this.stateStore, this.runtime, widgetId);
         this.managementScreens.add(screen);
         return screen;
     }
@@ -143,50 +154,5 @@ public final class WidgetRuntime {
         }
 
         return widgetScreen && definitions.stream().anyMatch(definition -> definition.supports(session));
-    }
-
-    private @Nullable WidgetManagementContext captureManagementContext(@Nullable Screen screen) {
-        if (!this.canOpenContextualManager(screen)) {
-            return null;
-        }
-
-        var session = this.sessionProvider.current(screen);
-        var frozenSession = session.detachedCopy();
-
-        var previews = new LinkedHashMap<WidgetId, WidgetPreview<?>>();
-        var rendered = new LinkedHashSet<WidgetId>();
-
-        for (var definition : this.registry.all()) {
-            if (!definition.frame().enabled || !definition.supports(frozenSession)) {
-                continue;
-            }
-
-            try {
-                var preview = capture(definition, frozenSession);
-
-                if (!visible(definition, preview)) {
-                    continue;
-                }
-
-                previews.put(definition.getId(), preview);
-                rendered.add(definition.getId());
-            } catch (RuntimeException exception) {
-                log.warn("Failed to freeze widget {} for management", definition.getId(), exception);
-            }
-        }
-
-        var background = screen instanceof AbstractContainerScreen<?> container ? container : null;
-
-        return new WidgetManagementContext(background, previews, rendered);
-    }
-
-    @SuppressWarnings({"rawtypes"})
-    private static WidgetPreview<?> capture(WidgetDefinition definition, WidgetSession session) {
-        return definition.captureRuntimePreview(session);
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static boolean visible(WidgetDefinition definition, WidgetPreview preview) {
-        return definition.isVisible(preview);
     }
 }

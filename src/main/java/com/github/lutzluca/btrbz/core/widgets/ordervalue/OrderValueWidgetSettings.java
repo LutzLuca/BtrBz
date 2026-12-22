@@ -1,13 +1,13 @@
 package com.github.lutzluca.btrbz.core.widgets.ordervalue;
 
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
-import io.wispforest.owo.ui.core.UIComponent;
 
 public final class OrderValueWidgetSettings {
     private OrderValueWidgetSettings() {}
 
-    public static UIComponent create(WidgetConfigBinding<OrderValueWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigBinding<OrderValueWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,

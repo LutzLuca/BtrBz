@@ -50,7 +50,6 @@ repositories {
     maven("https://pkgs.dev.azure.com/djtheredstoner/DevAuth/_packaging/public/maven/v1")
     maven("https://maven.isxander.dev/releases")
     maven("https://maven.terraformersmc.com/")
-    maven("https://maven.wispforest.io")
     maven("https://jitpack.io")
 }
 
@@ -70,8 +69,9 @@ configurations.named("uiPreviewAnnotationProcessor") {
 }
 
 val uiPreviewFilter = providers.gradleProperty("uiPreview.filter").orElse("")
-val uiPreviewTheme = providers.gradleProperty("uiPreview.theme").orElse("")
 val uiPreviewScale = providers.gradleProperty("uiPreview.scale").orElse("2")
+val uiPreviewWidth = providers.gradleProperty("uiPreview.width").orElse("1600")
+val uiPreviewHeight = providers.gradleProperty("uiPreview.height").orElse("1000")
 val uiPreviewOutputRoot = rootProject.file(
     providers.gradleProperty("uiPreview.output").orElse("build/ui-preview").get()
 )
@@ -102,13 +102,14 @@ loom {
                     "fabric.client.gametest.testModResourcesPath" to
                         rootProject.file("src/uiPreview/resources").absolutePath,
                     "uiPreview.filter" to uiPreviewFilter.get(),
-                    "uiPreview.theme" to uiPreviewTheme.get(),
                     "uiPreview.scale" to uiPreviewScale.get(),
+                    "uiPreview.width" to uiPreviewWidth.get(),
+                    "uiPreview.height" to uiPreviewHeight.get(),
                     "uiPreview.output" to uiPreviewOutput.absolutePath,
                     "uiPreview.version" to project.name
                 )
             )
-            programArguments.addAll("--width", "1600", "--height", "1000")
+            programArguments.addAll("--width", uiPreviewWidth.get(), "--height", uiPreviewHeight.get())
         }
 
         register("uiStorybook") {
@@ -163,8 +164,6 @@ dependencies {
     runtimeOnly("me.djtheredstoner:DevAuth-fabric:1.2.1")
 
     implementation("dev.isxander:yet-another-config-lib:${getProp("yacl_version")}")
-
-    implementation("io.wispforest:owo-lib:${getProp("owo_version")}")
 
     compileOnly("com.terraformersmc:modmenu:${getProp("modmenu_version")}")
 }
@@ -280,7 +279,7 @@ publishMods {
 
         projectDescription = rootProject.file("README.md").readText()
 
-        requires("fabric-api", "yacl", "owo-lib", "hypixel-mod-api")
+        requires("fabric-api", "yacl", "hypixel-mod-api")
         optional("modmenu")
     }
 }

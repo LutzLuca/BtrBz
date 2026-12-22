@@ -9,6 +9,7 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import lombok.experimental.Accessors;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /** Tracks the Bazaar product selected by the current screen workflow. */
@@ -33,19 +34,59 @@ public final class BazaarProductContext {
 
     @Getter
     private @Nullable IndexedProduct openedProduct;
+    private @Nullable ItemStack unresolvedProductStack;
 
     public BazaarProductContext(BazaarData bazaarData) {
         this.bazaarData = bazaarData;
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.Item),
-            (info, inventory) -> this.loadProduct(inventory.getItem(PRODUCT_SLOT)
-                .map(this.bazaarData::resolveProduct)
-                .flatMap(this.bazaarData::resolveIndexedProduct)
-                .orElse(null)));
+            (info, inventory) -> {
+                var stack = inventory.getItem(PRODUCT_SLOT).orElse(null);
+                var resolved = stack == null ? null : this.resolveProduct(stack);
+                this.unresolvedProductStack = resolved == null && stack != null && !stack.isEmpty()
+                    ? stack.copy()
+                    : null;
+                this.loadProduct(resolved);
+            });
         ScreenTracker.registerOnSwitch(this::onScreenSwitch);
+        this.bazaarData.addIndexChangeListener(this::retryOpenProduct);
+    }
+
+    private @Nullable IndexedProduct resolveProduct(ItemStack stack) {
+        return this.bazaarData.resolveIndexedProduct(this.bazaarData.resolveProduct(stack)).orElse(null);
+    }
+
+    private void retryOpenProduct() {
+        if (this.openedProduct != null) {
+            return;
+        }
+        var current = ScreenTracker.get().getCurrInfo();
+        if (this.unresolvedProductStack != null) {
+            var previous = ScreenTracker.get().getPrevInfo();
+            boolean inFlow = current.inMenu(PRODUCT_FLOW_MENUS)
+                || current.getScreen() instanceof SignEditScreen
+                || (current.getScreen() == null && previous.getScreen() instanceof SignEditScreen);
+            if (!inFlow) {
+                this.unresolvedProductStack = null;
+                return;
+            }
+            var resolved = this.resolveProduct(this.unresolvedProductStack);
+            if (resolved != null) {
+                this.unresolvedProductStack = null;
+                this.loadProduct(resolved);
+            }
+            return;
+        }
+        if (!current.inMenu(BazaarMenuType.Item)) {
+            return;
+        }
+        current.getItemStack(PRODUCT_SLOT)
+            .map(this::resolveProduct)
+            .ifPresent(this::loadProduct);
     }
 
     public void clear() {
+        this.unresolvedProductStack = null;
         this.setOpenedProduct(null, "Bazaar interaction cancelled");
     }
 
@@ -61,7 +102,7 @@ public final class BazaarProductContext {
     }
 
     private void onScreenSwitch(ScreenTracker.ScreenInfo current) {
-        if (this.openedProduct == null) {
+        if (this.openedProduct == null && this.unresolvedProductStack == null) {
             return;
         }
 
@@ -80,6 +121,7 @@ public final class BazaarProductContext {
 
         if (closed || leftToNonFlowBazaar) {
             log.debug("Leaving product flow, clearing product: {}", this.openedProduct);
+            this.unresolvedProductStack = null;
             this.setOpenedProduct(null, "left Bazaar product workflow");
         }
     }

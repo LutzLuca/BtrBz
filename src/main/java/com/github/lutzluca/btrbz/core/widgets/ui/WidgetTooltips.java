@@ -18,9 +18,14 @@ public final class WidgetTooltips {
     }
 
     public static List<ClientTooltipComponent> wrapped(Collection<Component> lines) {
-        var font = Minecraft.getInstance().font;
+        var client = Minecraft.getInstance();
+        var font = client == null ? null : client.font;
         var tooltip = new ArrayList<ClientTooltipComponent>();
         for (var line : lines) {
+            if (font == null) {
+                tooltip.add(ClientTooltipComponent.create(line.getVisualOrderText()));
+                continue;
+            }
             var wrappedLines = font.split(line, MAXIMUM_WIDTH);
             if (wrappedLines.isEmpty()) {
                 tooltip.add(ClientTooltipComponent.create(FormattedCharSequence.EMPTY));

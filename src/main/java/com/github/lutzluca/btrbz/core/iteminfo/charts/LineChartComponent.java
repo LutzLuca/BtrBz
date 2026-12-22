@@ -1,16 +1,16 @@
 package com.github.lutzluca.btrbz.core.iteminfo.charts;
 
+import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.VolumeMetric;
-import com.github.lutzluca.btrbz.core.ui.RetainedTextRow;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
-import io.wispforest.owo.ui.base.BaseUIComponent;
-import io.wispforest.owo.ui.core.Color;
-import io.wispforest.owo.ui.core.CursorStyle;
-import io.wispforest.owo.ui.core.OwoUIGraphics;
-import io.wispforest.owo.ui.core.Sizing;
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -19,13 +19,14 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /** Clean line-chart renderer backed by {@link ChartScale} and {@link ChartSeriesLayout}. */
-public final class LineChartComponent extends BaseUIComponent {
+public final class LineChartComponent extends UiNode {
     private static final int RIGHT_MARGIN = 4;
     private static final int TOP_MARGIN = 3;
     private static final int PLOT_PAD_X = 4;
@@ -37,7 +38,7 @@ public final class LineChartComponent extends BaseUIComponent {
 
     private final boolean volume;
     private final HoverState hover;
-    private final RetainedTextRow text = new RetainedTextRow();
+    private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
 
     private List<HistoryPoint> points = List.of();
     private Instant windowStart = Instant.EPOCH;
@@ -54,23 +55,26 @@ public final class LineChartComponent extends BaseUIComponent {
     private int cachedWidth = -1;
     private int cachedHeight = -1;
     private long cachedTextRevision = -1;
-    private long cachedAppearanceRevision = -1;
     private long cachedMaxGapMillis = Long.MAX_VALUE;
     private int leftGutter = 34;
     private ChartScale.YAxis yAxis = ChartScale.yAxis(0, 1, 2, false);
     private List<RenderedTick> yTicks = List.of();
     private List<RenderedTimeTick> timeTicks = List.of();
-    private List<Segment> segments = List.of();
-    private List<Dot> dots = List.of();
+    private GuiCompat.RectBatch chromeRects = GuiCompat.RectBatch.EMPTY;
+    private GuiCompat.LineSegmentBatch segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
+    private GuiCompat.RectBatch dotRects = GuiCompat.RectBatch.EMPTY;
     private List<RenderedGap> gaps = List.of();
     private boolean hasData;
+    private @Nullable String cachedEmptyText;
+    private long cachedEmptyRevision = -1;
+    private FormattedCharSequence cachedEmptySequence = FormattedCharSequence.EMPTY;
+    private int cachedEmptyWidth;
 
     private @Nullable HistoryPoint tooltipPoint;
     private @Nullable ChartSeriesLayout.Gap tooltipGap;
     private @Nullable VolumeMetric tooltipMetric;
     private boolean tooltipBuy;
     private boolean tooltipSell;
-    private long tooltipAppearance = -1;
     private long tooltipTextRevision = -1;
     private List<ClientTooltipComponent> hoverTooltip = List.of();
     private @Nullable ChartSeriesLayout.Gap hoveredGap;
@@ -78,8 +82,8 @@ public final class LineChartComponent extends BaseUIComponent {
     public LineChartComponent(boolean volume, HoverState hover) {
         this.volume = volume;
         this.hover = Objects.requireNonNull(hover, "hover");
-        this.sizing(Sizing.fill(100), Sizing.fixed(160));
-        this.cursorStyle(CursorStyle.POINTER);
+        this.sizing(UiSizing.fill(), UiSizing.fixed(160));
+        this.cursor(CursorTypes.POINTING_HAND);
     }
 
     public void setData(
@@ -146,7 +150,13 @@ public final class LineChartComponent extends BaseUIComponent {
 
     @Override
     public void update(float delta, int mouseX, int mouseY) {
-        super.update(delta, mouseX, mouseY);
+        if (this.layoutDirty
+            || this.cachedWidth != this.width
+            || this.cachedHeight != this.height
+            || this.cachedTextRevision != TextRenderRevision.current()) {
+            this.rebuildGeometry();
+        }
+
         if (this.isInsidePlot(mouseX, mouseY) && this.hasData) {
             Instant cursorTime = this.timeAtLocalX(mouseX - this.x);
             var picked = ChartSeriesLayout.pickVisible(
@@ -166,16 +176,12 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     @Override
-    public void draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (this.layoutDirty
-            || this.cachedWidth != this.width
-            || this.cachedHeight != this.height
-            || this.cachedTextRevision != TextRenderRevision.current()
-            || this.cachedAppearanceRevision != UiStyles.appearanceRevision()) {
-            this.rebuildGeometry();
+    public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+        if (!this.visible) {
+            return;
         }
-
-        var palette = UiStyles.palette();
+        super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        var palette = UiTokens.colors();
         var font = Minecraft.getInstance().font;
         int plotLeft = this.x + this.leftGutter;
         int plotTop = this.y + TOP_MARGIN;
@@ -183,78 +189,49 @@ public final class LineChartComponent extends BaseUIComponent {
         int plotBottom = this.y + this.height - this.bottomMargin();
         int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
 
-        graphics.fill(plotLeft, plotTop, plotRight, plotBottom, plotFill);
-
-        // Lightly shade wide shared missing intervals so breaks are self-explanatory.
-        int gapFill = UiPalette.alpha(palette.surface(), 0.45);
-        for (var gap : this.gaps) {
-            int gx1 = Math.max(plotLeft + 1, this.x + gap.left());
-            int gx2 = Math.min(plotRight - 1, this.x + gap.right());
-            if (gx2 > gx1) {
-                graphics.fill(gx1, plotTop + 1, gx2, plotBottom - 1, gapFill);
-            }
-        }
-
-        // Open L-axis framing: crisp left/bottom axes, soft top/right hairline.
-        int axisColor = UiPalette.alpha(palette.outline(), 0.55);
-        int softEdge = UiPalette.alpha(palette.outline(), 0.16);
-        graphics.fill(plotLeft, plotTop, plotLeft + 1, plotBottom, axisColor);
-        graphics.fill(plotLeft, plotBottom - 1, plotRight, plotBottom, axisColor);
-        graphics.fill(plotLeft, plotTop, plotRight, plotTop + 1, softEdge);
-        graphics.fill(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
+        GuiCompat.drawRectBatch(graphics, this.chromeRects, this.x, this.y);
 
         this.text.begin();
-        int hGridColor = UiPalette.alpha(palette.outline(), 0.28);
-        for (var tick : this.yTicks) {
+        for (int i = 0, size = this.yTicks.size(); i < size; i++) {
+            var tick = this.yTicks.get(i);
             int lineY = this.y + tick.y();
-            graphics.fill(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
-            graphics.fill(plotLeft - TICK_MARK_LENGTH, lineY, plotLeft, lineY + 1, axisColor);
             this.text.draw(graphics, font, tick.label(),
                 plotLeft - TICK_MARK_LENGTH - LABEL_GUTTER_GAP - tick.width(), lineY - 4,
                 palette.textSecondary(), false);
         }
 
-        int vGridColor = UiPalette.alpha(palette.outline(), 0.12);
-        for (var tick : this.timeTicks) {
-            int lineX = this.x + tick.x();
-            graphics.fill(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
-            if (this.timeAxisVisible && tick.label() != null) {
-                graphics.fill(lineX, plotBottom, lineX + 1, plotBottom + 2, axisColor);
-                this.text.draw(graphics, font, tick.label(),
-                    this.x + tick.labelX(), plotBottom + 4, palette.textMuted(), false);
+        if (this.timeAxisVisible) {
+            for (int i = 0, size = this.timeTicks.size(); i < size; i++) {
+                var tick = this.timeTicks.get(i);
+                if (tick.label() != null) {
+                    this.text.draw(graphics, font, tick.label(),
+                        this.x + tick.labelX(), plotBottom + 4, palette.textMuted(), false);
+                }
             }
         }
 
         // Label wide shared gaps near the top of the shaded zone.
-        for (var gap : this.gaps) {
+        int gapLabelColor = UiTokens.withAlpha(palette.textMuted(), 0.85);
+        for (int i = 0, size = this.gaps.size(); i < size; i++) {
+            var gap = this.gaps.get(i);
             if (gap.label() != null) {
                 int gx1 = Math.max(plotLeft + 2, this.x + gap.left());
                 int gx2 = Math.min(plotRight - 2, this.x + gap.right());
                 int labelX = gx1 + Math.max(0, (gx2 - gx1 - gap.labelWidth()) / 2);
-                this.text.draw(graphics, font, gap.label(), labelX, plotTop + 6,
-                    UiPalette.alpha(palette.textMuted(), 0.85), false);
+                this.text.draw(graphics, font, gap.label(), labelX, plotTop + 6, gapLabelColor, false);
             }
         }
 
-        double stroke = this.volume ? 1.0 : 1.75;
-        for (var segment : this.segments) {
-            graphics.drawLine(
-                this.x + segment.x1(), this.y + segment.y1(),
-                this.x + segment.x2(), this.y + segment.y2(),
-                stroke, Color.ofArgb(segment.color()));
-        }
-        for (var dot : this.dots) {
-            graphics.fill(this.x + dot.x() - 1, this.y + dot.y() - 1,
-                this.x + dot.x() + 2, this.y + dot.y() + 2, dot.color());
-        }
+        GuiCompat.drawLineSegments(graphics, this.segmentBatch, this.x, this.y);
+        GuiCompat.drawRectBatch(graphics, this.dotRects, this.x, this.y);
 
         var hoveredPoint = this.hover.point();
         if (hoveredPoint != null && this.hasData && this.isWithinWindow(hoveredPoint.timestamp())) {
             int crossX = this.x + this.localX(hoveredPoint.timestamp());
             graphics.fill(crossX, plotTop + 1, crossX + 1, plotBottom - 1,
-                UiPalette.alpha(palette.textSecondary(), 0.55));
-            this.drawHoverMarker(graphics, hoveredPoint, true, palette.buy(), plotFill);
-            this.drawHoverMarker(graphics, hoveredPoint, false, palette.sell(), plotFill);
+                UiTokens.withAlpha(palette.textSecondary(), 0.55));
+            this.drawHoverMarker(graphics, hoveredPoint, true, palette.buyOrder(), plotFill);
+            this.drawHoverMarker(graphics, hoveredPoint, false, palette.sellOffer(), plotFill);
         }
 
         if (!this.hasData) {
@@ -263,18 +240,16 @@ public final class LineChartComponent extends BaseUIComponent {
                 : (this.showBuyOrders || this.showSellOffers
                     ? "No samples in this range"
                     : "Select Buy orders or Sell offers");
-            var seq = Component.literal(message).getVisualOrderText();
-            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - font.width(seq)) / 2);
-            int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
-            this.text.draw(graphics, font, seq, textX, textY, palette.textMuted(), false);
-        }
-
-        if (this.isInsidePlot(mouseX, mouseY)) {
-            if (hoveredPoint != null) {
-                this.ensurePointTooltip(hoveredPoint);
-            } else if (this.hoveredGap != null) {
-                this.ensureGapTooltip(this.hoveredGap);
+            long revision = TextRenderRevision.current();
+            if (!message.equals(this.cachedEmptyText) || this.cachedEmptyRevision != revision) {
+                this.cachedEmptyText = message;
+                this.cachedEmptyRevision = revision;
+                this.cachedEmptySequence = Component.literal(message).getVisualOrderText();
+                this.cachedEmptyWidth = font.width(this.cachedEmptySequence);
             }
+            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - this.cachedEmptyWidth) / 2);
+            int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
+            this.text.draw(graphics, font, this.cachedEmptySequence, textX, textY, palette.textMuted(), false);
         }
     }
 
@@ -286,10 +261,7 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     @Override
-    public void drawTooltip(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
-        if (!this.shouldDrawTooltip(mouseX, mouseY)) {
-            return;
-        }
+    public void drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         var hoveredPoint = this.hover.point();
         if (hoveredPoint != null) {
             this.ensurePointTooltip(hoveredPoint);
@@ -297,13 +269,13 @@ public final class LineChartComponent extends BaseUIComponent {
             this.ensureGapTooltip(this.hoveredGap);
         }
         if (!this.hoverTooltip.isEmpty()) {
-            graphics.tooltip(Minecraft.getInstance().font, this.hoverTooltip, mouseX, mouseY,
-                HistoryHoverTooltip.POSITIONER, null);
+            // The history tooltip needs its own positioner to stay on screen near the plot edges.
+            GuiCompat.drawTooltip(graphics, this.hoverTooltip, mouseX, mouseY, HistoryHoverTooltip.POSITIONER);
         }
     }
 
     private void drawHoverMarker(
-        OwoUIGraphics graphics,
+        GuiGraphicsExtractor graphics,
         HistoryPoint point,
         boolean buyOrders,
         int color,
@@ -327,11 +299,10 @@ public final class LineChartComponent extends BaseUIComponent {
         this.cachedWidth = this.width;
         this.cachedHeight = this.height;
         this.cachedTextRevision = TextRenderRevision.current();
-        this.cachedAppearanceRevision = UiStyles.appearanceRevision();
         this.cachedMaxGapMillis = ChartSeriesLayout.maxConnectedGapMillis(this.points, this.expectedCadence);
 
         var font = Minecraft.getInstance().font;
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
 
         this.yAxis = this.computeAxis(this.height);
         int maxLabelWidth = 0;
@@ -347,16 +318,44 @@ public final class LineChartComponent extends BaseUIComponent {
         int pointCount = 0;
 
         if (this.showBuyOrders) {
-            pointCount += this.buildSeries(true, palette.buy(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
+            pointCount += this.buildSeries(
+                true, palette.buyOrder(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
         }
         if (this.showSellOffers) {
-            pointCount += this.buildSeries(false, palette.sell(), this.cachedMaxGapMillis, dataWidth, lines,
-                singleDots);
+            pointCount += this.buildSeries(
+                false, palette.sellOffer(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
         }
 
         this.hasData = pointCount > 0;
-        this.segments = List.copyOf(lines);
-        this.dots = List.copyOf(singleDots);
+        int segCount = lines.size();
+        if (segCount == 0) {
+            this.segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
+        } else {
+            int[] sx1 = new int[segCount];
+            int[] sy1 = new int[segCount];
+            int[] sx2 = new int[segCount];
+            int[] sy2 = new int[segCount];
+            int[] scolor = new int[segCount];
+            for (int i = 0; i < segCount; i++) {
+                var seg = lines.get(i);
+                sx1[i] = seg.x1();
+                sy1[i] = seg.y1();
+                sx2[i] = seg.x2();
+                sy2[i] = seg.y2();
+                scolor[i] = seg.color();
+            }
+            this.segmentBatch = GuiCompat.LineSegmentBatch.build(
+                sx1, sy1, sx2, sy2, scolor, segCount, this.volume ? 1.0f : 1.75f);
+        }
+        if (singleDots.isEmpty()) {
+            this.dotRects = GuiCompat.RectBatch.EMPTY;
+        } else {
+            var dotBuilder = new GuiCompat.RectBatch.Builder(singleDots.size());
+            for (var dot : singleDots) {
+                dotBuilder.add(dot.x() - 1, dot.y() - 1, dot.x() + 2, dot.y() + 2, dot.color());
+            }
+            this.dotRects = dotBuilder.build();
+        }
 
         var renderedY = new ArrayList<RenderedTick>(this.yAxis.ticks().size());
         for (var tick : this.yAxis.ticks()) {
@@ -366,6 +365,54 @@ public final class LineChartComponent extends BaseUIComponent {
         this.yTicks = List.copyOf(renderedY);
         this.timeTicks = this.buildTimeTicks(font);
         this.gaps = this.buildGaps(font);
+        this.chromeRects = this.buildChromeRects(palette);
+    }
+
+    private GuiCompat.RectBatch buildChromeRects(UiTokens.Colors palette) {
+        int plotLeft = this.leftGutter;
+        int plotTop = TOP_MARGIN;
+        int plotRight = this.width - RIGHT_MARGIN;
+        int plotBottom = this.height - this.bottomMargin();
+
+        var builder = new GuiCompat.RectBatch.Builder(
+            8 + this.gaps.size() + this.yTicks.size() * 2 + this.timeTicks.size() * 2);
+
+        int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
+        builder.add(plotLeft, plotTop, plotRight, plotBottom, plotFill);
+
+        int gapFill = UiTokens.withAlpha(palette.surface(), 0.45);
+        for (var gap : this.gaps) {
+            int gx1 = Math.max(plotLeft + 1, gap.left());
+            int gx2 = Math.min(plotRight - 1, gap.right());
+            if (gx2 > gx1) {
+                builder.add(gx1, plotTop + 1, gx2, plotBottom - 1, gapFill);
+            }
+        }
+
+        int axisColor = UiTokens.withAlpha(palette.border(), 0.55);
+        int softEdge = UiTokens.withAlpha(palette.border(), 0.16);
+        builder.add(plotLeft, plotTop, plotLeft + 1, plotBottom, axisColor);
+        builder.add(plotLeft, plotBottom - 1, plotRight, plotBottom, axisColor);
+        builder.add(plotLeft, plotTop, plotRight, plotTop + 1, softEdge);
+        builder.add(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
+
+        int hGridColor = UiTokens.withAlpha(palette.border(), 0.28);
+        for (var tick : this.yTicks) {
+            int lineY = tick.y();
+            builder.add(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
+            builder.add(plotLeft - TICK_MARK_LENGTH, lineY, plotLeft, lineY + 1, axisColor);
+        }
+
+        int vGridColor = UiTokens.withAlpha(palette.border(), 0.12);
+        for (var tick : this.timeTicks) {
+            int lineX = tick.x();
+            builder.add(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
+            if (this.timeAxisVisible && tick.label() != null) {
+                builder.add(lineX, plotBottom, lineX + 1, plotBottom + 2, axisColor);
+            }
+        }
+
+        return builder.build();
     }
 
     private ChartScale.YAxis computeAxis(int componentHeight) {
@@ -485,14 +532,12 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     private void ensurePointTooltip(HistoryPoint point) {
-        long appearance = UiStyles.appearanceRevision();
         long textRevision = TextRenderRevision.current();
         if (Objects.equals(this.tooltipPoint, point)
             && this.tooltipGap == null
             && this.tooltipMetric == this.volumeMetric
             && this.tooltipBuy == this.showBuyOrders
             && this.tooltipSell == this.showSellOffers
-            && this.tooltipAppearance == appearance
             && this.tooltipTextRevision == textRevision) {
             return;
         }
@@ -501,27 +546,23 @@ public final class LineChartComponent extends BaseUIComponent {
         this.tooltipMetric = this.volumeMetric;
         this.tooltipBuy = this.showBuyOrders;
         this.tooltipSell = this.showSellOffers;
-        this.tooltipAppearance = appearance;
         this.tooltipTextRevision = textRevision;
         this.hoverTooltip = List.of(new HistoryHoverTooltip(
             point, this.volumeMetric, this.showBuyOrders, this.showSellOffers, ZoneId.systemDefault()));
     }
 
     private void ensureGapTooltip(ChartSeriesLayout.Gap gap) {
-        long appearance = UiStyles.appearanceRevision();
         long textRevision = TextRenderRevision.current();
         if (Objects.equals(this.tooltipGap, gap)
             && this.tooltipPoint == null
-            && this.tooltipAppearance == appearance
             && this.tooltipTextRevision == textRevision) {
             return;
         }
         this.tooltipPoint = null;
         this.tooltipGap = gap;
-        this.tooltipAppearance = appearance;
         this.tooltipTextRevision = textRevision;
         var zone = ZoneId.systemDefault();
-        var palette = UiStyles.palette();
+        var palette = UiTokens.colors();
         var title = Component.literal("No samples in this interval").withStyle(UiStyles.color(palette.textPrimary()));
         var span = Component.literal(
             ChartScale.formatDetailTime(gap.start(), zone) + " to " + ChartScale.formatDetailTime(gap.end(), zone))
@@ -552,8 +593,8 @@ public final class LineChartComponent extends BaseUIComponent {
     }
 
     private boolean isInsidePlot(double mouseX, double mouseY) {
-        var root = this.root();
-        return root != null && root.childAt((int) mouseX, (int) mouseY) == this
+        return this.host != null && !this.host.hasOverlays()
+            && this.host.root().childAt(mouseX, mouseY) == this
             && mouseX >= this.x + this.leftGutter
             && mouseX < this.x + this.width - RIGHT_MARGIN
             && mouseY >= this.y + TOP_MARGIN

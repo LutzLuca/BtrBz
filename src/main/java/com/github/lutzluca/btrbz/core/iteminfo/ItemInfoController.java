@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
@@ -27,6 +28,7 @@ import java.time.Clock;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -99,7 +101,7 @@ public final class ItemInfoController implements AutoCloseable {
         if (registerHooks) {
             var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "item_info"));
             this.openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.btrbz.open_item_info", InputConstants.Type.KEYSYM, InputConstants.KEY_I, category));
+                "key.btrbz.open_item_info", InputCompat.keyboardInputType(), InputConstants.KEY_I, category));
             SlotHookRegistry.register(new BazaarSlotHook());
         } else {
             this.openKey = null;
@@ -266,6 +268,16 @@ public final class ItemInfoController implements AutoCloseable {
 
     private final class BazaarSlotHook implements SlotHook {
         private @Nullable ItemStack displayStack;
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(SUPPORTED_MENUS);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return CONTROLLER_SLOT;
+        }
 
         @Override
         public boolean matches(SlotView view) {

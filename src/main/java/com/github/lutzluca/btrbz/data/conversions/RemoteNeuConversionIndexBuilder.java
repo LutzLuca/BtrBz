@@ -4,11 +4,18 @@ import com.github.lutzluca.btrbz.utils.Utils;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -21,10 +28,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +47,7 @@ final class RemoteNeuConversionIndexBuilder {
     private static final Duration ZIP_REQUEST_TIMEOUT = Duration.ofSeconds(60);
     private static final int LOG_SAMPLE_LIMIT = Integer.getInteger("btrbz.conversions.logSampleLimit", 0);
     private static final int MAX_ROMAN_LEVEL = 3999;
+    private static final long MAX_JSON_RESPONSE_BYTES = 32L * 1024 * 1024;
     static final int BASELINE_ITEM_DATA_VERSION = 4903;
     static final int BUILDER_VERSION = 6;
     private static final HttpClient HTTP_CLIENT = HttpClient
@@ -239,111 +249,165 @@ final class RemoteNeuConversionIndexBuilder {
 
     private static BazaarMarketCatalog fetchBazaarCatalog() throws ConversionRefreshException {
         try {
-            var body = fetchString(HYPIXEL_BAZAAR_URI, ConversionRefreshException.Phase.HypixelBazaar);
-            var root = GSON.fromJson(body, JsonObject.class);
-            if (root == null || !root.has("products") || !root.get("products").isJsonObject()) {
-                throw new IOException("Invalid Hypixel Bazaar response");
+            var req = jsonRequest(HYPIXEL_BAZAAR_URI).GET().build();
+            var resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            if (resp.statusCode() != 200) {
+                try (var _ = resp.body()) {
+                    // Drain/close response stream before throwing.
+                }
+                throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
             }
-            var catalog = parseBazaarCatalog(root.getAsJsonObject("products"));
-            if (catalog.activeProductIds().isEmpty()) {
-                throw new IOException("Hypixel Bazaar response contained no active products");
+            try (
+                var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES);
+                var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+            ) {
+                var catalog = parseBazaarCatalogStream(reader);
+                if (catalog.activeProductIds().isEmpty()) {
+                    throw new IOException("Hypixel Bazaar response contained no active products");
+                }
+                return catalog;
             }
-            return catalog;
-        } catch (IOException err) {
+        } catch (InterruptedException err) {
+            Thread.currentThread().interrupt();
+            throw new ConversionRefreshException(
+                ConversionRefreshException.Phase.HypixelBazaar,
+                "Interrupted while fetching " + HYPIXEL_BAZAAR_URI,
+                err);
+        } catch (IOException | RuntimeException err) {
             throw new ConversionRefreshException(ConversionRefreshException.Phase.HypixelBazaar, err.getMessage(), err);
         }
     }
 
-    static BazaarMarketCatalog parseBazaarCatalog(JsonObject products) {
+    static BazaarMarketCatalog parseBazaarCatalogStream(JsonReader reader) throws IOException {
+        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+            throw new IOException("Invalid Hypixel Bazaar response");
+        }
+        BazaarMarketCatalog catalog = null;
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String key = reader.nextName();
+            if ("products".equals(key)) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    throw new IOException("Invalid Hypixel Bazaar response");
+                }
+                catalog = parseBazaarProductsStream(reader);
+            } else {
+                reader.skipValue();
+            }
+        }
+        reader.endObject();
+        if (reader.peek() != JsonToken.END_DOCUMENT) {
+            throw new IOException("Trailing JSON content in Hypixel Bazaar response");
+        }
+        if (catalog == null) {
+            throw new IOException("Invalid Hypixel Bazaar response");
+        }
+        return catalog;
+    }
+
+    private static BazaarMarketCatalog parseBazaarProductsStream(JsonReader reader) throws IOException {
         var active = new HashSet<String>();
         var liveOrders = new HashSet<String>();
         var skippedInactive = 0;
-        for (var entry : products.entrySet()) {
-            var productId = entry.getKey();
-            var value = entry.getValue();
-            if (value == null || !value.isJsonObject()) {
+
+        reader.beginObject();
+        while (reader.hasNext()) {
+            String productId = reader.nextName();
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                reader.skipValue();
                 active.add(productId);
                 continue;
             }
 
-            var product = value.getAsJsonObject();
-            if (isInactiveBazaarProduct(product)) {
+            boolean hasBuySummary = false;
+            boolean hasSellSummary = false;
+            boolean hasQuickStatus = false;
+            int zeroFieldsMask = 0;
+            boolean hasPositiveLiveMetric = false;
+
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String field = reader.nextName();
+                switch (field) {
+                    case "buy_summary" -> hasBuySummary = readHasSummaryObjects(reader);
+                    case "sell_summary" -> hasSellSummary = readHasSummaryObjects(reader);
+                    case "quick_status" -> {
+                        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            hasQuickStatus = true;
+                            reader.beginObject();
+                            while (reader.hasNext()) {
+                                String qsField = reader.nextName();
+                                int bit = quickStatusBit(qsField);
+                                if (bit >= 0 && reader.peek() == JsonToken.NUMBER) {
+                                    double value = reader.nextDouble();
+                                    if (value == 0.0) {
+                                        zeroFieldsMask |= (1 << bit);
+                                    } else if (Double.isFinite(value) && value > 0.0 && isLiveMetricBit(bit)) {
+                                        hasPositiveLiveMetric = true;
+                                    }
+                                } else {
+                                    reader.skipValue();
+                                }
+                            }
+                            reader.endObject();
+                        } else {
+                            reader.skipValue();
+                        }
+                    }
+                    default -> reader.skipValue();
+                }
+            }
+            reader.endObject();
+
+            boolean hasSummary = hasBuySummary || hasSellSummary;
+            boolean inactive = !hasSummary && hasQuickStatus && zeroFieldsMask == 0xFF;
+            if (inactive) {
                 skippedInactive++;
                 continue;
             }
 
             active.add(productId);
-            if (hasLiveMarketOrders(product)) {
+            if (hasSummary || (hasQuickStatus && hasPositiveLiveMetric)) {
                 liveOrders.add(productId);
             }
         }
+        reader.endObject();
         return new BazaarMarketCatalog(Set.copyOf(active), Set.copyOf(liveOrders), skippedInactive);
     }
 
-    static boolean isInactiveBazaarProduct(JsonObject product) {
-        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
+    private static boolean readHasSummaryObjects(JsonReader reader) throws IOException {
+        if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+            reader.skipValue();
             return false;
         }
-        var quickStatusElement = product.get("quick_status");
-        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
-            return false;
-        }
-
-        var quickStatus = quickStatusElement.getAsJsonObject();
-        return isZeroNumber(quickStatus, "sellPrice")
-            && isZeroNumber(quickStatus, "sellVolume")
-            && isZeroNumber(quickStatus, "sellMovingWeek")
-            && isZeroNumber(quickStatus, "sellOrders")
-            && isZeroNumber(quickStatus, "buyPrice")
-            && isZeroNumber(quickStatus, "buyVolume")
-            && isZeroNumber(quickStatus, "buyMovingWeek")
-            && isZeroNumber(quickStatus, "buyOrders");
-    }
-
-    static boolean hasLiveMarketOrders(JsonObject product) {
-        if (hasSummaryEntries(product, "buy_summary") || hasSummaryEntries(product, "sell_summary")) {
-            return true;
-        }
-        var quickStatusElement = product.get("quick_status");
-        if (quickStatusElement == null || !quickStatusElement.isJsonObject()) {
-            return false;
-        }
-
-        var quickStatus = quickStatusElement.getAsJsonObject();
-        return isPositiveNumber(quickStatus, "sellVolume")
-            || isPositiveNumber(quickStatus, "sellOrders")
-            || isPositiveNumber(quickStatus, "buyVolume")
-            || isPositiveNumber(quickStatus, "buyOrders");
-    }
-
-    private static boolean hasSummaryEntries(JsonObject product, String key) {
-        var element = product.get(key);
-        if (element == null || !element.isJsonArray()) {
-            return false;
-        }
-        for (var entry : element.getAsJsonArray()) {
-            if (entry != null && entry.isJsonObject()) {
-                return true;
+        boolean found = false;
+        reader.beginArray();
+        while (reader.hasNext()) {
+            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                found = true;
             }
+            reader.skipValue();
         }
-        return false;
+        reader.endArray();
+        return found;
     }
 
-    private static boolean isZeroNumber(JsonObject obj, String key) {
-        var element = obj.get(key);
-        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            return false;
-        }
-        return element.getAsDouble() == 0.0;
+    private static int quickStatusBit(String field) {
+        return switch (field) {
+            case "sellPrice" -> 0;
+            case "sellVolume" -> 1;
+            case "sellMovingWeek" -> 2;
+            case "sellOrders" -> 3;
+            case "buyPrice" -> 4;
+            case "buyVolume" -> 5;
+            case "buyMovingWeek" -> 6;
+            case "buyOrders" -> 7;
+            default -> -1;
+        };
     }
 
-    private static boolean isPositiveNumber(JsonObject obj, String key) {
-        var element = obj.get(key);
-        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
-            return false;
-        }
-        var value = element.getAsDouble();
-        return Double.isFinite(value) && value > 0.0;
+    private static boolean isLiveMetricBit(int bit) {
+        return bit == 1 || bit == 3 || bit == 5 || bit == 7;
     }
 
     static Set<String> pruneStaleDuplicateNames(
@@ -459,8 +523,9 @@ final class RemoteNeuConversionIndexBuilder {
             log.debug("Downloaded NEU repository archive ({} bytes)", Files.size(zipPath));
 
             try (var zip = new ZipFile(zipPath.toFile(), StandardCharsets.UTF_8)) {
-                var entriesBySuffix = indexZipEntries(zip);
-                var overlaysByNeuId = indexItemOverlays(zip);
+                var zipIndex = indexZip(zip);
+                var entriesBySuffix = zipIndex.entriesBySuffix();
+                var overlaysByNeuId = zipIndex.overlaysByNeuId();
                 var stockEntry = entriesBySuffix.get("constants/bazaarstocks.json");
                 if (stockEntry == null) {
                     throw new IOException("NEU zip did not contain constants/bazaarstocks.json");
@@ -717,49 +782,43 @@ final class RemoteNeuConversionIndexBuilder {
         return Optional.of(new ParsedEnchantmentId(withoutPrefix.substring(0, delimiter), level));
     }
 
-    private static Map<String, ZipEntry> indexZipEntries(ZipFile zip) {
+    private static ZipIndex indexZip(ZipFile zip) {
         var entries = new HashMap<String, ZipEntry>();
-        zip.stream().forEach(entry -> {
+        var overlays = new HashMap<String, List<ItemOverlayEntry>>();
+        var enumeration = zip.entries();
+        while (enumeration.hasMoreElements()) {
+            var entry = enumeration.nextElement();
             var name = entry.getName();
+
+            var overlayIdx = name.indexOf("itemsOverlay/");
+            if (overlayIdx >= 0 && name.endsWith(".snbt")) {
+                var relative = name.substring(overlayIdx + "itemsOverlay/".length());
+                var separator = relative.indexOf('/');
+                if (separator > 0 && separator < relative.length() - 1) {
+                    try {
+                        var dataVersion = Integer.parseInt(relative.substring(0, separator));
+                        var neuId = relative.substring(separator + 1, relative.length() - ".snbt".length());
+                        overlays.computeIfAbsent(neuId, _ -> new ArrayList<>())
+                            .add(new ItemOverlayEntry(dataVersion, entry));
+                    } catch (NumberFormatException err) {
+                        log.debug("Ignoring NEU item overlay with invalid data version: {}", name, err);
+                    }
+                }
+                continue;
+            }
+
             var constantsIdx = name.indexOf("constants/");
             if (constantsIdx >= 0) {
                 entries.put(name.substring(constantsIdx), entry);
-                return;
+                continue;
             }
 
             var itemIdx = name.indexOf("items/");
             if (itemIdx >= 0) {
                 entries.put(name.substring(itemIdx), entry);
             }
-        });
-        return entries;
-    }
-
-    private static Map<String, List<ItemOverlayEntry>> indexItemOverlays(ZipFile zip) {
-        var overlays = new HashMap<String, List<ItemOverlayEntry>>();
-        zip.stream().forEach(entry -> {
-            var name = entry.getName();
-            var overlayIdx = name.indexOf("itemsOverlay/");
-            if (overlayIdx < 0 || !name.endsWith(".snbt")) {
-                return;
-            }
-
-            var relative = name.substring(overlayIdx + "itemsOverlay/".length());
-            var separator = relative.indexOf('/');
-            if (separator <= 0 || separator == relative.length() - 1) {
-                return;
-            }
-
-            try {
-                var dataVersion = Integer.parseInt(relative.substring(0, separator));
-                var neuId = relative.substring(separator + 1, relative.length() - ".snbt".length());
-                overlays.computeIfAbsent(neuId, _ -> new ArrayList<>())
-                    .add(new ItemOverlayEntry(dataVersion, entry));
-            } catch (NumberFormatException err) {
-                log.debug("Ignoring NEU item overlay with invalid data version: {}", name, err);
-            }
-        });
-        return overlays;
+        }
+        return new ZipIndex(entries, overlays);
     }
 
     private static Optional<ProductStackData> readProductStack(
@@ -894,18 +953,33 @@ final class RemoteNeuConversionIndexBuilder {
 
     private static String fetchString(URI uri, ConversionRefreshException.Phase phase) throws IOException {
         try {
-            var req = baseRequest(uri).GET().build();
-            var resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var req = jsonRequest(uri).GET().build();
+            var resp = HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofInputStream());
             if (resp.statusCode() != 200) {
+                try (var _ = resp.body()) {
+                    // Drain/close response stream before throwing.
+                }
                 throw new IOException("Request failed for " + uri + ": HTTP " + resp.statusCode());
             }
-            return resp.body();
+            try (var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES)) {
+                var out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int read;
+                while ((read = stream.read(buf)) >= 0) {
+                    out.write(buf, 0, read);
+                }
+                return out.toString(StandardCharsets.UTF_8);
+            }
         } catch (InterruptedException err) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while fetching " + uri, err);
         } catch (IOException err) {
             throw new IOException(phase + " request failed: " + err.getMessage(), err);
         }
+    }
+
+    private static HttpRequest.Builder jsonRequest(URI uri) {
+        return baseRequest(uri).header("Accept-Encoding", "gzip");
     }
 
     private static HttpRequest.Builder baseRequest(URI uri) {
@@ -915,6 +989,87 @@ final class RemoteNeuConversionIndexBuilder {
             .header("Accept", "application/json")
             .header("User-Agent", "BtrBz conversion-index updater");
     }
+
+    static InputStream openBoundedResponseStream(
+        InputStream raw,
+        HttpHeaders headers,
+        long limit
+    ) throws IOException {
+        try {
+            InputStream decoded = isGzipEncoded(headers)
+                ? new GZIPInputStream(new BufferedInputStream(raw))
+                : new BufferedInputStream(raw);
+            return new BoundedInputStream(decoded, limit);
+        } catch (IOException | RuntimeException err) {
+            try {
+                raw.close();
+            } catch (IOException | RuntimeException suppressed) {
+                err.addSuppressed(suppressed);
+            }
+            throw err;
+        }
+    }
+
+    private static boolean isGzipEncoded(HttpHeaders headers) {
+        for (String value : headers.allValues("Content-Encoding")) {
+            if (value == null) {
+                continue;
+            }
+            int start = 0;
+            while (start <= value.length()) {
+                int comma = value.indexOf(',', start);
+                int end = comma < 0 ? value.length() : comma;
+                String normalized = value.substring(start, end).trim().toLowerCase(Locale.ROOT);
+                if ("gzip".equals(normalized) || "x-gzip".equals(normalized)) {
+                    return true;
+                }
+                if (comma < 0) {
+                    break;
+                }
+                start = comma + 1;
+            }
+        }
+        return false;
+    }
+
+    private static final class BoundedInputStream extends FilterInputStream {
+        private final long limit;
+        private long count;
+
+        private BoundedInputStream(InputStream in, long limit) {
+            super(in);
+            this.limit = limit;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) {
+                this.count++;
+                if (this.count > this.limit) {
+                    throw new IOException("Response exceeds maximum size limit of " + this.limit + " bytes");
+                }
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) {
+                this.count += n;
+                if (this.count > this.limit) {
+                    throw new IOException("Response exceeds maximum size limit of " + this.limit + " bytes");
+                }
+            }
+            return n;
+        }
+    }
+
+    private record ZipIndex(
+        Map<String, ZipEntry> entriesBySuffix,
+        Map<String, List<ItemOverlayEntry>> overlaysByNeuId
+    ) {}
 
     record BazaarMarketCatalog(
         Set<String> activeProductIds,
