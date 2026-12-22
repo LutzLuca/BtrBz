@@ -48,6 +48,6 @@ public final class TrackedOrdersWidgetDefinition {
     }
 
     public static boolean supportsSession(WidgetSession session) {
-        return session.inBazaarContainer();
+        return session.showBazaarWidgets();
     }
 }

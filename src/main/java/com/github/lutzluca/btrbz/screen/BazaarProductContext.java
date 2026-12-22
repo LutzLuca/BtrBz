@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 @Slf4j
 @Accessors(fluent = true)
 public final class BazaarProductContext {
-    private static final int PRODUCT_SLOT = 13;
+    static final int PRODUCT_SLOT = 13;
     private static final BazaarMenuType[] PRODUCT_FLOW_MENUS = {
         BazaarMenuType.Item,
         BazaarMenuType.BuyOrderSetupVolume,
@@ -38,18 +38,22 @@ public final class BazaarProductContext {
 
     public BazaarProductContext(BazaarData bazaarData) {
         this.bazaarData = bazaarData;
-        ScreenTracker.registerOnLoaded(
-            info -> info.inMenu(BazaarMenuType.Item),
-            (info, inventory) -> {
-                var stack = inventory.getItem(PRODUCT_SLOT).orElse(null);
-                var resolved = stack == null ? null : this.resolveProduct(stack);
-                this.unresolvedProductStack = resolved == null && stack != null && !stack.isEmpty()
-                    ? stack.copy()
-                    : null;
-                this.loadProduct(resolved);
-            });
+        ScreenTracker.registerOnMenuContent(this::onMenuContent);
         ScreenTracker.registerOnSwitch(this::onScreenSwitch);
         this.bazaarData.addIndexChangeListener(this::retryOpenProduct);
+    }
+
+    private void onMenuContent(ScreenTracker.ScreenInfo info, ScreenInventoryTracker.Inventory inventory) {
+        // The controls and product can arrive in either order. Never project the previous
+        // product on a new Item while its slot is still missing.
+        var stack = inventory.items.get(PRODUCT_SLOT);
+        if (!info.inMenu(BazaarMenuType.Item) || stack == null) {
+            this.clear();
+            return;
+        }
+        var resolved = this.resolveProduct(stack);
+        this.unresolvedProductStack = resolved == null ? stack.copy() : null;
+        this.loadProduct(resolved);
     }
 
     private @Nullable IndexedProduct resolveProduct(ItemStack stack) {

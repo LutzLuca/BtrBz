@@ -45,6 +45,6 @@ public final class BookmarksWidgetDefinition {
     }
 
     public static boolean supportsSession(WidgetSession session) {
-        return session.inBazaarContainer();
+        return session.showBazaarWidgets();
     }
 }

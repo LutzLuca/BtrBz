@@ -4,6 +4,7 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import lombok.Getter;
 import lombok.ToString;
@@ -53,6 +54,7 @@ public class ScreenInventoryTracker {
     private @Nullable Inventory currInv = null;
 
     private Consumer<Inventory> onOpenCallback = null;
+    private BiConsumer<Inventory, ClientboundContainerSetSlotPacket> onInitialSlot;
     private Consumer<Inventory> onFullyLoadedCallback = null;
     private Consumer<String> onCloseCallback = null;
 
@@ -62,6 +64,10 @@ public class ScreenInventoryTracker {
 
     public void setOnLoaded(Consumer<Inventory> callback) {
         this.onFullyLoadedCallback = callback;
+    }
+
+    void setOnInitialSlot(BiConsumer<Inventory, ClientboundContainerSetSlotPacket> callback) {
+        this.onInitialSlot = callback;
     }
 
     public void setOnClose(Consumer<String> callback) {
@@ -133,8 +139,13 @@ public class ScreenInventoryTracker {
         }
 
         boolean allSlotsReceived = this.currInv.updateSlot(slot, packet.getItem());
-        if (!this.currInv.fullyLoaded && allSlotsReceived) {
-            this.loaded();
+        if (!this.currInv.fullyLoaded) {
+            if (this.onInitialSlot != null) {
+                this.onInitialSlot.accept(this.currInv, packet);
+            }
+            if (allSlotsReceived) {
+                this.loaded();
+            }
         }
         return true;
     }

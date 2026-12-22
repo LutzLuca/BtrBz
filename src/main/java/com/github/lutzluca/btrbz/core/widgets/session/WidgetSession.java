@@ -17,6 +17,7 @@ public final class WidgetSession {
 
     private final boolean hud;
     private final boolean sign;
+    private final boolean pendingBazaar;
 
     private final Optional<BazaarMenuType> menu;
     private final Optional<BazaarMenuType> previousMenu;
@@ -42,10 +43,25 @@ public final class WidgetSession {
         Optional<OrderType> side,
         long contextRevision
     ) {
+        this(id, hud, sign, false, menu, previousMenu, product, side, contextRevision);
+    }
+
+    WidgetSession(
+        long id,
+        boolean hud,
+        boolean sign,
+        boolean pendingBazaar,
+        Optional<BazaarMenuType> menu,
+        Optional<BazaarMenuType> previousMenu,
+        Optional<WidgetProductContext> product,
+        Optional<OrderType> side,
+        long contextRevision
+    ) {
         this.id = id;
 
         this.hud = hud;
         this.sign = sign;
+        this.pendingBazaar = pendingBazaar;
 
         this.menu = Objects.requireNonNull(menu, "menu");
         this.previousMenu = Objects.requireNonNull(previousMenu, "previousMenu");
@@ -66,6 +82,11 @@ public final class WidgetSession {
 
     public boolean inBazaarContainer() {
         return this.inContainerBazaarContext() && this.menu.isPresent();
+    }
+
+    /** Shared widgets may remain visible between menus. Actions still require a recognized container. */
+    public boolean showBazaarWidgets() {
+        return this.inContainerBazaarContext() && (this.pendingBazaar || this.menu.isPresent());
     }
 
     public boolean inBazaarMenu(BazaarMenuType menu) {
@@ -106,6 +127,7 @@ public final class WidgetSession {
         return other != null
             && this.hud == other.hud
             && this.sign == other.sign
+            && this.pendingBazaar == other.pendingBazaar
             && this.menu.equals(other.menu)
             && this.previousMenu.equals(other.previousMenu)
             && productId(this.product).equals(productId(other.product))
@@ -128,6 +150,7 @@ public final class WidgetSession {
             this.id,
             this.hud,
             this.sign,
+            this.pendingBazaar,
             this.menu,
             this.previousMenu,
             this.product.map(WidgetProductContext::detachedCopy),

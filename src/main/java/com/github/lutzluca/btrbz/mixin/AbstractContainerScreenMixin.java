@@ -60,7 +60,7 @@ public abstract class AbstractContainerScreenMixin implements WidgetScreenContro
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void onRender(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        if (!ScreenTracker.inBazaar()) {
+        if (!ScreenTracker.showBazaarWidgets()) {
             if (this.btrbz$controller != null) {
                 this.btrbz$controller.closeEditorIfOpen();
             }
