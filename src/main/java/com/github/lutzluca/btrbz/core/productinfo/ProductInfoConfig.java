@@ -5,7 +5,6 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.config.ConfigImages;
 import com.github.lutzluca.btrbz.core.config.OptionGrouping;
 import dev.isxander.yacl3.api.Option;
-import dev.isxander.yacl3.api.Option.Builder;
 import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
@@ -22,7 +21,7 @@ public final class ProductInfoConfig {
     public boolean requireMatchingName = true;
     public Site site = Site.SkyblockBz;
 
-    public Builder<Boolean> createEnabledOption() {
+    public Option.Builder<Boolean> createEnabledOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Enable Product Information"))
@@ -32,7 +31,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createItemClickOption() {
+    public Option.Builder<Boolean> createItemClickOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Show Product Info Paper on Product Page"))
@@ -44,7 +43,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createCtrlShiftOption() {
+    public Option.Builder<Boolean> createCtrlShiftOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Enable Product Lookup Click"))
@@ -54,7 +53,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createCtrlShiftOnBazaarItemsOption() {
+    public Option.Builder<Boolean> createCtrlShiftOnBazaarItemsOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Lookup Bazaar Menu Items"))
@@ -70,7 +69,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createShowOutsideBazaarOption() {
+    public Option.Builder<Boolean> createShowOutsideBazaarOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Lookup Items Outside the Bazaar"))
@@ -81,7 +80,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createPriceTooltipOption() {
+    public Option.Builder<Boolean> createPriceTooltipOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Show Price Tooltips"))
@@ -98,7 +97,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Site> createSiteOption() {
+    public Option.Builder<Site> createSiteOption() {
         return Option
             .<Site>createBuilder()
             .name(Component.literal("Preferred Information Site"))
@@ -111,7 +110,7 @@ public final class ProductInfoConfig {
             .controller(Site::controller);
     }
 
-    public Builder<Boolean> createEssenceCostOption() {
+    public Option.Builder<Boolean> createEssenceCostOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Show Essence Costs"))
@@ -122,7 +121,7 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
-    public Builder<Boolean> createRequireMatchingNameOption() {
+    public Option.Builder<Boolean> createRequireMatchingNameOption() {
         return Option
             .<Boolean>createBuilder()
             .name(Component.literal("Require Matching Displayed Names"))

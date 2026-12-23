@@ -4,7 +4,7 @@ import com.mojang.serialization.Dynamic;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
 import lombok.extern.slf4j.Slf4j;
 import net.azureaaron.legacyitemdfu.LegacyItemStackFixer;
 import net.azureaaron.legacyitemdfu.TypeReferences;
@@ -44,7 +44,7 @@ final class ProductStackResolver {
     }
 
     static void prewarmFixerAsync() {
-        CompletableFuture.runAsync(() -> {
+        ForkJoinPool.commonPool().execute(() -> {
             try {
                 LegacyItemStackFixer.getFixer();
             } catch (RuntimeException err) {
@@ -72,12 +72,16 @@ final class ProductStackResolver {
         var registryAccess = level.registryAccess();
         this.templates.bindScope(index, registryAccess);
         var ids = List.copyOf(uniqueIds);
-        CompletableFuture.runAsync(() -> {
-            var ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess);
-            for (var id : ids) {
-                if (!this.prewarmTemplate(index, registryAccess, ops, id)) {
-                    return;
+        ForkJoinPool.commonPool().execute(() -> {
+            try {
+                var ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess);
+                for (var id : ids) {
+                    if (!this.prewarmTemplate(index, registryAccess, ops, id)) {
+                        return;
+                    }
                 }
+            } catch (RuntimeException err) {
+                log.warn("Failed to prewarm Bazaar product stacks", err);
             }
         });
     }

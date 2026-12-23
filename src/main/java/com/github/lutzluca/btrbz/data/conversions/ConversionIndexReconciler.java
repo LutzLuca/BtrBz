@@ -43,7 +43,7 @@ final class ConversionIndexReconciler {
         }
 
         return productIds.stream().allMatch(productId -> curr.products().containsKey(productId)
-            || curr.prunedProductIds().contains(productId) && !liveOrderProductIds.contains(productId));
+            || (curr.prunedProductIds().contains(productId) && !liveOrderProductIds.contains(productId)));
     }
 
     static Map<String, ConversionProductEntry> reusableEntries(

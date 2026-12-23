@@ -15,7 +15,6 @@ import dev.isxander.yacl3.api.ButtonOption;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.YetAnotherConfigLib;
-import dev.isxander.yacl3.api.YetAnotherConfigLib.Builder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -62,7 +61,7 @@ public class ConfigScreen {
             }).generateScreen(parent);
     }
 
-    private void buildCategories(Builder builder, Config config) {
+    private void buildCategories(YetAnotherConfigLib.Builder builder, Config config) {
         var general = ConfigCategory
             .createBuilder()
             .name(Component.literal("General"))

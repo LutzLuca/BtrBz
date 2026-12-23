@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -109,7 +110,7 @@ class BazaarPresentationTest {
 
     private static BazaarWidgetViewData.Order order(String id, BazaarWidgetViewData.OrderStatus status, long sequence) {
         return new BazaarWidgetViewData.Order(
-            new TrackedOrderId(UUID.nameUUIDFromBytes(id.getBytes())),
+            new TrackedOrderId(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8))),
             BazaarWidgetViewData.OrderSide.Buy, "Product", Component.literal("Product"),
             Optional.empty(), 1, 1,
             Optional.of(new BazaarWidgetViewData.FillProgress(0, 1)),

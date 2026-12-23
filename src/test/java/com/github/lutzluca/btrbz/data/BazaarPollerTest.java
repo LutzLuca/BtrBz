@@ -73,7 +73,7 @@ class BazaarPollerTest {
     @Test
     void failuresBackOffToTheCeilingKeepRetryingAndResetAfterSuccess() {
         this.api.nextError = new RejectedExecutionException("aborted HTTP worker still exiting");
-        this.startFetch();
+        var _ = this.startFetch();
         this.assertNextDelay(1_000, 1_200);
         this.fail(this.nextFetch(), new IllegalStateException("offline"));
         this.assertNextDelay(2_000, 2_400);
@@ -375,16 +375,16 @@ class BazaarPollerTest {
     void lateUncancellableCompletionCannotAffectNewRunOrScheduleRetries() {
         var late = new UncancellableRequest();
         this.api.nextRequest = late;
-        this.startFetch();
+        var _ = this.startFetch();
         this.poller.stop();
         var oldFailure = new UncancellableRequest();
         this.api.nextRequest = oldFailure;
-        this.startFetch();
+        var _ = this.startFetch();
         this.reply(late, new Reply(this.scheduler.now));
         Assertions.assertTrue(this.scheduler.liveTasks().isEmpty());
         Assertions.assertTrue(this.clientTasks.isEmpty());
         this.poller.stop();
-        this.startFetch();
+        var _ = this.startFetch();
         Assertions.assertTrue(oldFailure.completeExceptionally(new IllegalStateException("obsolete")));
         this.scheduler.runPending();
         Assertions.assertTrue(this.scheduler.liveTasks().isEmpty());

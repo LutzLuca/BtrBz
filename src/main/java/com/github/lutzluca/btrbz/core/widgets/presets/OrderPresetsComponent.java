@@ -308,9 +308,9 @@ public final class OrderPresetsComponent {
             BazaarMenuType.BuyOrderSetupVolume,
             BazaarMenuType.BuyOrderSetupPrice,
             BazaarMenuType.BuyOrderConfirmation)
-            || current.getScreen() instanceof SignEditScreen && previous.inMenu(
+            || (current.getScreen() instanceof SignEditScreen && previous.inMenu(
                 BazaarMenuType.BuyOrderSetupVolume,
-                BazaarMenuType.BuyOrderSetupPrice);
+                BazaarMenuType.BuyOrderSetupPrice));
 
         if (this.inTransaction && !orderFlow) {
             this.cancelTransaction();

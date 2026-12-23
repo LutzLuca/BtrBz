@@ -5,6 +5,7 @@ import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,7 +63,7 @@ class BazaarWidgetViewDataTest {
     }
 
     private static TrackedOrderId id(String value) {
-        return new TrackedOrderId(UUID.nameUUIDFromBytes(value.getBytes()));
+        return new TrackedOrderId(UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8)));
     }
 
 }

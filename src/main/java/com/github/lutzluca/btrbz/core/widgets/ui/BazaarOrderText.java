@@ -158,7 +158,7 @@ public final class BazaarOrderText {
             return List.of();
         }
 
-        String items = BazaarWidgetViewData.formatCompact(market.itemsAhead().getAsLong());
+        String items = BazaarWidgetViewData.formatCompact((double) market.itemsAhead().getAsLong());
         var candidates = new ArrayList<Component>();
 
         if (market.ordersAhead().isPresent()) {

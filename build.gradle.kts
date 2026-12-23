@@ -1,10 +1,12 @@
 import groovy.json.JsonSlurper
 import java.util.jar.JarFile
 import me.modmuss50.mpp.PublishModTask
+import net.ltgt.gradle.errorprone.errorprone
 
 plugins {
     id("net.fabricmc.fabric-loom") version "1.17-SNAPSHOT"
     id("me.modmuss50.mod-publish-plugin") version "2.2.0"
+    id("net.ltgt.errorprone")
     java
 }
 
@@ -159,6 +161,11 @@ dependencies {
     compileOnly("org.projectlombok:lombok:1.18.42")
     annotationProcessor("org.projectlombok:lombok:1.18.42")
 
+    compileOnly("org.jspecify:jspecify:1.0.0")
+    testCompileOnly("org.jspecify:jspecify:1.0.0")
+    errorprone("com.google.errorprone:error_prone_core:2.46.0")
+    errorprone("com.uber.nullaway:nullaway:0.12.14")
+
     runtimeOnly("me.djtheredstoner:DevAuth-fabric:1.2.1")
 
     implementation("dev.isxander:yet-another-config-lib:${getProp("yacl_version")}")
@@ -170,6 +177,27 @@ tasks {
     withType<JavaCompile>().configureEach {
         options.release.set(25)
         options.compilerArgs.add("-Xlint:unchecked,rawtypes,cast,fallthrough,overrides,deprecation")
+        options.errorprone {
+            disableWarningsInGeneratedCode.set(true)
+            excludedPaths.set(".*/mixin/.*")
+            // Opinionated or Minecraft-incompatible style checks.
+            disable(
+                "ArrayRecordComponent",
+                "EnumOrdinal",
+                "ImmutableEnumChecker",
+                "InlineFormatString",
+                "MissingSummary",
+                "SameNameButDifferent",
+                "StringSplitter"
+            )
+            if (name.contains("Test")) {
+                disable("NullAway")
+            } else {
+                error("NullAway", "UnusedVariable", "MissingOverride", "NullableOptional", "DefaultCharset")
+                option("NullAway:OnlyNullMarked", "true")
+                option("NullAway:JSpecifyMode", "true")
+            }
+        }
     }
 
     processResources {

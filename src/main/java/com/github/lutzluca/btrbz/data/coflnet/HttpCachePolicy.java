@@ -89,14 +89,14 @@ final class HttpCachePolicy {
         }
 
         long ttl = minMaxAge >= 0L ? minMaxAge : defaultTtlSeconds;
-        long responseDelay = Math.max(0L, Duration.between(requestTime, responseTime).getSeconds());
+        long responseDelay = Math.max(0L, Duration.between(requestTime, responseTime).toSeconds());
         long ageValue = parseStrictNonNegativeLong(headers.firstValue("Age").orElse(null), 0L);
         long apparentAge = 0L;
         String dateHeader = headers.firstValue("Date").orElse(null);
         if (dateHeader != null && !dateHeader.isBlank()) {
             try {
                 Instant date = ZonedDateTime.parse(dateHeader.trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-                apparentAge = Math.max(0L, Duration.between(date, responseTime).getSeconds());
+                apparentAge = Math.max(0L, Duration.between(date, responseTime).toSeconds());
             } catch (RuntimeException _) {
                 apparentAge = 0L;
             }

@@ -403,7 +403,6 @@ final class StorySurfaces {
         private final Consumer<Screen> pose;
         private Screen target;
         private boolean posed;
-        private int ticks;
 
         private NativeSurface(Screen target, Consumer<Screen> pose) {
             this.target = target;
@@ -417,7 +416,6 @@ final class StorySurfaces {
 
         @Override
         public void afterTick() {
-            this.ticks++;
             if (!this.posed) {
                 this.pose.accept(this.target);
                 var current = GameUtils.screen();

@@ -493,7 +493,7 @@ public final class WidgetHost {
             long nextGeneration = this.generation + 1;
 
             boolean visible = preview != null
-                || data != null && this.definition.getVisibility().test(data, config, session);
+                || (data != null && this.definition.getVisibility().test(data, config, session));
 
             // Samples supply view data only. Cache publication must match the session used for lookup.
             WidgetSession viewSession = session;

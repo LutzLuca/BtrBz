@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 class BazaarHudOrderRowComponentTest {
@@ -57,7 +58,7 @@ class BazaarHudOrderRowComponentTest {
         Optional<BazaarWidgetViewData.MarketInfo> marketInfo
     ) {
         return new BazaarWidgetViewData.Order(
-            new TrackedOrderId(UUID.nameUUIDFromBytes("order".getBytes())),
+            new TrackedOrderId(UUID.nameUUIDFromBytes("order".getBytes(StandardCharsets.UTF_8))),
             BazaarWidgetViewData.OrderSide.Sell, "Product", Component.literal("Product"),
             Optional.empty(), 12_400_000, 64,
             Optional.of(new BazaarWidgetViewData.FillProgress(21, 64)),

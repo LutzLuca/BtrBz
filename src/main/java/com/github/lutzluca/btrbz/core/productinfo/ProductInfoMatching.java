@@ -20,7 +20,7 @@ final class ProductInfoMatching {
     }
 
     static boolean matchesDisplayedName(String name, IndexedProduct product, boolean singleEnchantmentBook) {
-        return singleEnchantmentBook && "Enchanted Book".equals(Utils.cleanDisplayName(name))
+        return (singleEnchantmentBook && "Enchanted Book".equals(Utils.cleanDisplayName(name)))
             || matchesName(name, product);
     }
 
@@ -51,7 +51,7 @@ final class ProductInfoMatching {
     }
 
     static boolean isHuntingBoxMenu(String title) {
-        return title.equals("Hunting Box") || title.startsWith("(") && title.endsWith(") Hunting Box");
+        return title.equals("Hunting Box") || (title.startsWith("(") && title.endsWith(") Hunting Box"));
     }
 
     static Optional<String> essenceShopType(String displayedName) {

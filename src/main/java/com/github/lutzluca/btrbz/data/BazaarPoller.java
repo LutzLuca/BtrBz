@@ -12,6 +12,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
@@ -43,12 +44,12 @@ public final class BazaarPoller implements AutoCloseable {
     private final Runnable abortRequest;
 
     private volatile boolean running;
-    private volatile long generation;
+    private final AtomicLong generation = new AtomicLong();
     private volatile long latestSourceTime = -1;
     private volatile boolean unavailable;
-    private volatile long failureEpisode;
+    private final AtomicLong failureEpisode = new AtomicLong();
     private volatile long failureStartedAt = -1;
-    private volatile long frozenEpisode;
+    private final AtomicLong frozenEpisode = new AtomicLong();
     private volatile FrozenWarningSource deliveredFrozenWarning;
     // Remaining worker-owned state.
     private ScheduledFuture<?> scheduledFetch;
@@ -117,7 +118,7 @@ public final class BazaarPoller implements AutoCloseable {
             return;
         }
         this.running = true;
-        long run = ++this.generation;
+        long run = this.generation.incrementAndGet();
         this.execute(() -> {
             if (!this.isCurrent(run)) {
                 return;
@@ -129,8 +130,8 @@ public final class BazaarPoller implements AutoCloseable {
             this.unchangedRetries = 0;
             this.failureStartedAt = -1;
             this.unavailable = false;
-            this.failureEpisode++;
-            this.frozenEpisode++;
+            this.failureEpisode.incrementAndGet();
+            this.frozenEpisode.incrementAndGet();
             this.frozenWarningIssued = false;
             this.fetch(run);
         });
@@ -138,13 +139,13 @@ public final class BazaarPoller implements AutoCloseable {
 
     public void stop() {
         this.running = false;
-        this.generation++;
+        this.generation.incrementAndGet();
         this.abortRequest.run();
         this.execute(this::cancelPendingWork);
     }
 
     private boolean isCurrent(long run) {
-        return this.running && this.generation == run;
+        return this.running && this.generation.get() == run;
     }
 
     private void execute(Runnable task) {
@@ -206,7 +207,7 @@ public final class BazaarPoller implements AutoCloseable {
             return;
         }
         this.inFlight = request;
-        request.whenComplete((reply, error) -> this.execute(() -> {
+        var _ = request.whenComplete((reply, error) -> this.execute(() -> {
             if (!this.isCurrent(run) || this.inFlight != request) {
                 return;
             }
@@ -237,7 +238,7 @@ public final class BazaarPoller implements AutoCloseable {
                 this.unchangedRetries = 0;
                 this.latestSourceTime = sourceTime;
                 this.publicationStartedAt = this.clock.getAsLong();
-                this.frozenEpisode++;
+                this.frozenEpisode.incrementAndGet();
                 this.frozenWarningIssued = false;
                 cancel(this.frozenWarning);
                 this.frozenWarning = null;
@@ -318,7 +319,7 @@ public final class BazaarPoller implements AutoCloseable {
     private void succeeded() {
         this.failedRequests = 0;
         this.failureStartedAt = -1;
-        this.failureEpisode++;
+        this.failureEpisode.incrementAndGet();
         cancel(this.failureGrace);
         cancel(this.failureWarning);
         this.failureGrace = null;
@@ -331,22 +332,22 @@ public final class BazaarPoller implements AutoCloseable {
         }
         if (this.failureStartedAt < 0) {
             this.failureStartedAt = this.clock.getAsLong();
-            long episode = ++this.failureEpisode;
-            this.frozenEpisode++;
+            long episode = this.failureEpisode.incrementAndGet();
+            this.frozenEpisode.incrementAndGet();
             cancel(this.frozenWarning);
             this.frozenWarning = null;
             this.frozenWarningIssued = new FrozenWarningSource(run, this.latestSourceTime)
                 .equals(this.deliveredFrozenWarning);
             this.failureGrace = this.schedule(run, FAILURE_GRACE_MS, () -> {
                 this.failureGrace = null;
-                if (this.failureStartedAt >= 0 && episode == this.failureEpisode) {
+                if (this.failureStartedAt >= 0 && episode == this.failureEpisode.get()) {
                     this.markUnavailable(run);
                 }
             });
             this.failureWarning = this.schedule(run, WARNING_MS, () -> {
                 this.failureWarning = null;
                 this.dispatch(() -> {
-                    if (this.isCurrent(run) && this.failureStartedAt >= 0 && episode == this.failureEpisode) {
+                    if (this.isCurrent(run) && this.failureStartedAt >= 0 && episode == this.failureEpisode.get()) {
                         this.onFailedRequests.run();
                     }
                 });
@@ -376,16 +377,16 @@ public final class BazaarPoller implements AutoCloseable {
         if (this.frozenWarningIssued || this.frozenWarning != null || this.publicationStartedAt < 0) {
             return;
         }
-        long episode = this.frozenEpisode;
+        long episode = this.frozenEpisode.get();
         var source = new FrozenWarningSource(run, this.latestSourceTime);
         this.frozenWarning = this.schedule(run, this.publicationStartedAt + WARNING_MS - this.clock.getAsLong(), () -> {
             this.frozenWarning = null;
-            if (episode != this.frozenEpisode || this.failureStartedAt >= 0) {
+            if (episode != this.frozenEpisode.get() || this.failureStartedAt >= 0) {
                 return;
             }
             this.frozenWarningIssued = true;
             this.dispatch(() -> {
-                if (this.isCurrent(run) && episode == this.frozenEpisode && this.failureStartedAt < 0) {
+                if (this.isCurrent(run) && episode == this.frozenEpisode.get() && this.failureStartedAt < 0) {
                     // A newer source can arrive after the guard, so retain the acknowledged source identity.
                     this.deliveredFrozenWarning = source;
                     this.onFrozenSource.run();
@@ -429,7 +430,7 @@ public final class BazaarPoller implements AutoCloseable {
     @Override
     public void close() {
         this.running = false;
-        this.generation++;
+        this.generation.incrementAndGet();
         this.abortRequest.run();
         this.execute(() -> {
             this.cancelPendingWork();

@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -88,19 +87,20 @@ public final class ConversionIndexService implements ProductCatalog {
         if (!this.initialLoadQueued.compareAndSet(false, true)) {
             return;
         }
-        CompletableFuture
-            .supplyAsync(() -> {
-                try {
-                    var loaded = ConversionLoader.loadSync();
-                    if (this.ioIndex == null) {
-                        this.ioIndex = loaded.index();
-                    }
-                    return (InitialLoadOutcome) new InitialLoadOutcome.Loaded(loaded);
-                } catch (Exception err) {
-                    return new InitialLoadOutcome.Failed(err);
+        this.ioExecutor.execute(() -> {
+            InitialLoadOutcome outcome;
+            try {
+                var loaded = ConversionLoader.loadSync();
+                if (this.ioIndex == null) {
+                    this.ioIndex = loaded.index();
                 }
-            }, this.ioExecutor)
-            .thenAccept(result -> Minecraft.getInstance().execute(() -> this.applyInitialLoadResult(result)));
+                outcome = new InitialLoadOutcome.Loaded(loaded);
+            } catch (Exception err) {
+                outcome = new InitialLoadOutcome.Failed(err);
+            }
+            var finalOutcome = outcome;
+            Minecraft.getInstance().execute(() -> this.applyInitialLoadResult(finalOutcome));
+        });
     }
 
     void applyInitialLoadResult(InitialLoadOutcome result) {
@@ -139,6 +139,7 @@ public final class ConversionIndexService implements ProductCatalog {
         return this.refreshConversionIndex(manual, false);
     }
 
+    @Override
     public boolean refreshConversionIndex(boolean manual, boolean force) {
         if (!manual) {
             this.loadConversionIndex();
@@ -158,32 +159,38 @@ public final class ConversionIndexService implements ProductCatalog {
             this.currentIndex.builderVersion(),
             this.currentIndex.neuCommit().orElse("unknown"));
 
-        CompletableFuture
-            .supplyAsync(() -> {
+        this.ioExecutor.execute(() -> {
+            RemoteRefreshResult refresh = null;
+            ConversionRefreshException failure = null;
+            try {
+                refresh = this.prepareRemoteRefresh(force);
+            } catch (ConversionRefreshException err) {
+                failure = err;
+            } catch (Throwable err) {
+                failure = toRefreshException(unwrapCause(err));
+            }
+            var completedRefresh = refresh;
+            var completedFailure = failure;
+            Minecraft.getInstance().execute(() -> {
                 try {
-                    return this.prepareRemoteRefresh(force);
-                } catch (ConversionRefreshException err) {
-                    throw new CompletionException(err);
-                }
-            }, this.ioExecutor)
-            .whenComplete((refresh, err) -> Minecraft.getInstance().execute(() -> {
-                try {
-                    if (err == null) {
-                        this.applyRemoteRefresh(refresh, manual);
+                    if (completedFailure == null) {
+                        this.applyRemoteRefresh(completedRefresh, manual);
                     } else {
-                        this.handleRefreshFailure(toRefreshException(unwrapCause(err)), manual);
+                        this.handleRefreshFailure(completedFailure, manual);
                     }
                 } finally {
                     this.refreshInFlight.set(false);
                     log.info(
                         "Finished Bazaar conversion refresh (manual={}, result={})",
                         manual,
-                        err == null ? "success" : "failure");
+                        completedFailure == null ? "success" : "failure");
                 }
-            }));
+            });
+        });
         return true;
     }
 
+    @Override
     public ConversionStatus status() {
         return ConversionStatus.from(
             this.activeLoadSource,
@@ -193,6 +200,7 @@ public final class ConversionIndexService implements ProductCatalog {
             this.refreshInFlight.get());
     }
 
+    @Override
     public Optional<IndexedProduct> productById(String productId) {
         if (productId == null || productId.isBlank()) {
             return Optional.empty();
@@ -200,14 +208,17 @@ public final class ConversionIndexService implements ProductCatalog {
         return this.currentIndex.product(productId);
     }
 
+    @Override
     public List<IndexedProduct> allProducts() {
         return this.currentIndex.allProducts();
     }
 
+    @Override
     public List<IndexedProduct> searchProducts(String query) {
         return this.currentIndex.searchProducts(query);
     }
 
+    @Override
     public Optional<ItemStack> productStack(String productId) {
         return this.stackResolver.resolve(productId);
     }
@@ -224,10 +235,12 @@ public final class ConversionIndexService implements ProductCatalog {
         this.stackResolver.clear();
     }
 
+    @Override
     public ProductIdentity resolveProduct(ItemStack stack) {
         return this.resolveProduct(stack, stack.getHoverName().getString());
     }
 
+    @Override
     public ProductIdentity resolveProduct(ItemStack stack, String displayNameEvidence) {
         var revision = this.indexRevision;
         var cleanedName = Utils.cleanDisplayName(displayNameEvidence);
@@ -255,6 +268,7 @@ public final class ConversionIndexService implements ProductCatalog {
         return resolved;
     }
 
+    @Override
     public ProductIdentity resolveProduct(
         ItemStack stack,
         String displayNameEvidence,
@@ -288,18 +302,22 @@ public final class ConversionIndexService implements ProductCatalog {
         return resolved;
     }
 
+    @Override
     public ProductIdentity resolveProduct(@Nullable String rawProductId, String displayName) {
         return this.resolver.resolveProduct(rawProductId, displayName);
     }
 
+    @Override
     public ProductIdentity resolveProductName(String displayName) {
         return this.resolver.resolveProductName(displayName);
     }
 
+    @Override
     public void addIndexChangeListener(Runnable listener) {
         this.indexChangeListeners.add(listener);
     }
 
+    @Override
     public void removeIndexChangeListener(Runnable listener) {
         this.indexChangeListeners.remove(listener);
     }

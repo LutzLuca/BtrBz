@@ -255,13 +255,16 @@ public final class GameUtils {
         var segments = new ArrayList<MutableComponent>();
         var style = Style.EMPTY;
         int segmentStart = 0;
-        for (int index = 0; index + 1 < value.length(); index++) {
+        int index = 0;
+        while (index + 1 < value.length()) {
             if (value.charAt(index) != ChatFormatting.PREFIX_CODE) {
+                index++;
                 continue;
             }
 
             var formatting = ChatFormatting.getByCode(value.charAt(index + 1));
             if (formatting == null) {
+                index++;
                 continue;
             }
 
@@ -269,8 +272,8 @@ public final class GameUtils {
                 segments.add(Component.literal(value.substring(segmentStart, index)).setStyle(style));
             }
             style = style.applyLegacyFormat(formatting);
-            index++;
-            segmentStart = index + 1;
+            index += 2;
+            segmentStart = index;
         }
         if (segmentStart < value.length()) {
             segments.add(Component.literal(value.substring(segmentStart)).setStyle(style));

@@ -87,7 +87,7 @@ public final class DailyLimitWidgetSettings {
     }
 
     static String formatLimit(double value) {
-        return Utils.formatDecimal(Math.max(1L, Math.round(value)), 0, true);
+        return Utils.formatDecimal((double) Math.max(1L, Math.round(value)), 0, true);
     }
 
     private static boolean isAllowedInput(String text) {

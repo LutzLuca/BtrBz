@@ -54,14 +54,14 @@ public final class OrderPresetsWidgetDefinition {
 
     public static boolean supportsSession(WidgetSession session) {
         return session.inBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
-            || session.inSign() && session.previousBazaarMenu(BazaarMenuType.BuyOrderSetupVolume);
+            || (session.inSign() && session.previousBazaarMenu(BazaarMenuType.BuyOrderSetupVolume));
     }
 
     static boolean canApply(WidgetSession current, boolean inTransaction) {
         return current.inBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
-            || current.inSign()
+            || (current.inSign()
                 && current.previousBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
-                && inTransaction;
+                && inTransaction);
     }
 
     public sealed interface Action permits Action.Apply {

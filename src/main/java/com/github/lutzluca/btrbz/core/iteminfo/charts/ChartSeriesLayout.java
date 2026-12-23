@@ -194,8 +194,8 @@ public final class ChartSeriesLayout {
         double sum = 0.0;
         double low = Double.POSITIVE_INFINITY;
         double high = Double.NEGATIVE_INFINITY;
-        Double first = null;
-        Double last = null;
+        double first = 0.0;
+        double last = 0.0;
 
         for (var point : points) {
             if (point.timestamp().isBefore(windowStart) || point.timestamp().isAfter(windowEnd)) {
@@ -205,13 +205,13 @@ public final class ChartSeriesLayout {
             if (value == null || !Double.isFinite(value)) {
                 continue;
             }
+            if (count == 0) {
+                first = value;
+            }
             count++;
             sum += value;
             low = Math.min(low, value);
             high = Math.max(high, value);
-            if (first == null) {
-                first = value;
-            }
             last = value;
         }
         if (count == 0) {

@@ -22,7 +22,6 @@ import net.minecraft.util.FormattedCharSequence;
 public final class UiSlider extends UiNode {
     private static final int HEIGHT = 24;
     private static final int TRACK_INSET = 6;
-    private static final int THUMB_WIDTH = 6;
 
     private final double min;
     private final double max;

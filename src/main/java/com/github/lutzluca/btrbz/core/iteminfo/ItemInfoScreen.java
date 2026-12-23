@@ -95,7 +95,7 @@ public final class ItemInfoScreen extends UiScreen {
 
     private boolean headerRendered;
     private @Nullable ProductIdentity renderedHeaderProduct;
-    private @Nullable Optional<LiveProductSnapshot> renderedBookLive;
+    private Optional<LiveProductSnapshot> renderedBookLive = Optional.empty();
     private List<TrackedOrderSnapshot> renderedBookOrders = List.of();
     private @Nullable DepthMode renderedDepthMode;
     private boolean renderedShowOrders;
@@ -210,7 +210,8 @@ public final class ItemInfoScreen extends UiScreen {
         this.bodyHeight = this.bodySlot.height();
         this.headerRendered = false;
         this.renderedHeaderProduct = null;
-        this.renderedBookLive = null;
+        this.renderedBookHeight = -1;
+        this.renderedBookLive = Optional.empty();
         this.mountActiveBody();
         this.refreshView();
     }
@@ -306,7 +307,8 @@ public final class ItemInfoScreen extends UiScreen {
                 .scrollbarThickness(UiTokens.density().scrollbarThickness());
             this.bodySlot.child(this.bookScroll);
             host.ensureLayout();
-            this.renderedBookLive = null;
+            this.renderedBookHeight = -1;
+            this.renderedBookLive = Optional.empty();
         } else {
             var historyScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), this.historyView)
                 .scrollbarThickness(UiTokens.density().scrollbarThickness());

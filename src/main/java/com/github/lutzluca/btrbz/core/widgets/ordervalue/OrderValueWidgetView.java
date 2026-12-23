@@ -91,7 +91,7 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
     }
 
     private static String number(long value) {
-        return BazaarWidgetViewData.formatCompact(value);
+        return BazaarWidgetViewData.formatCompact((double) value);
     }
 
     private static final class ValueLine {

@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 
 /** Pure axis scaling, nice enclosing tick calculation, and DST-safe calendar-aligned time ticks. */
 public final class ChartScale {
@@ -138,13 +139,13 @@ public final class ChartScale {
         return String.format(Locale.ROOT, "%,.1f", value);
     }
 
-    public static String formatExactPrice(Double value) {
+    public static String formatExactPrice(@Nullable Double value) {
         return value == null || !Double.isFinite(value)
             ? "Unavailable"
             : String.format(Locale.ROOT, "%,.1f", value);
     }
 
-    public static String formatExactCount(Long value) {
+    public static String formatExactCount(@Nullable Long value) {
         return value == null ? "Unavailable" : String.format(Locale.ROOT, "%,d", value);
     }
 

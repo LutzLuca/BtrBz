@@ -178,7 +178,7 @@ public final class NativeOrderBookHint {
                 }
 
                 String items = match.remaining().isPresent()
-                    ? "~" + Utils.formatDecimal(match.remaining().getAsLong(), 0, true)
+                    ? "~" + Utils.formatDecimal((double) match.remaining().getAsLong(), 0, true)
                         + (match.remaining().getAsLong() == 1 ? " item left" : " items left")
                     : "Remaining unknown";
                 var inserted = Component.literal("  - Your orders: ").withStyle(ChatFormatting.GRAY)

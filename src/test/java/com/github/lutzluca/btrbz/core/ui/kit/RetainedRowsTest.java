@@ -40,18 +40,13 @@ class RetainedRowsTest {
         return rows.reconcile(
             models,
             Model::id,
-            (model, _) -> new TestRow(model.id()),
+            (_, _) -> new TestRow(),
             (row, model, _) -> row.value = model.value());
     }
 
     private record Model(String id, int value) {}
 
     private static final class TestRow {
-        private final String id;
         private int value;
-
-        private TestRow(String id) {
-            this.id = id;
-        }
     }
 }

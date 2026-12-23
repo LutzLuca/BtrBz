@@ -86,7 +86,7 @@ public final class BazaarWidgetViewData {
     public record OrdersData(List<Order> orders, StatusCounts counts, int filledOrderCount) {
         public OrdersData {
             orders = List.copyOf(orders);
-            counts = Objects.requireNonNull(counts, "counts");
+            Objects.requireNonNull(counts, "counts");
 
             if (filledOrderCount < 0) {
                 throw new IllegalArgumentException("filledOrderCount must be non-negative");
@@ -151,14 +151,14 @@ public final class BazaarWidgetViewData {
                 throw new IllegalArgumentException("totalAmount must be non-negative");
             }
 
-            liveProgress = Objects.requireNonNull(liveProgress, "liveProgress");
+            Objects.requireNonNull(liveProgress, "liveProgress");
             liveProgress.ifPresent(progress -> {
                 if (progress.total() != totalAmount) {
                     throw new IllegalArgumentException("live progress total must match totalAmount");
                 }
             });
             Objects.requireNonNull(status, "status");
-            marketInfo = Objects.requireNonNull(marketInfo, "marketInfo");
+            Objects.requireNonNull(marketInfo, "marketInfo");
             Objects.requireNonNull(tooltip, "tooltip");
         }
 
@@ -253,10 +253,10 @@ public final class BazaarWidgetViewData {
         OptionalLong itemsAhead
     ) {
         public MarketInfo {
-            bestPrice = Objects.requireNonNull(bestPrice, "bestPrice");
-            priceDifference = Objects.requireNonNull(priceDifference, "priceDifference");
-            ordersAhead = Objects.requireNonNull(ordersAhead, "ordersAhead");
-            itemsAhead = Objects.requireNonNull(itemsAhead, "itemsAhead");
+            Objects.requireNonNull(bestPrice, "bestPrice");
+            Objects.requireNonNull(priceDifference, "priceDifference");
+            Objects.requireNonNull(ordersAhead, "ordersAhead");
+            Objects.requireNonNull(itemsAhead, "itemsAhead");
         }
 
         public static MarketInfo bestPrice(double bestPrice, double priceDifference) {

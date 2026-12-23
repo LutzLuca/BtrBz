@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.sun.net.httpserver.HttpServer;
+import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -34,7 +35,7 @@ class ItemInfoSessionTest {
             return thread;
         });
 
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var server = HttpServer.create(new InetSocketAddress(Inet4Address.ofLiteral("127.0.0.1"), 0), 0);
         server.setExecutor(serverExecutor);
         server.createContext("/api/", exchange -> {
             paths.add(exchange.getRequestURI().getPath());
