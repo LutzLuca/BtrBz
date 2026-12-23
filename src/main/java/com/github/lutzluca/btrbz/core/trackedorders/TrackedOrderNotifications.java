@@ -1,19 +1,14 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.trackedorders.OrderManagerConfig.Action;
-import com.github.lutzluca.btrbz.core.trackedorders.SelfUndercutDetector.SelfUndercutKey;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.BucketState;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.GroupKey;
-import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.GroupStatus;
-import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.StatusUpdate;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.data.BazaarData;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Matched;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Top;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Undercut;
+import com.github.lutzluca.btrbz.data.IndexedProduct;
+import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
-import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.SoundUtil;
 import java.util.List;
@@ -25,133 +20,150 @@ final class TrackedOrderNotifications {
 
     private TrackedOrderNotifications() {}
 
-    static void notifyOrderStatus(StatusUpdate update, BazaarData bazaarData, OrderManagerConfig cfg) {
-        var order = update.order();
-        var status = update.curr();
-        var productName = productNameComponent(order.product, bazaarData);
-        Double pricePerUnit = cfg.includePricePerUnit ? order.pricePerUnit : null;
-
-        MutableComponent msg = switch (status) {
-            case Top _ -> {
-                SoundUtil.playSoundIf(cfg.soundBest, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
-
-                yield TrackedOrderMessages.single(order.type, order.volume, productName, pricePerUnit,
-                    TrackedOrderMessages.topStatus(!(update.prev() instanceof OrderStatus.Unknown)));
-            }
-            case Matched _ -> {
-                SoundUtil.playSoundIf(cfg.soundMatched, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
-                var matchedMsg = TrackedOrderMessages.single(order.type, order.volume, productName, pricePerUnit,
-                    TrackedOrderMessages.matchedStatus(false));
-
-                if (cfg.showQueueInfo && !(update.prev() instanceof OrderStatus.Top)) {
-                    bazaarData
-                        .calculateQueuePosition(order.product, order.type, order.pricePerUnit, true)
-                        .ifPresent(info -> TrackedOrderMessages.appendQueueInfo(matchedMsg,
-                            Math.max(0, info.ordersAhead - 1),
-                            Math.max(0, info.itemsAhead - order.volume),
-                            cfg.queueDisplayMode));
-                }
-                yield matchedMsg;
-            }
-            case Undercut undercut -> {
-                SoundUtil.playSoundIf(cfg.soundUndercut, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 2);
-                var undercutMsg = TrackedOrderMessages.single(order.type, order.volume, productName, pricePerUnit,
-                    TrackedOrderMessages.undercutStatus(undercut.amount, false));
-
-                if (cfg.showQueueInfo) {
-                    bazaarData
-                        .calculateQueuePosition(order.product, order.type, order.pricePerUnit)
-                        .ifPresent(info -> TrackedOrderMessages.appendQueueInfo(undercutMsg, info.ordersAhead,
-                            info.itemsAhead, cfg.queueDisplayMode));
-                }
-                yield undercutMsg;
-            }
-            default -> throw new IllegalArgumentException("Unreachable status: " + status);
-        };
-
-        if (status instanceof Matched && cfg.gotoOnMatched != Action.None) {
-            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnMatched, order.productName);
-        }
-        if (status instanceof Undercut && cfg.gotoOnUndercut != Action.None) {
-            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnUndercut, order.productName);
-        }
-
-        Notifier.notifyPlayer(msg);
-    }
-
-    static void notifyGroupOrderStatus(
+    static void notifyTransition(
         GroupKey key,
-        List<TrackedOrder> allOrders,
-        GroupStatus curr,
-        GroupStatus prev,
+        List<TrackedOrder> orders,
+        BucketState prev,
+        BucketState curr,
         BazaarData bazaarData,
         OrderManagerConfig cfg
     ) {
-        int groupSize = allOrders.size();
-        int totalVolume = allOrders.stream().mapToInt(o -> o.volume).sum();
-        var productName = productNameComponent(key.product(), bazaarData);
-        Double pricePerUnit = cfg.includePricePerUnit ? key.pricePerUnit() : null;
-
-        MutableComponent msg = switch (curr) {
-            case GroupStatus.Undercut undercut -> {
-                SoundUtil.playSoundIf(cfg.soundUndercut, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 2);
-                var undercutMsg = TrackedOrderMessages.group(key.type(), groupSize, totalVolume, productName,
-                    pricePerUnit, TrackedOrderMessages.undercutStatus(undercut.amount(), true));
-
-                if (cfg.showQueueInfo) {
-                    bazaarData
-                        .calculateQueuePosition(key.product(), key.type(), key.pricePerUnit())
-                        .ifPresent(info -> TrackedOrderMessages.appendQueueInfo(undercutMsg, info.ordersAhead,
-                            info.itemsAhead, cfg.queueDisplayMode));
-                }
-
-                yield undercutMsg;
-            }
-            case GroupStatus.Matched _ -> {
-                SoundUtil.playSoundIf(cfg.soundMatched, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
-                var matchedMsg = TrackedOrderMessages.group(key.type(), groupSize, totalVolume, productName,
-                    pricePerUnit, TrackedOrderMessages.matchedStatus(true));
-
-                if (cfg.showQueueInfo) {
-                    bazaarData
-                        .calculateQueuePosition(key.product(), key.type(), key.pricePerUnit(), true)
-                        .ifPresent(info -> TrackedOrderMessages.appendQueueInfo(matchedMsg,
-                            Math.max(0, info.ordersAhead - groupSize),
-                            Math.max(0, info.itemsAhead - totalVolume),
-                            cfg.queueDisplayMode));
-                }
-
-                yield matchedMsg;
-            }
-            case GroupStatus.SelfMatched selfMatched -> {
-                SoundUtil.playSoundIf(cfg.soundMatched, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
-
-                yield TrackedOrderMessages.group(key.type(), selfMatched.orderCount(), totalVolume, productName,
-                    pricePerUnit, TrackedOrderMessages.selfMatchedStatus());
-            }
-        };
-
-        if ((curr instanceof GroupStatus.Matched || curr instanceof GroupStatus.SelfMatched)
-            && cfg.gotoOnMatched != Action.None) {
-            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnMatched, key.productName());
-        }
-        if (curr instanceof GroupStatus.Undercut && cfg.gotoOnUndercut != Action.None) {
-            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnUndercut, key.productName());
+        if (orders.isEmpty() || curr instanceof BucketState.Unknown) {
+            return;
         }
 
+        if (cfg.groupOrders && orders.size() > 1) {
+            notifyGroup(key, orders, prev, curr, bazaarData, cfg);
+            return;
+        }
+
+        for (var order : orders) {
+            notifySingle(order, prev, curr, bazaarData, cfg);
+        }
+    }
+
+    private static void notifySingle(
+        TrackedOrder order,
+        BucketState prev,
+        BucketState curr,
+        BazaarData bazaarData,
+        OrderManagerConfig cfg
+    ) {
+        var productName = productNameComponent(order.product, bazaarData);
+        boolean includePrice = cfg.includePricePerUnit || curr instanceof BucketState.SelfUndercut;
+        Double pricePerUnit = includePrice ? order.pricePerUnit : null;
+
+        var msg = buildMessage(
+            order.type,
+            1,
+            order.volume,
+            productName,
+            pricePerUnit,
+            prev,
+            curr,
+            cfg);
+        appendGotoIfConfigured(msg, curr, order.productName, cfg);
         Notifier.notifyPlayer(msg);
     }
 
-    static void notifySelfUndercut(
-        SelfUndercutKey key,
-        double bestPrice,
-        double secondBestPrice,
-        BazaarData bazaarData
+    private static void notifyGroup(
+        GroupKey key,
+        List<TrackedOrder> orders,
+        BucketState prev,
+        BucketState curr,
+        BazaarData bazaarData,
+        OrderManagerConfig cfg
     ) {
-        var msg = TrackedOrderMessages.selfUndercut(key.type(), productNameComponent(key.product(), bazaarData),
-            bestPrice, secondBestPrice);
+        int groupSize = orders.size();
+        int totalVolume = orders.stream().mapToInt(order -> order.volume).sum();
+        var productName = productNameComponent(key.product(), bazaarData);
+        boolean includePrice = cfg.includePricePerUnit || curr instanceof BucketState.SelfUndercut;
+        Double pricePerUnit = includePrice ? key.pricePerUnit() : null;
 
+        var msg = buildMessage(
+            key.type(),
+            groupSize,
+            totalVolume,
+            productName,
+            pricePerUnit,
+            prev,
+            curr,
+            cfg);
+        appendGotoIfConfigured(msg, curr, key.productName(), cfg);
         Notifier.notifyPlayer(msg);
+    }
+
+    private static MutableComponent buildMessage(
+        OrderType type,
+        int orderCount,
+        int totalVolume,
+        Component productName,
+        Double pricePerUnit,
+        BucketState prev,
+        BucketState curr,
+        OrderManagerConfig cfg
+    ) {
+        boolean plural = orderCount > 1;
+        Component statusPart = switch (curr) {
+            case BucketState.Top _ -> {
+                SoundUtil.playSoundIf(cfg.soundBest, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
+                yield TrackedOrderMessages.topStatus(!(prev instanceof BucketState.Unknown), plural);
+            }
+            case BucketState.Matched _ -> {
+                SoundUtil.playSoundIf(cfg.soundMatched, SoundEvents.NOTE_BLOCK_CHIME, 0.5f, 1);
+                yield TrackedOrderMessages.matchedStatus(plural);
+            }
+            case BucketState.Undercut undercut -> {
+                SoundUtil.playSoundIf(cfg.soundUndercut, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.5f, 2);
+                yield TrackedOrderMessages.undercutStatus(undercut.undercutAmount(), plural);
+            }
+            case BucketState.SelfUndercut selfUndercut -> TrackedOrderMessages.selfUndercutStatus(
+                selfUndercut.bestOwnPrice(),
+                plural);
+            case BucketState.Unknown _ -> throw new IllegalArgumentException("Unreachable status: " + curr);
+        };
+
+        MutableComponent msg = plural
+            ? TrackedOrderMessages.group(type, orderCount, totalVolume, productName, pricePerUnit, statusPart)
+            : TrackedOrderMessages.single(type, totalVolume, productName, pricePerUnit, statusPart);
+
+        if (cfg.showQueueInfo) {
+            switch (curr) {
+                case BucketState.Matched matched -> {
+                    if (!(prev instanceof BucketState.Top)) {
+                        TrackedOrderMessages.appendQueueInfo(
+                            msg,
+                            matched.externalOrders(),
+                            matched.externalItems(),
+                            cfg.queueDisplayMode);
+                    }
+                }
+                case BucketState.Undercut undercut -> TrackedOrderMessages.appendQueueInfo(
+                    msg,
+                    undercut.ordersAhead(),
+                    undercut.itemsAhead(),
+                    cfg.queueDisplayMode);
+                case BucketState.Top _,BucketState.SelfUndercut _,BucketState.Unknown _ -> {
+                }
+            }
+        }
+
+        return msg;
+    }
+
+    private static void appendGotoIfConfigured(
+        MutableComponent msg,
+        BucketState curr,
+        String productName,
+        OrderManagerConfig cfg
+    ) {
+        if (curr instanceof BucketState.Matched && cfg.gotoOnMatched != Action.None) {
+            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnMatched, productName);
+        }
+        if ((curr instanceof BucketState.Undercut || curr instanceof BucketState.SelfUndercut)
+            && cfg.gotoOnUndercut != Action.None) {
+            TrackedOrderMessages.appendGotoAction(msg, cfg.gotoOnUndercut, productName);
+        }
     }
 
     private static MutableComponent productNameComponent(

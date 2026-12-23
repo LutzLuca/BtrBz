@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
+import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
@@ -23,14 +24,29 @@ final class TrackedOrderGrouping {
                 order.type,
                 order.pricePerUnit);
         }
+
+        SideKey sideKey() {
+            return new SideKey(this.product, this.type);
+        }
     }
 
-    record SelfUndercutMatchKey(ProductGroupKey product, OrderType type) {
+    record SideKey(ProductGroupKey product, OrderType type) {
 
-        static SelfUndercutMatchKey from(TrackedOrder order) {
-            return new SelfUndercutMatchKey(
+        static SideKey from(TrackedOrder order) {
+            return new SideKey(
                 productKey(order.product, order.uiProductName),
                 order.type);
+        }
+    }
+
+    record OrderShapeKey(OrderType type, int volume, double pricePerUnit) {
+
+        static OrderShapeKey from(TrackedOrder order) {
+            return new OrderShapeKey(order.type, order.volume, order.pricePerUnit);
+        }
+
+        static OrderShapeKey from(OrderInfo info) {
+            return new OrderShapeKey(info.type(), info.volume(), info.pricePerUnit());
         }
     }
 

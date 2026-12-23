@@ -1,184 +1,176 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.GroupMatchKey;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.SideKey;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Matched;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Top;
-import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Undercut;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
-import com.github.lutzluca.btrbz.utils.Utils;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product.Summary;
-import org.jetbrains.annotations.Nullable;
 
+/** Evaluates tracked orders collectively by (product, side, price) bucket against a market snapshot. */
 @Slf4j
 final class TrackedOrderStatusEvaluator {
 
-    Stream<StatusUpdate> computeStatusUpdates(List<TrackedOrder> trackedOrders, MarketSnapshot snapshot) {
-        return trackedOrders
-            .stream()
-            .map(order -> this.getTrackedStatus(order, snapshot))
-            .filter(trackedStatus -> this.hasStatusChanged(
-                trackedStatus.order().status,
-                trackedStatus.status()))
-            .map(trackedStatus -> new StatusUpdate(
-                trackedStatus.order(),
-                trackedStatus.status(),
-                trackedStatus.order().status));
+    List<BucketEvaluation> evaluateBuckets(List<TrackedOrder> trackedOrders, MarketSnapshot snapshot) {
+        if (trackedOrders.isEmpty()) {
+            return List.of();
+        }
+
+        Map<SideKey, Map<GroupMatchKey, List<TrackedOrder>>> bySide = new LinkedHashMap<>();
+        for (var order : trackedOrders) {
+            var matchKey = GroupMatchKey.from(order);
+            bySide
+                .computeIfAbsent(matchKey.sideKey(), _ -> new LinkedHashMap<>())
+                .computeIfAbsent(matchKey, _ -> new ArrayList<>())
+                .add(order);
+        }
+
+        var evaluations = new ArrayList<BucketEvaluation>();
+        for (var sideEntry : bySide.entrySet()) {
+            this.evaluateSide(sideEntry.getKey(), sideEntry.getValue(), snapshot, evaluations);
+        }
+        return evaluations;
     }
 
-    @Nullable
-    GroupStatus getCurrentGroupStatus(GroupKey key, List<TrackedOrder> orders, MarketSnapshot snapshot) {
-        boolean hasMatched = orders.stream().anyMatch(order -> order.status instanceof OrderStatus.Matched);
-        boolean hasUndercut = orders.stream().anyMatch(order -> order.status instanceof OrderStatus.Undercut);
-        boolean hasUnknown = orders.stream().anyMatch(order -> order.status instanceof OrderStatus.Unknown);
-
-        if (hasUnknown) {
-            log.warn(
-                "Group ({}) has Unknown-status order after poll. Likely unresolved product name, "
-                    + "skipping group notification",
-                key);
-            return null;
-        }
-
-        if (hasMatched && hasUndercut) {
-            log.warn(
-                "Group ({}) has both Matched and Undercut orders. This must be a logic error, "
-                    + "skipping group notification",
-                key);
-            return null;
-        }
-
-        if (hasUndercut) {
-            var representativeOrder = orders.getFirst();
-            var undercutAmount = ((OrderStatus.Undercut) representativeOrder.status).amount;
-            return new GroupStatus.Undercut(undercutAmount);
-        }
-
-        int bucketOrderCount = this.countOrdersAtBestPrice(key, snapshot);
-        if (bucketOrderCount == -1) {
-            log.warn("Group ({}) has no orders at the given price per unit, skipping group notification", key);
-            return null;
-        }
-
-        return orders.size() == bucketOrderCount
-            ? new GroupStatus.SelfMatched(orders.size())
-            : new GroupStatus.Matched();
-    }
-
-    @Nullable
-    GroupStatus getPreviousGroupStatus(
-        GroupKey key,
-        List<TrackedOrder> orders,
-        List<StatusUpdate> updates
+    private void evaluateSide(
+        SideKey sideKey,
+        Map<GroupMatchKey, List<TrackedOrder>> priceBuckets,
+        MarketSnapshot snapshot,
+        List<BucketEvaluation> out
     ) {
-        Map<TrackedOrder, OrderStatus> prevStatuses = orders.stream()
-            .collect(Collectors.toMap(order -> order, order -> order.status));
-
-        updates.forEach(update -> prevStatuses.put(update.order(), update.prev()));
-
-        var values = prevStatuses.values();
-
-        if (values.stream().anyMatch(status -> status instanceof OrderStatus.Undercut)) {
-            double amount = values.stream()
-                .filter(status -> status instanceof OrderStatus.Undercut)
-                .map(status -> ((OrderStatus.Undercut) status).amount)
-                .findFirst()
-                .orElseThrow();
-            return new GroupStatus.Undercut(amount);
-        }
-
-        if (values.stream().anyMatch(status -> status instanceof OrderStatus.Matched)) {
-            return new GroupStatus.Matched();
-        }
-
-        log.debug(
-            "Group ({}) had no prior matched group state. currently tracked orders: {} | updates: {}",
-            key,
-            orders,
-            updates);
-        return null;
-    }
-
-    private TrackedStatus getTrackedStatus(TrackedOrder order, MarketSnapshot snapshot) {
-        if (order.product.bazaarProductId().isEmpty()) {
-            log.warn("Tracked order product has no market id: '{}'", order.productName);
-            return new TrackedStatus(order, new OrderStatus.Unknown());
-        }
-
-        if (!snapshot.contains(order.product)) {
-            log.warn("No product found for tracked order product {}", order.product);
-            return new TrackedStatus(order, new OrderStatus.Unknown());
-        }
-
-        var status = this.getStatus(order, snapshot.summariesForOrderType(order.product, order.type));
-        if (status.isEmpty()) {
-            log.debug("Unable to determine curr for product {}", order.product);
-        }
-
-        return new TrackedStatus(order, status.orElseGet(OrderStatus.Unknown::new));
-    }
-
-    private int countOrdersAtBestPrice(GroupKey key, MarketSnapshot snapshot) {
-        if (key.product().bazaarProductId().isEmpty()) {
-            log.warn("Group ({}) has no market product id, skipping group notification", key);
-            return -1;
-        }
-
-        var lists = snapshot.getOrderLists(key.product());
-        var relevantSummaries = switch (key.type()) {
-            case Buy -> lists.buyOrders();
-            case Sell -> lists.sellOffers();
-        };
-
-        return relevantSummaries
-            .stream()
-            .filter(summary -> Double.compare(summary.getPricePerUnit(), key.pricePerUnit()) == 0)
-            .findFirst()
-            .map(summary -> (int) summary.getOrders())
-            .orElse(-1);
-    }
-
-    private Optional<OrderStatus> getStatus(TrackedOrder order, List<Summary> summaries) {
-        return Utils.getFirst(summaries).map(summary -> {
-            double bestPrice = summary.getPricePerUnit();
-            if (Double.compare(order.pricePerUnit, bestPrice) == 0) {
-                return summary.getOrders() > 1
-                    ? new Matched()
-                    : new Top();
+        var representative = priceBuckets.values().iterator().next().getFirst();
+        var summaries = this.resolveSummaries(representative, snapshot);
+        if (summaries == null || summaries.isEmpty()) {
+            for (var entry : priceBuckets.entrySet()) {
+                var orders = entry.getValue();
+                out.add(new BucketEvaluation(
+                    entry.getKey(),
+                    GroupKey.from(orders.getFirst()),
+                    List.copyOf(orders),
+                    BucketState.Unknown.INSTANCE));
             }
-
-            return switch (order.type) {
-                case Buy -> order.pricePerUnit > bestPrice
-                    ? new Top()
-                    : new Undercut(bestPrice - order.pricePerUnit);
-                case Sell -> order.pricePerUnit < bestPrice
-                    ? new Top()
-                    : new Undercut(order.pricePerUnit - bestPrice);
-            };
-        });
-    }
-
-    private boolean hasStatusChanged(OrderStatus previous, OrderStatus current) {
-        if (!previous.sameVariant(current)) {
-            return true;
+            return;
         }
 
-        return previous instanceof Undercut previousUndercut
-            && current instanceof Undercut currentUndercut
-            && Double.compare(previousUndercut.amount, currentUndercut.amount) != 0;
+        var topSummary = summaries.getFirst();
+        double bestMarketPrice = topSummary.getPricePerUnit();
+        Comparator<Double> bestFirst = sideKey.type() == OrderType.Buy
+            ? Comparator.reverseOrder()
+            : Comparator.naturalOrder();
+
+        double bestOwnPrice = priceBuckets.keySet().stream()
+            .map(GroupMatchKey::pricePerUnit)
+            .min(bestFirst)
+            .orElseThrow();
+        boolean ownBestAtMarketTop = isAtOrBetterThan(sideKey.type(), bestOwnPrice, bestMarketPrice);
+        double effectiveBestPrice = isStrictlyBetterThan(sideKey.type(), bestOwnPrice, bestMarketPrice)
+            ? bestOwnPrice
+            : bestMarketPrice;
+
+        for (var entry : priceBuckets.entrySet()) {
+            var matchKey = entry.getKey();
+            var orders = List.copyOf(entry.getValue());
+            var state = evaluateBucket(
+                sideKey.type(),
+                matchKey.pricePerUnit(),
+                orders,
+                summaries,
+                topSummary,
+                bestMarketPrice,
+                effectiveBestPrice,
+                bestOwnPrice,
+                ownBestAtMarketTop);
+            out.add(new BucketEvaluation(matchKey, GroupKey.from(orders.getFirst()), orders, state));
+        }
     }
 
-    private record TrackedStatus(TrackedOrder order, OrderStatus status) {}
+    private List<Summary> resolveSummaries(TrackedOrder representative, MarketSnapshot snapshot) {
+        if (representative.product.bazaarProductId().isEmpty()) {
+            log.warn("Tracked order product has no market id: '{}'", representative.productName);
+            return List.of();
+        }
+        if (!snapshot.contains(representative.product)) {
+            log.warn("No product found for tracked order product {}", representative.product);
+            return List.of();
+        }
+        var summaries = snapshot.summariesForOrderType(representative.product, representative.type);
+        if (summaries == null || summaries.isEmpty()) {
+            log.debug("Unable to determine market summaries for product {}", representative.product);
+            return List.of();
+        }
+        return summaries;
+    }
 
-    record StatusUpdate(TrackedOrder order, OrderStatus curr, OrderStatus prev) {}
+    private static BucketState evaluateBucket(
+        OrderType type,
+        double price,
+        List<TrackedOrder> orders,
+        List<Summary> summaries,
+        Summary topSummary,
+        double bestMarketPrice,
+        double effectiveBestPrice,
+        double bestOwnPrice,
+        boolean ownBestAtMarketTop
+    ) {
+        if (Double.compare(price, effectiveBestPrice) == 0) {
+            if (isStrictlyBetterThan(type, price, bestMarketPrice)) {
+                return BucketState.Top.INSTANCE;
+            }
+            int marketOrders = (int) topSummary.getOrders();
+            int externalOrders = Math.max(0, marketOrders - orders.size());
+            if (externalOrders == 0) {
+                return BucketState.Top.INSTANCE;
+            }
+            int localRemaining = 0;
+            for (var order : orders) {
+                localRemaining += Math.max(0, order.volume - order.fillAmountSnapshot);
+            }
+            int externalItems = Math.max(0, (int) topSummary.getAmount() - localRemaining);
+            return new BucketState.Matched(externalOrders, externalItems);
+        }
+
+        double undercutAmount = Math.abs(effectiveBestPrice - price);
+        if (ownBestAtMarketTop) {
+            return new BucketState.SelfUndercut(bestOwnPrice, undercutAmount);
+        }
+
+        int ordersAhead = 0;
+        int itemsAhead = 0;
+        for (var summary : summaries) {
+            if (!isStrictlyBetterThan(type, summary.getPricePerUnit(), price)) {
+                break;
+            }
+            ordersAhead += (int) summary.getOrders();
+            itemsAhead += (int) summary.getAmount();
+        }
+        return new BucketState.Undercut(undercutAmount, ordersAhead, itemsAhead);
+    }
+
+    static boolean isStrictlyBetterThan(OrderType type, double candidate, double reference) {
+        return switch (type) {
+            case Buy -> Double.compare(candidate, reference) > 0;
+            case Sell -> Double.compare(candidate, reference) < 0;
+        };
+    }
+
+    static boolean isAtOrBetterThan(OrderType type, double candidate, double reference) {
+        return Double.compare(candidate, reference) == 0 || isStrictlyBetterThan(type, candidate, reference);
+    }
+
+    record BucketEvaluation(
+        GroupMatchKey matchKey,
+        GroupKey displayKey,
+        List<TrackedOrder> orders,
+        BucketState state
+    ) {}
 
     record GroupKey(String productName, ProductIdentity product, OrderType type, double pricePerUnit) {
 
@@ -191,14 +183,43 @@ final class TrackedOrderStatusEvaluator {
         }
     }
 
-    sealed interface GroupStatus {
+    sealed interface BucketState
+        permits BucketState.Unknown, BucketState.Top, BucketState.Matched,
+        BucketState.SelfUndercut, BucketState.Undercut {
 
-        // No grouped "best" state: only one equal-price order gets filled first, and the UI does not distinguish it
-        // per order.
-        record Undercut(double amount) implements GroupStatus {}
+        default OrderStatus toOrderStatus() {
+            return switch (this) {
+                case Unknown _ -> new OrderStatus.Unknown();
+                case Top _ -> new OrderStatus.Top();
+                case Matched _ -> new OrderStatus.Matched();
+                case SelfUndercut selfUndercut -> new OrderStatus.Undercut(selfUndercut.undercutAmount());
+                case Undercut undercut -> new OrderStatus.Undercut(undercut.undercutAmount());
+            };
+        }
 
-        record Matched() implements GroupStatus {}
+        default boolean sameSemanticState(BucketState other) {
+            return switch (this) {
+                case Unknown _ -> other instanceof Unknown;
+                case Top _ -> other instanceof Top;
+                case Matched _ -> other instanceof Matched;
+                case Undercut _ -> other instanceof Undercut;
+                case SelfUndercut self -> other instanceof SelfUndercut otherSelf
+                    && Double.compare(self.bestOwnPrice(), otherSelf.bestOwnPrice()) == 0;
+            };
+        }
 
-        record SelfMatched(int orderCount) implements GroupStatus {}
+        record Unknown() implements BucketState {
+            static final Unknown INSTANCE = new Unknown();
+        }
+
+        record Top() implements BucketState {
+            static final Top INSTANCE = new Top();
+        }
+
+        record Matched(int externalOrders, int externalItems) implements BucketState {}
+
+        record SelfUndercut(double bestOwnPrice, double undercutAmount) implements BucketState {}
+
+        record Undercut(double undercutAmount, int ordersAhead, int itemsAhead) implements BucketState {}
     }
 }

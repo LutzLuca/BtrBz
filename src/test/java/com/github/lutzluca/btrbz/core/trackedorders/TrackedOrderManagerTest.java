@@ -5,18 +5,27 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.BucketState;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage.OrderFilled;
+import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage.OrderSetup;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.FilledOrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
+import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import java.lang.reflect.Field;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -166,6 +175,209 @@ class TrackedOrderManagerTest {
             manager.syncOrders(List.of(firstInfo, secondInfo));
             assertEquals(2, updated.size(), "unchanged sync leaves cached consumers intact");
         }
+
+        @Test
+        void cancellingFilledDuplicateOrderRemovesThatOrderInsteadOfWipingFillHistory() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var filled = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 19));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20));
+            var third = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 21));
+            manager.addTrackedOrder(filled);
+            manager.addTrackedOrder(second);
+            manager.addTrackedOrder(third);
+
+            // Player cancels slot 19 (which had 93 filled); Hypixel shifts the remaining two zero-fill orders left.
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
+
+            assertEquals(
+                List.of(second.id(), third.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+            assertEquals(19, manager.currentOrders().get(0).slot());
+            assertEquals(20, manager.currentOrders().get(1).slot());
+        }
+
+        @Test
+        void cancelSlotHintRemovesClickedZeroFillDuplicateOrder() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var firstInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19);
+            var secondInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20);
+            var thirdInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 21);
+            var first = new TrackedOrder(firstInfo);
+            var second = new TrackedOrder(secondInfo);
+            var third = new TrackedOrder(thirdInfo);
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+            manager.addTrackedOrder(third);
+
+            manager.observeOrderClick(secondInfo);
+            manager.observeCancelOrderClick();
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
+
+            assertEquals(
+                List.of(first.id(), third.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+            assertEquals(19, manager.currentOrders().get(0).slot());
+            assertEquals(20, manager.currentOrders().get(1).slot());
+        }
+
+        @Test
+        void cancellingFirstOfThreeZeroFillDuplicateOrdersPreservesSurvivorOrder() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var firstInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19);
+            var secondInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20);
+            var thirdInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 21);
+            var first = new TrackedOrder(firstInfo);
+            var second = new TrackedOrder(secondInfo);
+            var third = new TrackedOrder(thirdInfo);
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+            manager.addTrackedOrder(third);
+
+            manager.observeOrderClick(firstInfo);
+            manager.observeCancelOrderClick();
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
+
+            assertEquals(
+                List.of(second.id(), third.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+            assertEquals(19, manager.currentOrders().get(0).slot());
+            assertEquals(20, manager.currentOrders().get(1).slot());
+        }
+
+        @Test
+        void unchangedDuplicateGroupPreservesSlotIdentityWhenOneOrderStartsFilling() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var first = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20));
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
+
+            assertEquals(
+                List.of(first.id(), second.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+            assertEquals(19, manager.currentOrders().get(0).slot());
+            assertEquals(93, manager.currentOrders().get(0).fillAmountSnapshot());
+            assertEquals(20, manager.currentOrders().get(1).slot());
+            assertEquals(0, manager.currentOrders().get(1).fillAmountSnapshot());
+        }
+
+        @Test
+        void unrelatedOrderShiftPreservesFilledAndUnfilledSiblingIdentities() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var zeroFill = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20));
+            var filled = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 21));
+            manager.addTrackedOrder(zeroFill);
+            manager.addTrackedOrder(filled);
+
+            // An unrelated order in slot 19 disappears, shifting both siblings left by one slot.
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 20)));
+
+            assertEquals(
+                List.of(zeroFill.id(), filled.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+            assertEquals(19, manager.currentOrders().get(0).slot());
+            assertEquals(0, manager.currentOrders().get(0).fillAmountSnapshot());
+            assertEquals(20, manager.currentOrders().get(1).slot());
+            assertEquals(93, manager.currentOrders().get(1).fillAmountSnapshot());
+        }
+
+        @Test
+        void staleOrContradictoryCancelHintDoesNotOverrideFillEvidence() {
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(new BazaarData(), OrderManagerConfig::new, clock,
+                (_, _, _, _, _, _) -> {});
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var firstInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19);
+            var secondInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 20);
+            var first = new TrackedOrder(firstInfo);
+            var second = new TrackedOrder(secondInfo);
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+
+            // Player clicked cancel on slot 19 (fill=0), but slot 20 (fill=93) disappeared instead.
+            manager.observeOrderClick(firstInfo);
+            manager.observeCancelOrderClick();
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19)));
+
+            assertEquals(
+                List.of(first.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+
+            // An expired cancel hint targeting the first order is ignored (fallback keeps first, drops third).
+            var thirdInfo = new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20);
+            var third = new TrackedOrder(thirdInfo);
+            manager.addTrackedOrder(third);
+            manager.observeOrderClick(firstInfo);
+            manager.observeCancelOrderClick();
+            clock.advance(TrackedOrderManager.CANCEL_HINT_TTL.plusSeconds(1));
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19)));
+            assertEquals(
+                List.of(first.id()),
+                manager.currentOrders().stream().map(TrackedOrderManager.TrackedOrderSnapshot::id).toList());
+        }
+
+        @Test
+        void syncPreservesOrderIdentityAcrossNameAndMarketIdUpgradesAndDowngrades() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var nameOnly = ProductIdentity.fromName("Troubled Bubble");
+            var withId = ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null);
+            var tracked = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                nameOnly, "Troubled Bubble", OrderType.Buy, 10, 100.0, 0, 0, 19));
+            manager.addTrackedOrder(tracked);
+
+            // Upgrade name-only -> market-ID without recreating the order.
+            manager.syncOrders(List.of(new OrderInfo.UnfilledOrderInfo(
+                withId, "Troubled Bubble", OrderType.Buy, 10, 100.0, 2, 0, 19)));
+            assertEquals(List.of(tracked.id()), manager.creationOrder());
+            assertEquals(withId, manager.getTrackedOrders().getFirst().product);
+            assertEquals(2, manager.getTrackedOrders().getFirst().fillAmountSnapshot);
+
+            // Incoming name-only evidence keeps the existing order and its stronger market ID.
+            manager.syncOrders(List.of(new OrderInfo.UnfilledOrderInfo(
+                nameOnly, "Troubled Bubble", OrderType.Buy, 10, 100.0, 4, 0, 19)));
+            assertEquals(List.of(tracked.id()), manager.creationOrder());
+            assertEquals(withId, manager.getTrackedOrders().getFirst().product);
+            assertEquals(4, manager.getTrackedOrders().getFirst().fillAmountSnapshot);
+        }
     }
 
     @Nested
@@ -252,10 +464,11 @@ class TrackedOrderManagerTest {
                 "TROUBLED_BUBBLE",
                 ChatFormatting.GOLD + "Troubled Bubble"));
 
-            var updates = evaluator.computeStatusUpdates(List.of(order), snapshot).toList();
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
 
-            assertEquals(1, updates.size());
-            assertInstanceOf(OrderStatus.Top.class, updates.getFirst().curr());
+            assertEquals(1, evaluations.size());
+            assertInstanceOf(BucketState.Top.class, evaluations.getFirst().state());
+            assertInstanceOf(OrderStatus.Top.class, evaluations.getFirst().state().toOrderStatus());
         }
 
         @Test
@@ -272,7 +485,10 @@ class TrackedOrderManagerTest {
                 null,
                 ChatFormatting.GOLD + "Troubled Bubble"));
 
-            assertTrue(evaluator.computeStatusUpdates(List.of(order), snapshot).toList().isEmpty());
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
+
+            assertEquals(1, evaluations.size());
+            assertInstanceOf(BucketState.Unknown.class, evaluations.getFirst().state());
         }
 
         @Test
@@ -290,16 +506,16 @@ class TrackedOrderManagerTest {
                 null));
             order.status = new OrderStatus.Undercut(1.0);
 
-            var updates = evaluator.computeStatusUpdates(List.of(order), snapshot).toList();
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
 
-            assertEquals(1, updates.size());
-            var current = assertInstanceOf(OrderStatus.Undercut.class, updates.getFirst().curr());
+            assertEquals(1, evaluations.size());
+            var current = assertInstanceOf(OrderStatus.Undercut.class, evaluations.getFirst().state().toOrderStatus());
             assertEquals(2.0, current.amount);
-            assertTrue(updates.getFirst().prev().sameVariant(current));
+            assertTrue(order.status.sameVariant(current));
         }
 
         @Test
-        void treatsMultipleOrdersAtTheBestPriceAsMatchedRegardlessOfReportedAmount() {
+        void treatsExternalOrdersAtBestPriceAsMatchedAndSubtractsOwnOrders() {
             var marketProduct = product("TROUBLED_BUBBLE");
             setSummaries(
                 marketProduct,
@@ -312,10 +528,31 @@ class TrackedOrderManagerTest {
                 "TROUBLED_BUBBLE",
                 null));
 
-            var updates = evaluator.computeStatusUpdates(List.of(order), snapshot).toList();
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
 
-            assertEquals(1, updates.size());
-            assertInstanceOf(OrderStatus.Matched.class, updates.getFirst().curr());
+            assertEquals(1, evaluations.size());
+            var matched = assertInstanceOf(BucketState.Matched.class, evaluations.getFirst().state());
+            assertEquals(1, matched.externalOrders());
+            assertEquals(0, matched.externalItems());
+        }
+
+        @Test
+        void liftsUncontestedMultiOrderTopBucketToTop() {
+            var marketProduct = product("TROUBLED_BUBBLE");
+            setSummaries(
+                marketProduct,
+                List.of(summary(marketProduct, 10.0, 200, 2)),
+                List.of());
+            var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
+            var evaluator = new TrackedOrderStatusEvaluator();
+            var identity = ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null);
+            var first = trackedOrder(identity, 10.0);
+            var second = trackedOrder(identity, 10.0);
+
+            var evaluations = evaluator.evaluateBuckets(List.of(first, second), snapshot);
+
+            assertEquals(1, evaluations.size());
+            assertInstanceOf(BucketState.Top.class, evaluations.getFirst().state());
         }
     }
 
@@ -373,31 +610,229 @@ class TrackedOrderManagerTest {
     }
 
     @Nested
-    @DisplayName("self-undercut detector")
-    class SelfUndercutDetection {
+    @DisplayName("unified bucket transitions and notifications")
+    class UnifiedBucketNotifications {
 
         @Test
-        void emitsOnlyMeaningfulPriceChanges() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(
-                    summary(marketProduct, 10.0, 1, 1),
-                    summary(marketProduct, 9.0, 1, 1)),
-                List.of());
-            var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
-            var detector = new SelfUndercutDetector();
-            var orders = List.of(
-                trackedOrder(ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null), 10.0),
-                trackedOrder(ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null), 9.0));
+        void strangerJoiningAndLeavingMultiOrderTopBucketEmitsCleanTransitions() {
+            var cfg = new OrderManagerConfig();
+            cfg.groupOrders = true;
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 19)));
+            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
 
-            var first = detector.resolve(orders, snapshot);
-            var second = detector.resolve(orders, snapshot);
+            // Initially uncontested: both orders become Top; initial Top is suppressed by onlyOnPriorityRegain.
+            var p1 = product("FLAWED_TOPAZ_GEM");
+            setSummaries(p1, List.of(summary(p1, 380.0, 102_400, 2)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("FLAWED_TOPAZ_GEM", p1), clock.instant()));
+            assertTrue(events.isEmpty());
+            assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Top));
 
-            assertEquals(1, first.size());
-            assertEquals(10.0, first.getFirst().bestPrice());
-            assertEquals(9.0, first.getFirst().secondBestPrice());
-            assertTrue(second.isEmpty());
+            // Stranger matches at 380.0 -> Top -> Matched(externalOrders=1, externalItems=10_000).
+            var p2 = product("FLAWED_TOPAZ_GEM");
+            setSummaries(p2, List.of(summary(p2, 380.0, 112_400, 3)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("FLAWED_TOPAZ_GEM", p2), clock.instant().plusSeconds(2)));
+            assertEquals(1, events.size());
+            var matched = assertInstanceOf(BucketState.Matched.class, events.getFirst().curr());
+            assertEquals(1, matched.externalOrders());
+            assertEquals(10_000, matched.externalItems());
+            assertEquals(2, events.getFirst().orderCount());
+
+            // Stranger cancels -> Matched -> Top (regained best!).
+            var p3 = product("FLAWED_TOPAZ_GEM");
+            setSummaries(p3, List.of(summary(p3, 380.0, 102_400, 2)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("FLAWED_TOPAZ_GEM", p3), clock.instant().plusSeconds(4)));
+            assertEquals(2, events.size());
+            assertInstanceOf(BucketState.Matched.class, events.get(1).prev());
+            assertInstanceOf(BucketState.Top.class, events.get(1).curr());
+            assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Top));
+        }
+
+        @Test
+        void selfUndercutReplacesExternalUndercutAndTransitionsCleanlyWhenStrangerBeatsBoth() {
+            var cfg = new OrderManagerConfig();
+            cfg.groupOrders = true;
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+            manager.addTrackedOrder(trackedOrder(identity, 9.0));
+
+            // Player holds top at 10.0 and older order at 9.0 -> single SelfUndercut, no external undercut.
+            var p1 = product("ENCHANTED_DIAMOND");
+            setSummaries(p1, List.of(
+                summary(p1, 10.0, 1, 1),
+                summary(p1, 9.0, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND", p1), clock.instant()));
+            assertEquals(1, events.size());
+            assertEquals(9.0, events.getFirst().price());
+            var self = assertInstanceOf(BucketState.SelfUndercut.class, events.getFirst().curr());
+            assertEquals(10.0, self.bestOwnPrice());
+
+            // Repeating the same snapshot emits no duplicate self-undercut notification.
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", p1), clock.instant().plusSeconds(2)));
+            assertEquals(1, events.size());
+
+            // Stranger beats 10.0 with 11.0 -> both 10.0 and 9.0 transition to external Undercut.
+            var p2 = product("ENCHANTED_DIAMOND");
+            setSummaries(p2, List.of(
+                summary(p2, 11.0, 5, 1),
+                summary(p2, 10.0, 1, 1),
+                summary(p2, 9.0, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", p2), clock.instant().plusSeconds(4)));
+            assertEquals(3, events.size());
+            assertInstanceOf(BucketState.Undercut.class, events.get(1).curr());
+            assertInstanceOf(BucketState.Undercut.class, events.get(2).curr());
+        }
+
+        @Test
+        void freshnessGatePreventsDualTopUntilMarketReflectsConfirmedOrderOrTimesOut() {
+            var cfg = new OrderManagerConfig();
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:20:28Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Enchanted Diamond Block", "ENCHANTED_DIAMOND_BLOCK", null);
+
+            var baseline = Instant.parse("2026-12-23T21:20:26Z");
+            var oldProd = product("ENCHANTED_DIAMOND_BLOCK");
+            setSummaries(oldProd, List.of(summary(oldProd, 202_157.1, 1, 1)), List.of());
+            var baselineSnapshot = MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND_BLOCK", oldProd), baseline);
+            data.publishSnapshot(baselineSnapshot);
+
+            var existing = trackedOrder(identity, 202_157.1);
+            manager.addTrackedOrder(existing);
+            manager.onBazaarUpdate(baselineSnapshot);
+            assertInstanceOf(OrderStatus.Top.class, existing.status);
+
+            // Confirm a new higher buy order at 202,157.2 while baseline snapshot is still active.
+            manager.addOutstandingOrder(new OutstandingOrderInfo(
+                identity, "Enchanted Diamond Block", OrderType.Buy, 1, 202_157.2, 202_157.2));
+            manager.confirmOutstanding(new OrderSetup(OrderType.Buy, 1, "Enchanted Diamond Block", 202_157.2));
+            var newlyConfirmed = manager.getTrackedOrders().get(1);
+
+            // Stale snapshot (same timestamp or newer timestamp still showing 202,157.1) keeps new order Unknown.
+            manager.onBazaarUpdate(baselineSnapshot);
+            assertInstanceOf(OrderStatus.Top.class, existing.status);
+            assertInstanceOf(OrderStatus.Unknown.class, newlyConfirmed.status);
+
+            var laggingSnapshot = MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND_BLOCK", oldProd), baseline.plusSeconds(1));
+            manager.onBazaarUpdate(laggingSnapshot);
+            assertInstanceOf(OrderStatus.Top.class, existing.status);
+            assertInstanceOf(OrderStatus.Unknown.class, newlyConfirmed.status);
+
+            // Fresh snapshot reflecting 202,157.2 lifts the gate: 202,157.2 is Top, 202,157.1 is SelfUndercut.
+            var freshProd = product("ENCHANTED_DIAMOND_BLOCK");
+            setSummaries(freshProd, List.of(
+                summary(freshProd, 202_157.2, 1, 1),
+                summary(freshProd, 202_157.1, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND_BLOCK", freshProd), baseline.plusSeconds(3)));
+            assertInstanceOf(OrderStatus.Top.class, newlyConfirmed.status);
+            assertInstanceOf(OrderStatus.Undercut.class, existing.status);
+            assertEquals(1, events.size());
+            assertInstanceOf(BucketState.SelfUndercut.class, events.getFirst().curr());
+
+            // Fallback timeout releases a gated order without creating dual Top on a stale book.
+            manager.addOutstandingOrder(new OutstandingOrderInfo(
+                identity, "Enchanted Diamond Block", OrderType.Buy, 1, 202_157.5, 202_157.5));
+            manager.confirmOutstanding(new OrderSetup(OrderType.Buy, 1, "Enchanted Diamond Block", 202_157.5));
+            var timedOutOrder = manager.getTrackedOrders().get(2);
+            clock.advance(TrackedOrderManager.FRESHNESS_FALLBACK_TIMEOUT);
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND_BLOCK", freshProd), baseline.plusSeconds(3)));
+            assertInstanceOf(OrderStatus.Top.class, timedOutOrder.status);
+            assertInstanceOf(OrderStatus.Undercut.class, newlyConfirmed.status);
+            assertInstanceOf(OrderStatus.Undercut.class, existing.status);
+        }
+
+        @Test
+        void unresolvedProductPreservesFreshnessGateUntilResolvedAndReflected() {
+            var cfg = new OrderManagerConfig();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:20:28Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock, (_, _, _, _, _, _) -> {});
+            var unresolved = ProductIdentity.fromName("Mystic Gem");
+            var resolved = ProductIdentity.fromRuntime("Mystic Gem", "MYSTIC_GEM", null);
+
+            var baseline = Instant.parse("2026-12-23T21:20:26Z");
+            var otherProd = product("OTHER_ITEM");
+            setSummaries(otherProd, List.of(summary(otherProd, 5.0, 1, 1)), List.of());
+            data.publishSnapshot(MarketSnapshot.fromProducts(Map.of("OTHER_ITEM", otherProd), baseline));
+
+            manager.addOutstandingOrder(new OutstandingOrderInfo(
+                unresolved, "Mystic Gem", OrderType.Buy, 1, 50.0, 50.0));
+            manager.confirmOutstanding(new OrderSetup(OrderType.Buy, 1, "Mystic Gem", 50.0));
+            var order = manager.getTrackedOrders().getFirst();
+
+            // Poll while unresolved must NOT consume the freshness gate.
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("OTHER_ITEM", otherProd), baseline.plusSeconds(1)));
+            assertInstanceOf(OrderStatus.Unknown.class, order.status);
+
+            // Product resolves via sync, then lagging snapshot (market best 40.0 < 50.0) still keeps it Unknown.
+            manager.syncOrders(List.of(new OrderInfo.UnfilledOrderInfo(
+                resolved, "Mystic Gem", OrderType.Buy, 1, 50.0, 0, 0, 19)));
+            var laggingProd = product("MYSTIC_GEM");
+            setSummaries(laggingProd, List.of(summary(laggingProd, 40.0, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("MYSTIC_GEM", laggingProd), baseline.plusSeconds(2)));
+            assertInstanceOf(OrderStatus.Unknown.class, order.status);
+
+            // Once the snapshot reflects 50.0, the order transitions to Top.
+            var freshProd = product("MYSTIC_GEM");
+            setSummaries(freshProd, List.of(summary(freshProd, 50.0, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("MYSTIC_GEM", freshProd), baseline.plusSeconds(3)));
+            assertInstanceOf(OrderStatus.Top.class, order.status);
+        }
+    }
+
+    private record RecordedNotification(double price, int orderCount, BucketState prev, BucketState curr) {}
+
+    private static final class MutableClock extends Clock {
+        private Instant current;
+
+        private MutableClock(Instant initial) {
+            this.current = initial;
+        }
+
+        void advance(Duration duration) {
+            this.current = this.current.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return this.current;
         }
     }
 
