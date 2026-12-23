@@ -140,51 +140,6 @@ public final class GuiCompat {
         graphics.disableScissor();
     }
 
-    /** Draws a thick quad line segment using vanilla RenderPipelines.GUI (no custom shader pipelines). */
-    public static void drawLineSegment(
-        GuiGraphicsExtractor graphics,
-        float x1,
-        float y1,
-        float x2,
-        float y2,
-        float thickness,
-        int color
-    ) {
-        if (ARGB.alpha(color) == 0 || thickness <= 0f) {
-            return;
-        }
-        float dx = x2 - x1;
-        float dy = y2 - y1;
-        float length = (float) Math.hypot(dx, dy);
-        if (length < 1e-4f) {
-            int half = Math.max(1, Math.round(thickness / 2f));
-            graphics.fill(
-                Math.round(x1) - half,
-                Math.round(y1) - half,
-                Math.round(x1) + half,
-                Math.round(y1) + half,
-                color);
-            return;
-        }
-
-        float nx = -dy / length * (thickness / 2f);
-        float ny = dx / length * (thickness / 2f);
-
-        // Front-facing winding in screen coordinates (+Y down): top-left -> bottom-left -> bottom-right -> top-right.
-        graphics.guiRenderState.addGuiElement(new LineQuadRenderState(
-            new Matrix3x2f(graphics.pose()),
-            graphics.scissorStack.peek(),
-            x1 - nx,
-            y1 - ny,
-            x1 + nx,
-            y1 + ny,
-            x2 + nx,
-            y2 + ny,
-            x2 - nx,
-            y2 - ny,
-            color));
-    }
-
     /** Precomputed thick-line segment quads that submit as a single {@link GuiElementRenderState}. */
     public static final class LineSegmentBatch {
         public static final LineSegmentBatch EMPTY = new LineSegmentBatch(
@@ -659,49 +614,6 @@ public final class GuiCompat {
                 Math.max(1, this.batch.maxX - this.batch.minX),
                 Math.max(1, this.batch.maxY - this.batch.minY))
                     .transformMaxBounds(this.pose);
-            return this.scissorArea == null ? rect : this.scissorArea.intersection(rect);
-        }
-    }
-
-    private record LineQuadRenderState(
-        Matrix3x2f pose,
-        @Nullable ScreenRectangle scissorArea,
-        float ax,
-        float ay,
-        float bx,
-        float by,
-        float cx,
-        float cy,
-        float dx,
-        float dy,
-        int color
-    ) implements GuiElementRenderState {
-        @Override
-        public void buildVertices(VertexConsumer vertices) {
-            vertices.addVertexWith2DPose(this.pose, this.ax, this.ay).setColor(this.color);
-            vertices.addVertexWith2DPose(this.pose, this.bx, this.by).setColor(this.color);
-            vertices.addVertexWith2DPose(this.pose, this.cx, this.cy).setColor(this.color);
-            vertices.addVertexWith2DPose(this.pose, this.dx, this.dy).setColor(this.color);
-        }
-
-        @Override
-        public RenderPipeline pipeline() {
-            return RenderPipelines.GUI;
-        }
-
-        @Override
-        public TextureSetup textureSetup() {
-            return TextureSetup.noTexture();
-        }
-
-        @Override
-        public @Nullable ScreenRectangle bounds() {
-            int minX = Mth.floor(Math.min(Math.min(this.ax, this.bx), Math.min(this.cx, this.dx)));
-            int minY = Mth.floor(Math.min(Math.min(this.ay, this.by), Math.min(this.cy, this.dy)));
-            int maxX = Mth.ceil(Math.max(Math.max(this.ax, this.bx), Math.max(this.cx, this.dx)));
-            int maxY = Mth.ceil(Math.max(Math.max(this.ay, this.by), Math.max(this.cy, this.dy)));
-            var rect = new ScreenRectangle(minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY))
-                .transformMaxBounds(this.pose);
             return this.scissorArea == null ? rect : this.scissorArea.intersection(rect);
         }
     }

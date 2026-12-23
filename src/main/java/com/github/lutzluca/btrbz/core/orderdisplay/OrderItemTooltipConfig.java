@@ -1,11 +1,12 @@
 package com.github.lutzluca.btrbz.core.orderdisplay;
 
-import com.github.lutzluca.btrbz.core.config.ConfigUi;
 import com.github.lutzluca.btrbz.core.config.ConfigImages;
+import com.github.lutzluca.btrbz.core.config.ConfigUi;
 import com.github.lutzluca.btrbz.core.config.OptionGrouping;
 import dev.isxander.yacl3.api.Option;
-import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 
 public class OrderItemTooltipConfig {
@@ -16,94 +17,113 @@ public class OrderItemTooltipConfig {
     public boolean showOnlyWhenUndercut = true;
     public boolean showEstimatedTime = false;
 
-    private Option.Builder<Boolean> createEnabledOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Enable Order Item Tooltips"))
-            .binding(true, () -> this.enabled, val -> {
-                this.enabled = val;
+    static Option.Builder<Boolean> statusOption(
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        Runnable invalidateCache
+    ) {
+        return ConfigUi.booleanOption(
+            "Show Status",
+            true,
+            getter,
+            val -> {
+                setter.accept(val);
                 invalidateCache.run();
-            })
-            .description(OptionDescription.of(Component.literal(
-                "Add order status and market details to item tooltips on the Bazaar Orders page.")))
-            .controller(ConfigUi::createBooleanController);
+            },
+            "Show whether the order is top, matched at the best price, undercut, or currently unknown.");
     }
 
-    private Option.Builder<Boolean> createStatusOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Show Status"))
-            .binding(true, () -> this.showStatus, val -> {
-                this.showStatus = val;
+    static Option.Builder<Boolean> queueOption(
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        Runnable invalidateCache
+    ) {
+        return ConfigUi.booleanOption(
+            "Show Order Queue Estimate",
+            true,
+            getter,
+            val -> {
+                setter.accept(val);
                 invalidateCache.run();
-            })
-            .description(OptionDescription.of(Component.literal(
-                "Show whether the order is top, matched at the best price, undercut, or currently unknown.")))
-            .controller(ConfigUi::createBooleanController);
-    }
-
-    private Option.Builder<Boolean> createQueueOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Show Order Queue Estimate"))
-            .binding(true, () -> this.showQueue, val -> {
-                this.showQueue = val;
-                invalidateCache.run();
-            })
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+            },
+            ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
                     "When an order is undercut, show estimated competing orders and items ahead of it."),
-                ConfigUi.note("This is an order-book estimate, not an exact queue position."))))
-            .controller(ConfigUi::createBooleanController);
+                ConfigUi.note("This is an order-book estimate, not an exact queue position."))));
     }
 
-    private Option.Builder<Boolean> createPricesOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Show Current Prices"))
-            .binding(false, () -> this.showPrices, val -> {
-                this.showPrices = val;
+    static Option.Builder<Boolean> pricesOption(
+        boolean defaultValue,
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        Runnable invalidateCache
+    ) {
+        return ConfigUi.booleanOption(
+            "Show Current Prices",
+            defaultValue,
+            getter,
+            val -> {
+                setter.accept(val);
                 invalidateCache.run();
-            })
-            .description(OptionDescription.of(Component.literal(
-                "Show the best current buy-order and sell-offer prices for the product.")))
-            .controller(ConfigUi::createBooleanController);
+            },
+            "Show the best current buy-order and sell-offer prices for the product.");
     }
 
-    private Option.Builder<Boolean> createOnlyWhenUndercutOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Only When Undercut"))
-            .binding(true, () -> this.showOnlyWhenUndercut, val -> {
-                this.showOnlyWhenUndercut = val;
+    static Option.Builder<Boolean> onlyWhenUndercutOption(
+        boolean defaultValue,
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        Runnable invalidateCache
+    ) {
+        return ConfigUi.booleanOption(
+            "Only When Undercut",
+            defaultValue,
+            getter,
+            val -> {
+                setter.accept(val);
                 invalidateCache.run();
-            })
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+            },
+            ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text("Hide current market prices unless the order is undercut."),
-                ConfigUi.requires("Show Current Prices"))))
-            .controller(ConfigUi::createBooleanController);
+                ConfigUi.requires("Show Current Prices"))));
     }
 
-    private Option.Builder<Boolean> createEstimatedTimeOption(Runnable invalidateCache) {
-        return Option.<Boolean>createBuilder()
-            .name(Component.literal("Show Estimated Fill Time"))
-            .binding(false, () -> this.showEstimatedTime, val -> {
+    public OptionGroup createGroup(Runnable invalidateCache) {
+        var enabledOption = ConfigUi.booleanOption(
+            "Enable Order Item Tooltips",
+            true,
+            () -> this.enabled,
+            val -> {
+                this.enabled = val;
+                invalidateCache.run();
+            },
+            "Add order status and market details to item tooltips on the Bazaar Orders page.");
+
+        var estimatedTimeOption = ConfigUi.booleanOption(
+            "Show Estimated Fill Time",
+            false,
+            () -> this.showEstimatedTime,
+            val -> {
                 this.showEstimatedTime = val;
                 invalidateCache.run();
-            })
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+            },
+            ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text(
                     "Estimate how long a top-position order will take to fill, based on its unfilled items "
                         + "and the product's weekly trading volume."),
                 ConfigUi.note(
-                    "Prices and trading activity can change before the order fills. The estimate is a rough guide."))))
-            .controller(ConfigUi::createBooleanController);
-    }
+                    "Prices and trading activity can change before the order fills. The estimate is a rough guide."))));
 
-    public OptionGroup createGroup(Runnable invalidateCache) {
-        var pricesGroup = new OptionGrouping(this.createPricesOption(invalidateCache))
-            .addOptions(this.createOnlyWhenUndercutOption(invalidateCache));
+        var pricesGroup = new OptionGrouping(
+            pricesOption(false, () -> this.showPrices, val -> this.showPrices = val, invalidateCache))
+                .addOptions(onlyWhenUndercutOption(
+                    true, () -> this.showOnlyWhenUndercut, val -> this.showOnlyWhenUndercut = val, invalidateCache));
 
-        var root = new OptionGrouping(this.createEnabledOption(invalidateCache))
+        var root = new OptionGrouping(enabledOption)
             .addOptions(
-                this.createStatusOption(invalidateCache),
-                this.createQueueOption(invalidateCache),
-                this.createEstimatedTimeOption(invalidateCache))
+                statusOption(() -> this.showStatus, val -> this.showStatus = val, invalidateCache),
+                queueOption(() -> this.showQueue, val -> this.showQueue = val, invalidateCache),
+                estimatedTimeOption)
             .addSubgroups(pricesGroup);
 
         return OptionGroup.createBuilder()

@@ -16,7 +16,6 @@ import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.math.RoundingMode;
-import java.util.ArrayList;
 import java.util.OptionalInt;
 import net.minecraft.network.chat.Component;
 
@@ -68,7 +67,7 @@ public final class OrderPresetsWidgetSettings {
                         8,
                         Component.literal("Remove preset " + formatted),
                         () -> {
-                            binding.mutate(config -> config.volumes.remove(Integer.valueOf(amount)));
+                            binding.mutate(config -> OrderPresetsComponent.removeVolume(config.volumes, amount));
                             this.run();
                         });
                     var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
@@ -94,13 +93,7 @@ public final class OrderPresetsWidgetSettings {
                 return;
             }
             int volume = parsed.getAsInt();
-            binding.mutate(config -> {
-                var updated = new ArrayList<>(config.volumes);
-                updated.add(volume);
-                var normalized = OrderPresetsComponent.normalizeConfiguredVolumes(updated);
-                config.volumes.clear();
-                config.volumes.addAll(normalized);
-            });
+            binding.mutate(config -> OrderPresetsComponent.addVolume(config.volumes, volume));
             input.invalid(false);
             input.value("");
             refreshList.run();

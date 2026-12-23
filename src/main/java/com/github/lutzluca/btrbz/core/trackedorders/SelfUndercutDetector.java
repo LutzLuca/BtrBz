@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.SelfUnd
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
+import com.github.lutzluca.btrbz.data.ProductIdentity;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -173,6 +174,16 @@ final class SelfUndercutDetector {
         }
 
         return new SelfUndercutResult.Undercut(bestPlayerPrice, secondBestPlayerPrice);
+    }
+
+    record SelfUndercutKey(String productName, ProductIdentity product, OrderType type) {
+
+        static SelfUndercutKey from(TrackedOrder order) {
+            return new SelfUndercutKey(
+                order.productName,
+                order.product,
+                order.type);
+        }
     }
 
     record SelfUndercutEvent(SelfUndercutKey key, double bestPrice, double secondBestPrice) {}

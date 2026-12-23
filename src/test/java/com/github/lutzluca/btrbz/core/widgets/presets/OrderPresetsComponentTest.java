@@ -10,6 +10,7 @@ import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.ScreenInfo;
 import com.github.lutzluca.btrbz.utils.GameUtils;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -45,6 +46,26 @@ class OrderPresetsComponentTest {
         assertEquals(
             List.of(2, 10),
             OrderPresetsComponent.normalizeConfiguredVolumes(Arrays.asList(10, null, -1, 2, 10)));
+    }
+
+    @Test
+    void volumeMutationHelpersNormalizeDeduplicateAndRejectInvalidValues() {
+        var volumes = new ArrayList<>(Arrays.asList(128, 64, 64, -5));
+
+        Assertions.assertFalse(OrderPresetsComponent.addVolume(volumes, 64));
+        Assertions.assertTrue(OrderPresetsComponent.addVolume(volumes, 32));
+        Assertions.assertEquals(List.of(32, 64, 128), volumes);
+        Assertions.assertFalse(OrderPresetsComponent.addVolume(volumes, 64));
+        Assertions.assertFalse(OrderPresetsComponent.addVolume(volumes, 0));
+        Assertions.assertFalse(OrderPresetsComponent.addVolume(volumes, GameUtils.GLOBAL_MAX_ORDER_VOLUME + 1));
+
+        Assertions.assertTrue(OrderPresetsComponent.removeVolume(volumes, 64));
+        Assertions.assertEquals(List.of(32, 128), volumes);
+        Assertions.assertFalse(OrderPresetsComponent.removeVolume(volumes, 999));
+
+        Assertions.assertTrue(OrderPresetsComponent.clearVolumes(volumes));
+        Assertions.assertTrue(volumes.isEmpty());
+        Assertions.assertFalse(OrderPresetsComponent.clearVolumes(volumes));
     }
 
     @Test

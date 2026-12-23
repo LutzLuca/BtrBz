@@ -1,6 +1,9 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.GroupKey;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.GroupStatus;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.StatusUpdate;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;

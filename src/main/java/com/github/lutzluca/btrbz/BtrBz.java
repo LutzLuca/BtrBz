@@ -87,6 +87,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -96,6 +97,7 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.network.codec.ByteBufCodecs;
+import org.jetbrains.annotations.Nullable;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRuntime;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
@@ -223,6 +225,14 @@ public class BtrBz implements ClientModInitializer {
         instance = this;
         var configStore = ConfigStore.get();
         configStore.load();
+
+        var flipProductContext = this.initializeCoreServices(configStore);
+        this.initializeBazaarFeatures(configStore);
+        var dailyLimit = this.initializeWidgetsAndUi(configStore, flipProductContext);
+        this.registerLifecycleAndEventWiring(configStore, flipProductContext, dailyLimit);
+    }
+
+    private FlipProductContext initializeCoreServices(ConfigStore configStore) {
         this.activation = new Activation(
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
@@ -288,6 +298,10 @@ public class BtrBz implements ClientModInitializer {
         ClientTickDispatcher.scheduleEvery(20, client -> this.alertDelivery.tick(
             this.activation.isActive() && client.player != null,
             GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox()));
+        return flipProductContext;
+    }
+
+    private void initializeBazaarFeatures(ConfigStore configStore) {
         new BazaarChatManager();
         new ClaimableOrderIndicator(this.orderManager);
         this.orderProtectionManager = new OrderProtectionManager(this.bazaarData);
@@ -297,6 +311,12 @@ public class BtrBz implements ClientModInitializer {
         new NativeOrderBookHint(this.bazaarProductContext, this.orderManager,
             () -> configStore.config().orderBookHints);
         this.orderActions = new BazaarOrderActions(this.bazaarData);
+    }
+
+    private DailyLimitComponent initializeWidgetsAndUi(
+        ConfigStore configStore,
+        FlipProductContext flipProductContext
+    ) {
         var bookmarks = new BookmarkComponent(
             this.bazaarData,
             this.bazaarProductContext,
@@ -341,15 +361,12 @@ public class BtrBz implements ClientModInitializer {
             dailyLimit, () -> configStore.config().widgets.orderLimit);
         var productContextWidgetDefinition = ProductContextWidgetDefinition.create(
             this.bazaarData, () -> configStore.config().widgets.productContext);
-        var openAlertInbox = (Runnable) () -> Minecraft.getInstance().schedule(() -> {
-            var screen = new AlertScreen(GameUtils.screen(), this.bazaarData, this.alertManager, this.runtime,
-                this.itemInfoController::open);
-            screen.openInbox();
-            GameUtils.setScreen(screen);
-        });
-        var alertsWidgetDefinition = AlertsWidgetDefinition.create(this.alertManager,
+        var alertsWidgetDefinition = AlertsWidgetDefinition.create(
+            this.alertManager,
             this.bazaarData,
-            () -> configStore.config().widgets.alerts, configStore::save, openAlertInbox);
+            () -> configStore.config().widgets.alerts,
+            configStore::save,
+            () -> this.scheduleAlertScreen(AlertScreen::openInbox));
         var widgetRegistry = WidgetRegistry.of(
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
@@ -374,16 +391,14 @@ public class BtrBz implements ClientModInitializer {
             this.orderManager,
             () -> configStore.config().orderBookHints);
         new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
-            var screen = new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
-                this.itemInfoController::open);
+            var screen = this.createAlertScreen(parent);
             screen.preselectProduct(product);
             return screen;
         });
 
         this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
-            parent -> new AlertScreen(parent, this.bazaarData, this.alertManager, this.runtime,
-                this.itemInfoController::open));
+            this::createAlertScreen);
         var hudHint = new BazaarHudHintController(
             bazaarOrdersWidgetDefinition.getConfigHandle(),
             toggleHudKey::getTranslatedKeyMessage,
@@ -394,15 +409,20 @@ public class BtrBz implements ClientModInitializer {
             hudHint::onWidgetRendered);
         Commands.registerAll(this.bazaarData, this.widgetRuntime, this.orderManager, this.profileTracker,
             this.alertManager,
-            () -> Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
-                new AlertScreen(GameUtils.screen(), this.bazaarData, this.alertManager, this.runtime,
-                    this.itemInfoController::open))),
+            () -> this.scheduleAlertScreen(_ -> {}),
             this.itemInfoController::openFromCommand,
             this.configScreen::open,
             this::setEnabled);
         BtrBzWidgetKeybinds.registerHandler(
             toggleHudKey, bazaarOrdersWidgetDefinition, widgetStateStore, hudHint::dismiss);
+        return dailyLimit;
+    }
 
+    private void registerLifecycleAndEventWiring(
+        ConfigStore configStore,
+        FlipProductContext flipProductContext,
+        DailyLimitComponent dailyLimit
+    ) {
         this.orderManager.afterOrderSync(snapshot -> {
             var trackedOrders = this.orderManager.getTrackedOrders();
             this.highlightManager.sync(trackedOrders, snapshot);
@@ -525,6 +545,19 @@ public class BtrBz implements ClientModInitializer {
             }
         }).register();
         this.activation.refresh();
+    }
+
+    private AlertScreen createAlertScreen(@Nullable Screen parent) {
+        return new AlertScreen(
+            parent, this.bazaarData, this.alertManager, this.runtime, this.itemInfoController::open);
+    }
+
+    private void scheduleAlertScreen(Consumer<AlertScreen> configure) {
+        Minecraft.getInstance().schedule(() -> {
+            var screen = this.createAlertScreen(GameUtils.screen());
+            configure.accept(screen);
+            GameUtils.setScreen(screen);
+        });
     }
 
     private void initializeDataComponents() {
