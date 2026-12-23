@@ -1,7 +1,9 @@
 package com.github.lutzluca.btrbz.data.coflnet;
 
+import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -10,13 +12,18 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.GZIPOutputStream;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -126,10 +133,18 @@ class CoflnetHistoryClientTest {
     @Test
     void nonCacheableRefreshEvictsStaleCacheAndCallbacksDoNotStallWorker() throws Exception {
         var calls = new AtomicInteger();
+        var callbackEntered = new CountDownLatch(1);
+        var callbackRelease = new CountDownLatch(1);
         try (var fixture = new Fixture(exchange -> {
             String path = exchange.getRequestURI().getPath();
             if (path.contains("FOLLOWUP")) {
                 respond(exchange, 200, "[{\"timestamp\":\"2025-10-01T00:00:00Z\",\"buy\":7}]");
+                return;
+            }
+            if (path.contains("UNCACHED_CB")) {
+                callbackEntered.countDown();
+                awaitLatch(callbackRelease);
+                respond(exchange, 200, "[{\"timestamp\":\"2025-10-01T00:00:00Z\",\"buy\":5}]");
                 return;
             }
             int call = calls.incrementAndGet();
@@ -154,13 +169,54 @@ class CoflnetHistoryClientTest {
             Assertions.assertEquals(3.0, afterRefresh.points().getFirst().sellOfferPrice());
             Assertions.assertEquals(3, calls.get());
 
-            // A synchronous continuation awaiting another request must never deadlock the worker.
-            double nested = fixture.client.history("DIAMOND", RANGE, false).completion()
-                .thenApply(_ -> fixture.client.history("FOLLOWUP", RANGE, false).completion()
-                    .toCompletableFuture().join().points().getFirst().sellOfferPrice())
-                .toCompletableFuture()
-                .get(5, TimeUnit.SECONDS);
+            // Uncached deduplicated requests must deliver each subscriber independently off the worker
+            // thread so a continuation waiting on another subscriber or follow-up request never deadlocks.
+            var uncachedA = fixture.client.history("UNCACHED_CB", RANGE, false);
+            Assertions.assertTrue(callbackEntered.await(3, TimeUnit.SECONDS));
+            var uncachedB = fixture.client.history("UNCACHED_CB", RANGE, false);
+            var continuation = uncachedA.completion().thenApply(_ -> {
+                Assertions.assertNotEquals("coflnet-scheduler", Thread.currentThread().getName());
+                var sibling = uncachedB.completion().toCompletableFuture().join();
+                Assertions.assertEquals(5.0, sibling.points().getFirst().sellOfferPrice());
+                return fixture.client.history("FOLLOWUP", RANGE, false).completion()
+                    .toCompletableFuture().join().points().getFirst().sellOfferPrice();
+            });
+            callbackRelease.countDown();
+            double nested = continuation.toCompletableFuture().get(5, TimeUnit.SECONDS);
             Assertions.assertEquals(7.0, nested);
+        } finally {
+            callbackRelease.countDown();
+        }
+    }
+
+    @Test
+    void rejectsRequestsWhenQueueIsFull() throws Exception {
+        var activeEntered = new CountDownLatch(1);
+        var activeRelease = new CountDownLatch(1);
+        var queued = new ArrayList<CoflnetRequest<HistoryResponse>>();
+        try (var fixture = new Fixture(exchange -> {
+            if (exchange.getRequestURI().getPath().contains("ACTIVE_BLOCK")) {
+                activeEntered.countDown();
+                awaitLatch(activeRelease);
+            }
+            respond(exchange, 200, "[]");
+        })) {
+            var active = fixture.client.history("ACTIVE_BLOCK", RANGE, false);
+            Assertions.assertTrue(activeEntered.await(3, TimeUnit.SECONDS));
+
+            for (int i = 0; i < 32; i++) {
+                queued.add(fixture.client.history("QUEUED_" + i, RANGE, false));
+            }
+            var overflow = expectFailure(fixture.client.history("OVERFLOW", RANGE, false));
+            Assertions.assertEquals(CoflnetException.Kind.QUEUE_FULL, overflow.kind());
+
+            for (var req : queued) {
+                req.close();
+            }
+            activeRelease.countDown();
+            await(active);
+        } finally {
+            activeRelease.countDown();
         }
     }
 
@@ -245,8 +301,11 @@ class CoflnetHistoryClientTest {
 
     @Test
     void enforcesBodyLimitParsingErrorsTimeoutAndActiveClose() throws Exception {
+        var timeoutEntered = new Semaphore(0);
+        var timeoutRelease = new CountDownLatch(1);
         var stallEntered = new CountDownLatch(1);
         var stallRelease = new CountDownLatch(1);
+        var deadlines = new ManualScheduledExecutor();
         try (var fixture = new Fixture(exchange -> {
             String path = exchange.getRequestURI().getPath();
             if (path.contains("OVERSIZE")) {
@@ -259,6 +318,20 @@ class CoflnetHistoryClientTest {
                 } catch (IOException _) {
                     // Client aborted oversized body.
                 }
+            } else if (path.contains("GZIP_BOMB")) {
+                var compressed = new ByteArrayOutputStream();
+                try (var gzip = new GZIPOutputStream(compressed)) {
+                    byte[] block = new byte[64 * 1024];
+                    for (int i = 0; i < 80; i++) {
+                        gzip.write(block);
+                    }
+                }
+                byte[] payload = compressed.toByteArray();
+                exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+                exchange.sendResponseHeaders(200, payload.length);
+                try (var out = exchange.getResponseBody()) {
+                    out.write(payload);
+                }
             } else if (path.contains("BAD_JSON")) {
                 respond(exchange, 200, "{\"error\":\"not an array\"}");
             } else if (path.contains("EMPTY_200")) {
@@ -270,9 +343,8 @@ class CoflnetHistoryClientTest {
                 try (var out = exchange.getResponseBody()) {
                     out.write('[');
                     out.flush();
-                    Thread.sleep(1500);
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
+                    timeoutEntered.release();
+                    awaitLatch(timeoutRelease);
                 } catch (IOException _) {
                     // Client aborted timed-out body.
                 }
@@ -289,17 +361,25 @@ class CoflnetHistoryClientTest {
             } else {
                 respond(exchange, 200, "[]");
             }
-        }, Clock.systemUTC(), Duration.ofMillis(250), Duration.ofSeconds(1))) {
+        }, Clock.systemUTC(), Duration.ofSeconds(10), Duration.ofSeconds(1), deadlines, 64, 50_000)) {
             Assertions.assertEquals(CoflnetException.Kind.BODY_LIMIT,
                 expectFailure(fixture.client.history("OVERSIZE", RANGE, false)).kind());
+            Assertions.assertEquals(CoflnetException.Kind.BODY_LIMIT,
+                expectFailure(fixture.client.history("GZIP_BOMB", RANGE, false)).kind());
             Assertions.assertEquals(CoflnetException.Kind.PARSING,
                 expectFailure(fixture.client.history("BAD_JSON", RANGE, false)).kind());
             Assertions.assertEquals(CoflnetException.Kind.PARSING,
                 expectFailure(fixture.client.history("EMPTY_200", RANGE, false)).kind());
             Assertions.assertEquals(CoflnetException.Kind.PARSING,
                 expectFailure(fixture.client.history("ALL_INVALID", RANGE, false)).kind());
-            Assertions.assertEquals(CoflnetException.Kind.TIMEOUT,
-                expectFailure(fixture.client.history("TIMEOUT", RANGE, false)).kind());
+
+            var timeoutReq = fixture.client.history("TIMEOUT", RANGE, false);
+            for (int attempt = 0; attempt < 3; attempt++) {
+                Assertions.assertTrue(timeoutEntered.tryAcquire(3, TimeUnit.SECONDS));
+                deadlines.fireNext(2, TimeUnit.SECONDS);
+            }
+            Assertions.assertEquals(CoflnetException.Kind.TIMEOUT, expectFailure(timeoutReq).kind());
+            timeoutRelease.countDown();
 
             var active = fixture.client.history("CLOSE_STALL", RANGE, false);
             Assertions.assertTrue(stallEntered.await(3, TimeUnit.SECONDS));
@@ -312,6 +392,31 @@ class CoflnetHistoryClientTest {
             Assertions.assertEquals(CoflnetException.Kind.CLOSED, expectFailure(queued).kind());
             Assertions.assertEquals(CoflnetException.Kind.CLOSED,
                 expectFailure(fixture.client.history("DIAMOND", RANGE, false)).kind());
+        } finally {
+            timeoutRelease.countDown();
+            stallRelease.countDown();
+        }
+    }
+
+    @Test
+    void evictsOldestEntriesWhenPointBudgetIsExceeded() throws Exception {
+        var calls = new AtomicInteger();
+        try (var fixture = new Fixture(exchange -> {
+            calls.incrementAndGet();
+            exchange.getResponseHeaders().add("Cache-Control", "public, max-age=120");
+            respond(exchange, 200,
+                "[{\"timestamp\":\"2025-10-01T00:00:00Z\",\"buy\":10},"
+                    + "{\"timestamp\":\"2025-10-01T01:00:00Z\",\"buy\":11}]");
+        }, Clock.systemUTC(), Duration.ofSeconds(5), Duration.ofSeconds(1), null, 64, 3)) {
+            await(fixture.client.history("FIRST", RANGE, false));
+            await(fixture.client.history("SECOND", RANGE, false));
+            Assertions.assertEquals(2, calls.get());
+
+            // Budget is 3 points; caching SECOND (2 points) evicted FIRST (2 points).
+            await(fixture.client.history("SECOND", RANGE, false));
+            Assertions.assertEquals(2, calls.get());
+            await(fixture.client.history("FIRST", RANGE, false));
+            Assertions.assertEquals(3, calls.get());
         }
     }
 
@@ -380,6 +485,18 @@ class CoflnetHistoryClientTest {
             Duration attemptDeadline,
             Duration maxRetryWait
         ) throws IOException {
+            this(handler, clock, attemptDeadline, maxRetryWait, null, 64, 50_000);
+        }
+
+        private Fixture(
+            Handler handler,
+            Clock clock,
+            Duration attemptDeadline,
+            Duration maxRetryWait,
+            @Nullable ScheduledExecutorService customDeadlines,
+            int maxCacheEntries,
+            int maxCachedPoints
+        ) throws IOException {
             this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             this.server.setExecutor(Executors.newCachedThreadPool(runnable -> {
                 var thread = new Thread(runnable, "test-http");
@@ -394,7 +511,11 @@ class CoflnetHistoryClientTest {
                 0,
                 0,
                 attemptDeadline,
-                maxRetryWait);
+                maxRetryWait,
+                System::nanoTime,
+                customDeadlines,
+                maxCacheEntries,
+                maxCachedPoints);
         }
 
         @Override

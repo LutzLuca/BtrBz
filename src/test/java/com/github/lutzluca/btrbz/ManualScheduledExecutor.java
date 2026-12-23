@@ -40,7 +40,7 @@ public final class ManualScheduledExecutor implements ScheduledExecutorService {
 
     @Override
     public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
-        var task = new ManualTask(command);
+        var task = new ManualTask(command, this.pending);
         synchronized (this.recorded) {
             this.recorded.add(task);
         }
@@ -143,11 +143,13 @@ public final class ManualScheduledExecutor implements ScheduledExecutorService {
 
     public static final class ManualTask implements ScheduledFuture<Object> {
         private final Runnable command;
+        private final BlockingQueue<ManualTask> queue;
         private volatile boolean cancelled;
         private volatile boolean done;
 
-        private ManualTask(Runnable command) {
+        private ManualTask(Runnable command, BlockingQueue<ManualTask> queue) {
             this.command = command;
+            this.queue = queue;
         }
 
         public void run() {
@@ -168,6 +170,7 @@ public final class ManualScheduledExecutor implements ScheduledExecutorService {
         @Override
         public boolean cancel(boolean mayInterruptIfRunning) {
             this.cancelled = true;
+            this.queue.remove(this);
             return true;
         }
 

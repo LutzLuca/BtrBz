@@ -40,7 +40,7 @@ public class Commands {
         rootCommand.then(WidgetCommand.build(widgetRuntime));
         rootCommand.then(AlertCommand.build(openAlertScreen, alertManager));
         rootCommand.then(ItemInfoCommand.build(openItemInfo));
-        rootCommand.then(ConversionCommand.build(bazaarData));
+        rootCommand.then(ConversionCommand.build(bazaarData.catalog()));
         rootCommand.then(TrackedOrderCommand.build(orderManager));
         rootCommand.then(ProfileCommand.build(profileTracker));
         rootCommand.then(TaxCommand.build());

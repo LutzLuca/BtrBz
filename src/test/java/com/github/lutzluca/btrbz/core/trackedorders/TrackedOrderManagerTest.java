@@ -15,6 +15,7 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
+import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
@@ -346,7 +347,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void upgradesNameOnlyIdentityToRuntimeIdentityWithBazaarProductId() {
-            var updater = new TrackedOrderProductUpdater(new BazaarData());
+            var updater = new TrackedOrderProductUpdater(new ConversionIndexService());
             var current = ProductIdentity.fromName("Troubled Bubble");
             var incoming = ProductIdentity.fromRuntime(
                 "Troubled Bubble",
@@ -358,7 +359,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void keepsRuntimeIdentityWhenIncomingEvidenceHasNoBazaarProductId() {
-            var updater = new TrackedOrderProductUpdater(new BazaarData());
+            var updater = new TrackedOrderProductUpdater(new ConversionIndexService());
             var current = ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null);
             var incoming = ProductIdentity.fromName("Troubled Bubble");
 
