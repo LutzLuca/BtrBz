@@ -44,7 +44,7 @@ public final class BtrBzWidgetKeybinds {
 
                 boolean enabled = !store.isActive(definition);
 
-                store.setActive(definition, enabled, false);
+                store.setActive(definition, enabled);
                 dismissHint.run();
                 store.save();
                 Notifier.notifyPlayer(Notifier.prefix().append(Component.literal(

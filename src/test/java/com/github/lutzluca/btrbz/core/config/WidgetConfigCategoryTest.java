@@ -19,9 +19,9 @@ class WidgetConfigCategoryTest {
     @Test
     @DisplayName("derives one linear manager launcher per registry entry without widget bindings")
     void containsOnlyManagerLaunchers() {
-        var registry = new WidgetRegistry();
-        registry.register(definition("btrbz:first", "First"));
-        registry.register(definition("btrbz:second", "Second"));
+        var registry = WidgetRegistry.of(
+            definition("btrbz:first", "First"),
+            definition("btrbz:second", "Second"));
 
         var options = ConfigScreen.widgetOptions(registry, (_, _) -> {});
 

@@ -19,6 +19,7 @@ import com.github.lutzluca.btrbz.data.TimedStore;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +38,8 @@ public class TrackedOrderManager {
 
     private final List<TrackedOrder> trackedOrders = new ArrayList<>();
     private final List<TrackedOrder> displayOrders = new ArrayList<>();
+    private final Map<TrackedOrderId, Long> creationSequences = new HashMap<>();
+    private long nextCreationSequence;
     private final TimedStore<OutstandingOrderInfo> outstandingOrderStore;
     private final TrackedOrderProductUpdater productUpdater;
     private final TrackedOrderStatusEvaluator statusEvaluator = new TrackedOrderStatusEvaluator();
@@ -193,6 +196,7 @@ public class TrackedOrderManager {
     private void removeTrackedOrder(TrackedOrder order) {
         if (this.trackedOrders.remove(order)) {
             this.displayOrders.remove(order);
+            this.creationSequences.remove(order.id());
             this.dataChanges.invalidate("tracked order removed");
             this.selfUndercutDetector.removeIfLastOrder(order, this.trackedOrders);
             this.onOrderRemovedListeners.forEach(listener -> listener.accept(order));
@@ -326,6 +330,8 @@ public class TrackedOrderManager {
         var removedSize = this.trackedOrders.size();
         this.trackedOrders.clear();
         this.displayOrders.clear();
+        this.creationSequences.clear();
+        this.nextCreationSequence = 0L;
         this.selfUndercutDetector.clear();
         this.filledOrderCount = 0;
         this.dataChanges.invalidate("tracked orders reset");
@@ -339,7 +345,9 @@ public class TrackedOrderManager {
     }
 
     public List<TrackedOrderSnapshot> currentOrders() {
-        return this.displayOrders.stream().map(TrackedOrderSnapshot::from).toList();
+        return this.displayOrders.stream()
+            .map(order -> TrackedOrderSnapshot.from(order, this.creationSequences.getOrDefault(order.id(), 0L)))
+            .toList();
     }
 
     /** Creation chronology, independent of the session-owned manual display order. */
@@ -375,6 +383,7 @@ public class TrackedOrderManager {
     public void addTrackedOrder(TrackedOrder order) {
         this.trackedOrders.add(order);
         this.displayOrders.add(order);
+        this.creationSequences.put(order.id(), this.nextCreationSequence++);
         this.dataChanges.invalidate("tracked order added");
         this.onOrderAddedListeners.forEach(listener -> listener.accept(order));
     }
@@ -389,9 +398,10 @@ public class TrackedOrderManager {
         double pricePerUnit,
         OrderStatus status,
         int slot,
-        int fillAmountSnapshot
+        int fillAmountSnapshot,
+        long creationSequence
     ) {
-        private static TrackedOrderSnapshot from(TrackedOrder order) {
+        private static TrackedOrderSnapshot from(TrackedOrder order, long creationSequence) {
             return new TrackedOrderSnapshot(
                 order.id(),
                 order.product,
@@ -402,7 +412,8 @@ public class TrackedOrderManager {
                 order.pricePerUnit,
                 order.status,
                 order.slot,
-                order.fillAmountSnapshot);
+                order.fillAmountSnapshot,
+                creationSequence);
         }
     }
 

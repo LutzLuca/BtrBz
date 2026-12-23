@@ -350,8 +350,7 @@ public class BtrBz implements ClientModInitializer {
         var alertsWidgetDefinition = AlertsWidgetDefinition.create(this.alertManager,
             this.bazaarData,
             () -> configStore.config().widgets.alerts, configStore::save, openAlertInbox);
-        var widgetRegistry = new WidgetRegistry();
-        widgetRegistry.register(
+        var widgetRegistry = WidgetRegistry.of(
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
             orderValueWidgetDefinition,

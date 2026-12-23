@@ -5,7 +5,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -21,7 +21,7 @@ public final class WidgetSettingsPanel {
     public static <C> void integer(
         UiFlow panel,
         String label,
-        WidgetConfigBinding<C> binding,
+        WidgetConfigHandle<C> binding,
         ToIntFunction<C> getter,
         BiConsumer<C, Integer> setter,
         int minimum,
@@ -43,7 +43,7 @@ public final class WidgetSettingsPanel {
     public static <C> void bool(
         UiFlow panel,
         String label,
-        WidgetConfigBinding<C> binding,
+        WidgetConfigHandle<C> binding,
         Function<C, Boolean> getter,
         BiConsumer<C, Boolean> setter,
         String description
@@ -60,7 +60,7 @@ public final class WidgetSettingsPanel {
     public static <C, E extends Enum<E>> void enumeration(
         UiFlow panel,
         String label,
-        WidgetConfigBinding<C> binding,
+        WidgetConfigHandle<C> binding,
         Function<C, E> getter,
         BiConsumer<C, E> setter,
         String description
@@ -71,7 +71,7 @@ public final class WidgetSettingsPanel {
     public static <C, E extends Enum<E>> void enumeration(
         UiFlow panel,
         String label,
-        WidgetConfigBinding<C> binding,
+        WidgetConfigHandle<C> binding,
         Function<C, E> getter,
         BiConsumer<C, E> setter,
         String description,

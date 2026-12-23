@@ -70,19 +70,19 @@ class WidgetStateStoreIsolationTest {
         var isolated = WidgetStateStore.isolated(new WidgetsConfig());
         var moved = WidgetPlacement.fromAbsolute(200, 150, 400, 300, 80, 40);
 
-        isolated.setPlacement(definition, "default", moved, true);
-        isolated.setActive(definition, false, true);
-        isolated.setWidgetScaleOverride(definition, true, true);
-        isolated.setWidgetScale(definition, 1.4, true);
+        isolated.setPlacement(definition, "default", moved);
+        isolated.setActive(definition, false);
+        isolated.setWidgetScaleOverride(definition, true);
+        isolated.setWidgetScale(definition, 1.4);
 
         Assertions.assertEquals(moved, isolated.placement(definition, "default"));
         Assertions.assertFalse(isolated.isActive(definition));
         Assertions.assertEquals(1.4, isolated.widgetScale(definition), 0.0001);
 
         Assertions.assertTrue(isolated.isIsolated());
-        isolated.resetConfig(definition, true);
+        isolated.resetConfig(definition);
         Assertions.assertEquals(moved, isolated.placement(definition, "default"));
-        isolated.resetAll(definition, true);
+        isolated.resetAll(definition);
         Assertions.assertEquals(initialPlacement, isolated.placement(definition, "default"));
         Assertions.assertEquals(0L, handle.contentChanges().revision());
 

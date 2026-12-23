@@ -78,11 +78,10 @@ public final class WidgetPlacementDrag {
             this.scaledHeight);
     }
 
-    public void apply(WidgetStateStore stateStore, double mouseX, double mouseY, boolean persist) {
+    public void apply(WidgetStateStore stateStore, double mouseX, double mouseY) {
         stateStore.setPlacement(
             this.definition,
             this.placementProfile,
-            this.computePlacement(mouseX, mouseY),
-            persist);
+            this.computePlacement(mouseX, mouseY));
     }
 }

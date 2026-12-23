@@ -1,12 +1,16 @@
 package com.github.lutzluca.btrbz.core.orderdisplay;
 
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
+import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
+import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
+import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
@@ -24,7 +28,7 @@ public class OrderTooltipProvider {
 
     private final BazaarData bazaarData;
     private final OrderHighlightManager highlightManager;
-    private final Map<TrackedOrder, OrderTooltipData> listCache = new HashMap<>();
+    private final Map<TrackedOrderId, OrderTooltipData> listCache = new HashMap<>();
     private final Map<TrackedOrder, ItemTooltipPresentation> itemCache = new HashMap<>();
     @Getter
     @Accessors(fluent = true)
@@ -93,9 +97,21 @@ public class OrderTooltipProvider {
         });
     }
 
-    public OrderTooltipData listTooltip(TrackedOrder order, OrderListTooltipConfig cfg) {
-        return this.listCache.computeIfAbsent(order, key -> this.computeTooltip(key,
-            cfg.showStatus, cfg.showQueue, cfg.showPrices, cfg.showOnlyWhenUndercut, false, true));
+    public OrderTooltipData listTooltip(TrackedOrderSnapshot order, OrderListTooltipConfig cfg) {
+        return this.listCache.computeIfAbsent(order.id(), _ -> this.computeTooltip(
+            order.product(),
+            order.productName(),
+            order.status(),
+            order.type(),
+            order.pricePerUnit(),
+            order.volume(),
+            order.fillAmountSnapshot(),
+            cfg.showStatus,
+            cfg.showQueue,
+            cfg.showPrices,
+            cfg.showOnlyWhenUndercut,
+            false,
+            true));
     }
 
     public void clearCache() {
@@ -118,12 +134,30 @@ public class OrderTooltipProvider {
     }
 
     private OrderTooltipData computeItemTooltip(TrackedOrder order, OrderItemTooltipConfig cfg) {
-        return this.computeTooltip(order, cfg.showStatus, cfg.showQueue, cfg.showPrices,
-            cfg.showOnlyWhenUndercut, cfg.showEstimatedTime, false);
+        return this.computeTooltip(
+            order.product,
+            order.productName,
+            order.status,
+            order.type,
+            order.pricePerUnit,
+            order.volume,
+            order.fillAmountSnapshot,
+            cfg.showStatus,
+            cfg.showQueue,
+            cfg.showPrices,
+            cfg.showOnlyWhenUndercut,
+            cfg.showEstimatedTime,
+            false);
     }
 
     private OrderTooltipData computeTooltip(
-        TrackedOrder order,
+        ProductIdentity product,
+        String productName,
+        OrderStatus status,
+        OrderType type,
+        double pricePerUnit,
+        int volume,
+        int fillAmountSnapshot,
         boolean showStatus,
         boolean showQueue,
         boolean showPrices,
@@ -131,25 +165,24 @@ public class OrderTooltipProvider {
         boolean showEstimatedTime,
         boolean showOwnOrder
     ) {
-        var product = order.product;
         if (product.bazaarProductId().isEmpty()) {
-            return new OrderTooltipData(order.productName, null, null, null, null, null);
+            return new OrderTooltipData(productName, null, null, null, null, null);
         }
-        boolean undercut = order.status instanceof OrderStatus.Undercut;
+        boolean undercut = status instanceof OrderStatus.Undercut;
         var queue = showQueue && undercut
-            ? this.bazaarData.calculateQueuePosition(product, order.type, order.pricePerUnit)
+            ? this.bazaarData.calculateQueuePosition(product, type, pricePerUnit)
                 .map(value -> new OrderTooltipData.Queue(value.ordersAhead, value.itemsAhead,
                     ConfigStore.get().config().trackedOrders.queueDisplayMode))
                 .orElse(null)
             : null;
-        var minutes = showStatus && showEstimatedTime && order.status instanceof OrderStatus.Top
-            ? this.bazaarData.getEstimatedFillTimeMinutes(product, order.type,
-                order.volume - order.fillAmountSnapshot).orElse(null)
+        var minutes = showStatus && showEstimatedTime && status instanceof OrderStatus.Top
+            ? this.bazaarData.getEstimatedFillTimeMinutes(product, type,
+                volume - fillAmountSnapshot).orElse(null)
             : null;
         var prices = showPrices && (!onlyWhenUndercut || undercut)
             ? this.bazaarData.getMarketPrices(product) : null;
-        return new OrderTooltipData(null, showStatus ? order.status : null, minutes, queue,
-            showOwnOrder ? new OrderTooltipData.OwnOrder(order.pricePerUnit, order.volume) : null, prices);
+        return new OrderTooltipData(null, showStatus ? status : null, minutes, queue,
+            showOwnOrder ? new OrderTooltipData.OwnOrder(pricePerUnit, volume) : null, prices);
     }
 
 }

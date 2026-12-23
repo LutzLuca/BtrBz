@@ -57,6 +57,6 @@ class OrderBookMatchesTest {
         int slot
     ) {
         return new TrackedOrderSnapshot(new TrackedOrderId(UUID.randomUUID()), product, "Product", "Product", side,
-            volume, price, new OrderStatus.Unknown(), slot, fill);
+            volume, price, new OrderStatus.Unknown(), slot, fill, 0L);
     }
 }

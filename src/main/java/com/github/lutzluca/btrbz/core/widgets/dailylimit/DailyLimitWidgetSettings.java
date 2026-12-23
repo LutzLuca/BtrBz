@@ -4,7 +4,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component;
 public final class DailyLimitWidgetSettings {
     private DailyLimitWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigBinding<DailyLimitWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigHandle<DailyLimitWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.enumeration(panel, "Number format", binding, c -> c.numberStyle,

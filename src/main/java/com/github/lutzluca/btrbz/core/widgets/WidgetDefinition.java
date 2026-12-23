@@ -1,12 +1,11 @@
 package com.github.lutzluca.btrbz.core.widgets;
 
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -35,10 +34,11 @@ public final class WidgetDefinition<D, C, A> {
 
     private final Supplier<WidgetPreview<D>> preview;
     private final Supplier<WidgetView<D, C, A>> viewFactory;
-    private final Function<WidgetConfigBinding<C>, UiNode> settingsPanel;
+    private final Function<WidgetConfigHandle<C>, UiNode> settingsPanel;
     private final WidgetActionHandler<A> actionHandler;
 
     private final Map<String, String> placementProfiles;
+    private final List<String> placementProfileKeys;
     private final Function<WidgetSession, String> placementProfileResolver;
 
     private final int minWidth;
@@ -65,6 +65,7 @@ public final class WidgetDefinition<D, C, A> {
         this.actionHandler = Objects.requireNonNull(builder.actionHandler, "actionHandler");
 
         this.placementProfiles = Collections.unmodifiableMap(new LinkedHashMap<>(builder.placementProfiles));
+        this.placementProfileKeys = List.copyOf(this.placementProfiles.keySet());
         this.placementProfileResolver = Objects.requireNonNull(
             builder.placementProfileResolver, "placementProfileResolver");
 
@@ -101,7 +102,7 @@ public final class WidgetDefinition<D, C, A> {
     }
 
     public List<String> placementProfileKeys() {
-        return List.copyOf(this.placementProfiles.keySet());
+        return this.placementProfileKeys;
     }
 
     public String placementProfileLabel(String profile) {
@@ -113,12 +114,12 @@ public final class WidgetDefinition<D, C, A> {
         return this.placementProfiles.containsKey(profile) ? profile : "default";
     }
 
-    public WidgetConfigBinding<C> binding(Runnable changed) {
-        return new WidgetConfigBinding<>(this.configHandle, changed);
+    public UiNode settingsPanel(Runnable changed) {
+        return this.settingsPanel.apply(this.configHandle.bound(changed));
     }
 
-    public UiNode settingsPanel(Runnable changed) {
-        return this.settingsPanel.apply(this.binding(changed));
+    public UiNode isolatedSettingsPanel() {
+        return this.settingsPanel.apply(this.configHandle.isolated());
     }
 
     public static final class Builder<D, C, A> {
@@ -136,7 +137,7 @@ public final class WidgetDefinition<D, C, A> {
 
         private Supplier<WidgetPreview<D>> preview;
         private Supplier<WidgetView<D, C, A>> viewFactory;
-        private Function<WidgetConfigBinding<C>, UiNode> settingsPanel = _ -> null;
+        private Function<WidgetConfigHandle<C>, UiNode> settingsPanel = _ -> null;
         private WidgetActionHandler<A> actionHandler = (action, current) -> {};
 
         private final Map<String, String> placementProfiles = new LinkedHashMap<>();
@@ -192,7 +193,7 @@ public final class WidgetDefinition<D, C, A> {
             return this;
         }
 
-        public Builder<D, C, A> settingsPanel(Function<WidgetConfigBinding<C>, UiNode> settingsPanel) {
+        public Builder<D, C, A> settingsPanel(Function<WidgetConfigHandle<C>, UiNode> settingsPanel) {
             this.settingsPanel = settingsPanel;
             return this;
         }

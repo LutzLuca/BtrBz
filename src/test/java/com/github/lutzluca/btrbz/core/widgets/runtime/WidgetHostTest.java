@@ -142,8 +142,8 @@ final class WidgetHostTest {
         var harness = new Harness();
         var canvas = new WidgetCanvas(0, 0, 400, 300);
         var options = WidgetHostOptions.runtime(true);
-        harness.stateStore.setPlacement(harness.definition, "default", WidgetPlacement.topLeft(0.1, 0.1), false);
-        harness.stateStore.setPlacement(harness.definition, "sign", WidgetPlacement.topLeft(0.6, 0.5), false);
+        harness.stateStore.setPlacement(harness.definition, "default", WidgetPlacement.topLeft(0.1, 0.1));
+        harness.stateStore.setPlacement(harness.definition, "sign", WidgetPlacement.topLeft(0.6, 0.5));
 
         harness.session.set(session(1, 1, false));
         var containerResult = harness.host.prepareFrame(canvas, options, null).getFirst();
