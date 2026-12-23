@@ -26,6 +26,8 @@ import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
@@ -43,6 +45,8 @@ public class BazaarOrderActions {
     public static final int CANCEL_OFFER_SLOT = 13;
 
     private final BazaarData bazaarData;
+    private final Supplier<OrderActionsConfig> config;
+    private final BooleanSupplier isRunning;
 
     private boolean shouldReopenBazaar = false;
     private @Nullable Integer remainingOrderAmount = null;
@@ -55,10 +59,23 @@ public class BazaarOrderActions {
     private boolean hideCancelledOrderButton = false;
 
     public BazaarOrderActions(BazaarData bazaarData) {
+        this(bazaarData, () -> ConfigStore.get().config().orderActions, BtrBz::isRunning, true);
+    }
+
+    BazaarOrderActions(
+        BazaarData bazaarData,
+        Supplier<OrderActionsConfig> config,
+        BooleanSupplier isRunning,
+        boolean registerHooks
+    ) {
         this.bazaarData = bazaarData;
-        this.registerCloseHandlers();
-        this.registerSlotHooks();
-        this.registerTooltipCallback();
+        this.config = config;
+        this.isRunning = isRunning;
+        if (registerHooks) {
+            this.registerCloseHandlers();
+            this.registerSlotHooks();
+            this.registerTooltipCallback();
+        }
     }
 
     public record CancelledOrderContext(ItemStack productItem, ProductIdentity product) {
@@ -189,7 +206,7 @@ public class BazaarOrderActions {
     }
 
     public void observeAcceptedOrderClick(OrderInfo info, ItemStack slotItem) {
-        if (!ConfigStore.get().config().orderActions.enabled) {
+        if (!this.config.get().enabled) {
             return;
         }
 
@@ -221,7 +238,16 @@ public class BazaarOrderActions {
     }
 
     public void setReopenBazaar() {
-        this.shouldReopenBazaar = BtrBz.isRunning();
+        this.shouldReopenBazaar = this.isRunning.getAsBoolean();
+    }
+
+    boolean shouldReopenBazaar() {
+        return this.shouldReopenBazaar;
+    }
+
+    @Nullable
+    Integer remainingOrderAmount() {
+        return this.remainingOrderAmount;
     }
 
     public void cancelPendingActions() {

@@ -3,9 +3,6 @@ package com.github.lutzluca.btrbz.core.widgets;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
-import com.github.lutzluca.btrbz.cache.CacheDependencies;
-import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
-import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetScaleResolver;
@@ -117,7 +114,7 @@ class WidgetStateStoreTest {
                 WidgetId.parse("btrbz:order_presets"), () -> config.orderPresets,
                 OrderPresetsWidgetConfig::new, value -> value.frame,
                 OrderPresetsWidgetConfig::resetPreferences))
-            .data(source())
+            .data(TestWidgetDefinitions.constantSource(new Object()))
             .preview(() -> null)
             .viewFactory(() -> null)
             .placementProfile("sign", "Sign")
@@ -223,23 +220,9 @@ class WidgetStateStoreTest {
             .config(new WidgetConfigHandle<>(
                 id, supplier, BookmarksWidgetConfig::new,
                 value -> value.frame, BookmarksWidgetConfig::resetPreferences))
-            .data(source())
+            .data(TestWidgetDefinitions.constantSource(new Object()))
             .preview(() -> null)
             .viewFactory(() -> null)
             .build();
-    }
-
-    private static WidgetDataSource<Object> source() {
-        return new WidgetDataSource<>() {
-            @Override
-            public CacheDependencies cacheDependencies() {
-                return CacheDependencies.none();
-            }
-
-            @Override
-            public Object snapshot(WidgetSession session) {
-                return new Object();
-            }
-        };
     }
 }

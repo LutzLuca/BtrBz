@@ -1,12 +1,12 @@
 package com.github.lutzluca.btrbz.data;
 
 import java.io.IOException;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -30,6 +30,7 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
     private final ThreadPoolExecutor worker;
     private final ScheduledExecutorService deadlines;
     private final int totalTimeoutMs;
+    private final Runnable onSlotReleased;
     private final AtomicReference<HttpGet> activeRequest = new AtomicReference<>();
     private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -42,10 +43,33 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
     }
 
     BoundedBazaarHttpClient(int connectTimeoutMs, int socketTimeoutMs, int totalTimeoutMs, DnsResolver dnsResolver) {
+        this(
+            connectTimeoutMs,
+            socketTimeoutMs,
+            totalTimeoutMs,
+            dnsResolver,
+            Executors.newSingleThreadScheduledExecutor(task -> {
+                var thread = new Thread(task, "bazaar-http-deadline");
+                thread.setDaemon(true);
+                return thread;
+            }),
+            () -> {});
+    }
+
+    BoundedBazaarHttpClient(
+        int connectTimeoutMs,
+        int socketTimeoutMs,
+        int totalTimeoutMs,
+        DnsResolver dnsResolver,
+        ScheduledExecutorService deadlines,
+        Runnable onSlotReleased
+    ) {
         if (connectTimeoutMs <= 0 || socketTimeoutMs <= 0 || totalTimeoutMs <= 0) {
             throw new IllegalArgumentException("Bazaar HTTP deadlines must be positive");
         }
         this.totalTimeoutMs = totalTimeoutMs;
+        this.deadlines = deadlines;
+        this.onSlotReleased = onSlotReleased;
         this.client = HttpClients.custom()
             .setDnsResolver(dnsResolver)
             .setUserAgent(DEFAULT_USER_AGENT)
@@ -58,13 +82,8 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
                 .setSocketTimeout(socketTimeoutMs)
                 .build())
             .build();
-        this.worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new SynchronousQueue<>(), task -> {
+        this.worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(1), task -> {
             var thread = new Thread(task, "bazaar-http");
-            thread.setDaemon(true);
-            return thread;
-        });
-        this.deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
-            var thread = new Thread(task, "bazaar-http-deadline");
             thread.setDaemon(true);
             return thread;
         });
@@ -82,10 +101,12 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
                 throw new RejectedExecutionException("Bazaar HTTP transport is closed");
             }
             // Always run cleanup, even if the raw future was cancelled before this worker starts.
-            this.worker.execute(() -> this.performRequest(request, result));
+            this.worker.execute(new RequestTask(request, result));
         } catch (RuntimeException error) {
             request.abort();
-            this.activeRequest.compareAndSet(request, null);
+            if (this.activeRequest.compareAndSet(request, null)) {
+                this.onSlotReleased.run();
+            }
             throw error;
         }
         return result;
@@ -94,6 +115,10 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
     private void performRequest(HttpGet request, CompletableFuture<HypixelHttpResponse> result) {
         ScheduledFuture<?> deadline = null;
         try {
+            if (this.closed.get()) {
+                result.completeExceptionally(new RejectedExecutionException("Bazaar HTTP transport is closed"));
+                return;
+            }
             deadline = this.deadlines.schedule(() -> {
                 // Native DNS may ignore abort. Report the deadline while retaining the only physical worker.
                 result.completeExceptionally(new TimeoutException("Bazaar HTTP request exceeded its total deadline"));
@@ -112,7 +137,9 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
                 deadline.cancel(false);
             }
             request.releaseConnection();
-            this.activeRequest.compareAndSet(request, null);
+            if (this.activeRequest.compareAndSet(request, null)) {
+                this.onSlotReleased.run();
+            }
         }
     }
 
@@ -121,6 +148,10 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
         if (request != null) {
             request.abort();
         }
+    }
+
+    boolean hasActiveRequest() {
+        return this.activeRequest.get() != null;
     }
 
     @Override
@@ -140,7 +171,35 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
         } catch (IOException error) {
             log.warn("Could not close Bazaar HTTP transport", error);
         } finally {
-            this.worker.shutdownNow();
+            for (var dropped : this.worker.shutdownNow()) {
+                if (dropped instanceof RequestTask task) {
+                    task.cancelOnShutdown();
+                }
+            }
+        }
+    }
+
+    private final class RequestTask implements Runnable {
+        private final HttpGet request;
+        private final CompletableFuture<HypixelHttpResponse> result;
+
+        private RequestTask(HttpGet request, CompletableFuture<HypixelHttpResponse> result) {
+            this.request = request;
+            this.result = result;
+        }
+
+        @Override
+        public void run() {
+            BoundedBazaarHttpClient.this.performRequest(this.request, this.result);
+        }
+
+        private void cancelOnShutdown() {
+            this.request.abort();
+            this.result.completeExceptionally(new RejectedExecutionException("Bazaar HTTP transport is closed"));
+            this.request.releaseConnection();
+            if (BoundedBazaarHttpClient.this.activeRequest.compareAndSet(this.request, null)) {
+                BoundedBazaarHttpClient.this.onSlotReleased.run();
+            }
         }
     }
 }

@@ -27,52 +27,9 @@
         <!-- Imports stay explicit and free of dead dependencies. Ordering is intentionally not enforced -->
         <module name="AvoidStarImport"/>
 
-        <!-- Structural layout: attached braces and no unbraced control flow -->
+        <!-- Formatting, whitespace, indentation, and wrapping are enforced by Spotless Eclipse 4.40. -->
+        <!-- Keep semantic, structural, Mixin, and Locale correctness rules here. -->
         <module name="NeedBraces"/>
-        <module name="LeftCurly">
-            <property name="option" value="eol"/>
-        </module>
-        <module name="RightCurly">
-            <property name="option" value="same"/>
-            <property name="tokens"
-                value="LITERAL_TRY,LITERAL_CATCH,LITERAL_FINALLY,LITERAL_IF,LITERAL_ELSE,LITERAL_FOR,LITERAL_WHILE,LITERAL_DO"/>
-        </module>
-        <module name="Indentation">
-            <property name="basicOffset" value="4"/>
-            <property name="braceAdjustment" value="0"/>
-            <property name="caseIndent" value="4"/>
-            <property name="lineWrappingIndentation" value="4"/>
-            <property name="forceStrictCondition" value="false"/>
-        </module>
-
-        <!-- Whitespace is strict: empty bodies remain compact (`{}`) -->
-        <module name="WhitespaceAround">
-            <property name="allowEmptyConstructors" value="true"/>
-            <property name="allowEmptyMethods" value="true"/>
-            <property name="allowEmptyTypes" value="true"/>
-            <property name="allowEmptyLambdas" value="true"/>
-            <property name="allowEmptyLoops" value="false"/>
-            <property name="allowEmptyCatches" value="false"/>
-        </module>
-        <module name="WhitespaceAfter"/>
-        <module name="NoWhitespaceAfter"/>
-        <module name="NoWhitespaceBefore"/>
-        <module name="ParenPad"/>
-        <module name="MethodParamPad"/>
-        <module name="GenericWhitespace"/>
-        <module name="EmptyForInitializerPad"/>
-        <module name="EmptyForIteratorPad"/>
-
-        <!-- Wrapped fluent calls and boolean expressions use leading punctuation -->
-        <module name="SeparatorWrap">
-            <property name="tokens" value="DOT"/>
-            <property name="option" value="nl"/>
-        </module>
-        <module name="OperatorWrap">
-            <property name="tokens" value="LAND,LOR"/>
-            <property name="option" value="nl"/>
-        </module>
-
         <module name="OneStatementPerLine"/>
         <module name="MultipleVariableDeclarations"/>
         <module name="UnnecessaryParentheses">

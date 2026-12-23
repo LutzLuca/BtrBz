@@ -279,8 +279,7 @@ public class AlertManager {
                 var orders = snapshot.getOrderLists(identity);
                 var summaries = liquidity.side() == LiquiditySide.BuyOrders ? orders.buyOrders() : orders.sellOffers();
                 var levels = summaries.stream()
-                    .map(
-                        summary -> new LiquidityEvaluation.Level(summary.getPricePerUnit(), (long) summary.getAmount()))
+                    .map(summary -> new LiquidityEvaluation.Level(summary.getPricePerUnit(), summary.getAmount()))
                     .toList();
                 yield Optional.of(new Observation.Liquidity(LiquidityEvaluation.qualifyingQuantity(
                     liquidity.side(), liquidity.priceBound(), levels)));

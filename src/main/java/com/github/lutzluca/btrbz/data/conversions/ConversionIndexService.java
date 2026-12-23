@@ -405,7 +405,7 @@ public final class ConversionIndexService {
             stackSources);
     }
 
-    private void handleRefreshFailure(ConversionRefreshException failure, boolean manual) {
+    void handleRefreshFailure(ConversionRefreshException failure, boolean manual) {
         this.lastFailure = Optional.of(failure);
         log.error("Failed to refresh Bazaar conversion index; active index remains unchanged", failure);
         this.emitConversionEvent(new ConversionEvent(

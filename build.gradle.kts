@@ -141,6 +141,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.10.0")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.10.0")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.10.0")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.4.1")
 
     implementation("net.hypixel:hypixel-api-core:4.4")
     include("net.hypixel:hypixel-api-core:4.4")
@@ -168,6 +169,7 @@ dependencies {
 tasks {
     withType<JavaCompile>().configureEach {
         options.release.set(25)
+        options.compilerArgs.add("-Xlint:unchecked,rawtypes,cast,fallthrough,overrides,deprecation")
     }
 
     processResources {

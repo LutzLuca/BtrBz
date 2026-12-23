@@ -8,6 +8,7 @@ import dev.isxander.yacl3.config.v2.api.ConfigClassHandler;
 import dev.isxander.yacl3.config.v2.api.serializer.GsonConfigSerializerBuilder;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -26,6 +27,7 @@ public final class ConfigStore {
     private final ConfigClassHandler<Config> handler;
     private final boolean debounced;
     private final @Nullable ScheduledExecutorService debounceScheduler;
+    private final Executor flushExecutor;
     private final Object saveLock = new Object();
     private final Object ioLock = new Object();
     private boolean dirty;
@@ -37,15 +39,27 @@ public final class ConfigStore {
     }
 
     ConfigStore(Path path, boolean debounced) {
+        this(
+            path,
+            debounced
+                ? Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    var thread = new Thread(runnable, "btrbz-config-debounce");
+                    thread.setDaemon(true);
+                    return thread;
+                })
+                : null,
+            ConfigStore::runOnClientThread);
+    }
+
+    ConfigStore(
+        Path path,
+        @Nullable ScheduledExecutorService debounceScheduler,
+        Executor flushExecutor
+    ) {
         Objects.requireNonNull(path, "path cannot be null");
-        this.debounced = debounced;
-        this.debounceScheduler = debounced
-            ? Executors.newSingleThreadScheduledExecutor(runnable -> {
-                var thread = new Thread(runnable, "btrbz-config-debounce");
-                thread.setDaemon(true);
-                return thread;
-            })
-            : null;
+        this.debounced = debounceScheduler != null;
+        this.debounceScheduler = debounceScheduler;
+        this.flushExecutor = Objects.requireNonNull(flushExecutor, "flushExecutor cannot be null");
         this.handler = ConfigClassHandler
             .createBuilder(Config.class)
             .serializer(config -> GsonConfigSerializerBuilder
@@ -129,11 +143,15 @@ public final class ConfigStore {
                 this.pendingSave = null;
             }
         }
+        this.flushExecutor.execute(this::flushIfDirty);
+    }
+
+    private static void runOnClientThread(Runnable task) {
         var client = Minecraft.getInstance();
         if (client != null) {
-            client.execute(this::flushIfDirty);
+            client.execute(task);
         } else {
-            this.flushIfDirty();
+            task.run();
         }
     }
 

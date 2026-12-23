@@ -118,6 +118,24 @@ public final class WidgetHost {
         if (this.runtime && !this.features.isActive()) {
             return List.of();
         }
+        var results = this.prepareFrame(canvas, options, screen);
+        this.uiHost.render(graphics, mouseX, mouseY, partialTicks);
+
+        if (options.allowTooltips() && this.runtimePlacementDrag == null) {
+            this.uiHost.renderTooltip(graphics, mouseX, mouseY);
+        }
+
+        return results;
+    }
+
+    List<WidgetRenderResult> prepareFrame(
+        WidgetCanvas canvas,
+        WidgetHostOptions options,
+        @Nullable Screen screen
+    ) {
+        if (this.runtime && !this.features.isActive()) {
+            return List.of();
+        }
         // Retained labels and wrapped tooltips must also be recreated when font resources change.
         if (this.textRevision != TextRenderRevision.current()) {
             this.dispose();
@@ -175,12 +193,6 @@ public final class WidgetHost {
 
         this.uiHost.root().synchronizeSlots(orderedSlots, geometryChanged);
         this.uiHost.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
-        this.uiHost.render(graphics, mouseX, mouseY, partialTicks);
-
-        if (options.allowTooltips() && this.runtimePlacementDrag == null) {
-            this.uiHost.renderTooltip(graphics, mouseX, mouseY);
-        }
-
         return results.isEmpty() ? List.of() : List.copyOf(results);
     }
 

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -32,17 +33,18 @@ class ReachedAlertsTest {
         var store = new ConfigStore(path);
         var data = new BazaarData();
         var notifications = new ArrayList<ReachedAlert>();
-        var manager = new AlertManager(data, () -> store.config().alert, store::save, notifications::add);
+        var clock = new AtomicLong(10_000L);
+        var manager = new AlertManager(data, () -> store.config().alert, store::save, notifications::add, clock::get);
         data.addListener(manager::onBazaarUpdate);
         for (int index = 1; index <= 12; index++) {
             manager.saveAlert(null, definition(100 + index), AlertLifecycle.Once)
                 .orElseThrow();
-            manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT,
+            manager.saveAlert(null, new AlertDefinition(1_000L + index, PRODUCT,
                 new AlertCondition.Liquidity(LiquiditySide.SellOffers, index, 100)),
                 AlertLifecycle.Once).orElseThrow();
         }
 
-        long before = System.currentTimeMillis();
+        clock.set(25_000L);
         publish(data, "100");
 
         Assertions.assertTrue(manager.alerts().isEmpty());
@@ -56,13 +58,11 @@ class ReachedAlertsTest {
             prices.stream().map(entry -> ((AlertCondition.Price) entry.alert().condition).price()).toList());
         Assertions.assertEquals(List.of(12L, 11L, 10L, 9L, 8L, 7L, 6L, 5L, 4L, 3L, 2L, 1L),
             liquidity.stream().map(entry -> ((AlertCondition.Liquidity) entry.alert().condition).quantity()).toList());
-        long after = System.currentTimeMillis();
         for (var entry : history) {
             var expected = entry.alert().kind() == Kind.Price
                 ? new AlertCondition.Observation.Price(100) : new AlertCondition.Observation.Liquidity(100);
             Assertions.assertEquals(expected, entry.observation(), entry.alert().kind().name());
-            Assertions.assertTrue(entry.reachedAt() >= before && entry.reachedAt() <= after,
-                "capture time for " + entry.alert().id);
+            Assertions.assertEquals(25_000L, entry.reachedAt(), "capture time for " + entry.alert().id);
         }
         Assertions.assertThrows(UnsupportedOperationException.class, () -> manager.inbox().clear());
 
@@ -72,7 +72,8 @@ class ReachedAlertsTest {
 
         var reloaded = new ConfigStore(path);
         Assertions.assertTrue(reloaded.load());
-        var restored = new AlertManager(data, () -> reloaded.config().alert, reloaded::save, notifications::add);
+        var restored = new AlertManager(data, () -> reloaded.config().alert, reloaded::save, notifications::add,
+            clock::get);
         var savedHistory = restored.inbox();
         Assertions.assertEquals(24, savedHistory.size());
         for (int index = 0; index < history.size(); index++) {
@@ -118,14 +119,14 @@ class ReachedAlertsTest {
         var manager = new AlertManager(data, () -> store.config().alert, () -> {
             saves[0]++;
             store.save();
-        }, notifications::add);
+        }, notifications::add, () -> 50_000L);
         data.addListener(manager::onBazaarUpdate);
         var condition = new AlertCondition.Price(
             new AlertType(source, source == PriceSource.Sell ? Direction.Below : Direction.Above), 100);
 
         publishBook(data, source == PriceSource.Sell ? "missing" : "90",
             source == PriceSource.Sell ? "150" : "missing");
-        var alert = manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
+        var alert = manager.saveAlert(null, new AlertDefinition(40_000L, PRODUCT, condition),
             AlertLifecycle.Once).orElseThrow();
         Assertions.assertEquals(1, manager.alerts().size());
         Assertions.assertTrue(notifications.isEmpty());
@@ -166,11 +167,12 @@ class ReachedAlertsTest {
         var store = new ConfigStore(path);
         var data = new BazaarData();
         var notifications = new ArrayList<ReachedAlert>();
-        var manager = new AlertManager(data, () -> store.config().alert, store::save, notifications::add);
+        var clock = new AtomicLong(60_000L);
+        var manager = new AlertManager(data, () -> store.config().alert, store::save, notifications::add, clock::get);
         var condition = new AlertCondition.Price(new AlertType(source, direction), 100);
         publishBook(data, null, null);
 
-        var alert = manager.saveAlert(null, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
+        var alert = manager.saveAlert(null, new AlertDefinition(55_000L, PRODUCT, condition),
             AlertLifecycle.Once).orElseThrow();
         Assertions.assertEquals(condition, manager.alerts().getFirst().condition);
         Assertions.assertTrue(manager.inbox().isEmpty());
@@ -182,7 +184,7 @@ class ReachedAlertsTest {
         Assertions.assertTrue(restored.config().alert.reachedAlerts.isEmpty());
 
         publishBook(data, source == PriceSource.Sell ? quote : null, source == PriceSource.Buy ? quote : null);
-        manager.saveAlert(alert.id, new AlertDefinition(System.currentTimeMillis(), PRODUCT, condition),
+        manager.saveAlert(alert.id, new AlertDefinition(56_000L, PRODUCT, condition),
             AlertLifecycle.Once).orElseThrow();
         Assertions.assertTrue(manager.alerts().isEmpty());
         Assertions.assertEquals(1, notifications.size());
@@ -223,7 +225,7 @@ class ReachedAlertsTest {
     }
 
     private static AlertDefinition definition(double threshold) {
-        return new AlertDefinition(System.currentTimeMillis(), PRODUCT,
+        return new AlertDefinition(1_000L, PRODUCT,
             new AlertCondition.Price(new AlertType(PriceSource.Buy, Direction.Below), threshold));
     }
 

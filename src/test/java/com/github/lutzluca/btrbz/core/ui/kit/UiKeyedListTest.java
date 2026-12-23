@@ -42,14 +42,13 @@ final class UiKeyedListTest {
     }
 
     @Test
-    void stationaryHoldAtViewportEdgeClicksWithoutScrolling() throws InterruptedException {
+    void stationaryHoldAtViewportEdgeClicksWithoutScrolling() {
         var clicks = new ArrayList<String>();
         var list = rows(List.of("A", "B", "C"), 40);
         list.reorderable(true, (_, _) -> Assertions.fail("Unexpected reorder"));
         list.onItemClick((key, _) -> clicks.add(key));
         var press = pointer(39);
         Assertions.assertTrue(list.onMouseDown(press, false));
-        Thread.sleep(130);
         list.update(3.0f, 10, 39);
         Assertions.assertFalse(list.isDragging());
         Assertions.assertEquals(0.0, list.scrollOffset());

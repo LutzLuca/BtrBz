@@ -1,8 +1,11 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.data.ConversionEvent;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -72,6 +75,93 @@ class ConversionIndexServiceTest {
         void loadsBundledSeedFromClasspathWithoutMinecraftClient() throws IOException {
             var loaded = ConversionLoader.loadFromBundledSeed();
             Assertions.assertFalse(loaded.isEmpty());
+        }
+
+        @Test
+        void persistFailureKeepsRefreshedIndexActiveAndEmitsPersistFailureEvent() {
+            var service = new ConversionIndexService();
+            var events = new ArrayList<ConversionEvent>();
+            service.addConversionEventListener(events::add);
+            var refreshed = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "now",
+                "commit-1",
+                Map.of("TEST_ITEM", new ConversionProductEntry("Test Item", new ProductNameSource.Neu("TEST_ITEM"))));
+            var persistFailure = new ConversionRefreshException(
+                ConversionRefreshException.Phase.Persist,
+                "disk full");
+
+            service.applyRemoteRefresh(
+                new ConversionIndexService.RemoteRefreshResult(refreshed, true, Optional.of(persistFailure)),
+                true);
+
+            Assertions.assertSame(refreshed, service.currentIndex());
+            Assertions.assertEquals(ConversionStatus.IndexLoadSource.RemoteRefresh,
+                service.status().activeLoadSource());
+            Assertions.assertEquals(Optional.of(persistFailure), service.status().lastFailure());
+            Assertions.assertEquals(1, events.size());
+            Assertions.assertEquals(ConversionEvent.Kind.PersistFailure, events.getFirst().kind());
+            Assertions.assertTrue(events.getFirst().manual());
+        }
+
+        @Test
+        void partialAndUnchangedRemoteRefreshesEmitExpectedEventsAndPreserveRevision() {
+            var initial = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "initial",
+                "commit-0",
+                Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))));
+            var service = new ConversionIndexService(initial);
+            var events = new ArrayList<ConversionEvent>();
+            service.addConversionEventListener(events::add);
+
+            long revisionBefore = service.changes().revision();
+            service.applyRemoteRefresh(
+                new ConversionIndexService.RemoteRefreshResult(initial, false, Optional.empty()),
+                false);
+            Assertions.assertSame(initial, service.currentIndex());
+            Assertions.assertEquals(revisionBefore, service.changes().revision());
+            Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertEquals("", events.getLast().message());
+
+            var partial = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                RemoteNeuConversionIndexBuilder.BUILDER_VERSION,
+                "partial",
+                "commit-1",
+                Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))),
+                Set.of("MISSING_ONE", "MISSING_TWO"),
+                Set.of());
+            service.applyRemoteRefresh(
+                new ConversionIndexService.RemoteRefreshResult(partial, true, Optional.empty()),
+                true);
+            Assertions.assertSame(partial, service.currentIndex());
+            Assertions.assertTrue(service.changes().revision() > revisionBefore);
+            Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertTrue(events.getLast().message().contains("2 missing products"));
+        }
+
+        @Test
+        void refreshFailurePreservesActiveIndexRevisionAndEmitsFailureEvent() {
+            var initial = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "initial",
+                "commit-0",
+                Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))));
+            var service = new ConversionIndexService(initial);
+            var events = new ArrayList<ConversionEvent>();
+            service.addConversionEventListener(events::add);
+            long revisionBefore = service.changes().revision();
+            var failure = new ConversionRefreshException(ConversionRefreshException.Phase.NeuZip, "network error");
+
+            service.handleRefreshFailure(failure, true);
+
+            Assertions.assertSame(initial, service.currentIndex());
+            Assertions.assertEquals(revisionBefore, service.changes().revision());
+            Assertions.assertEquals(Optional.of(failure), service.status().lastFailure());
+            Assertions.assertEquals(1, events.size());
+            Assertions.assertEquals(ConversionEvent.Kind.RefreshFailure, events.getFirst().kind());
+            Assertions.assertTrue(events.getFirst().manual());
         }
     }
 
