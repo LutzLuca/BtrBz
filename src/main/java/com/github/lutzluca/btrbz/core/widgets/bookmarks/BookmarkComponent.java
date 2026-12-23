@@ -7,9 +7,9 @@ import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetConfig.Bo
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -213,7 +213,7 @@ public final class BookmarkComponent {
         }
     }
 
-    private final class BookmarkHook implements SlotHook {
+    private final class BookmarkHook implements DisplaySlotHook {
         @Override
         public Set<BazaarMenuType> displayMenus() {
             return Set.of(BazaarMenuType.Item);

@@ -7,12 +7,11 @@ import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.utils.GameUtils;
-import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
 import java.util.Set;
 import net.minecraft.network.chat.Component;
@@ -20,7 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /** Marks Manage Orders when its lore reports a claim or a tracked order has filled. */
-public final class ClaimableOrderIndicator implements SlotHook {
+public final class ClaimableOrderIndicator implements DisplaySlotHook {
     private static final int MANAGE_ORDERS_SLOT = 50;
     private final TrackedOrderManager trackedOrders;
     private @Nullable ItemStack cachedRawStack;
@@ -108,14 +107,15 @@ public final class ClaimableOrderIndicator implements SlotHook {
         public OptionGroup createGroup() {
             return OptionGroup.createBuilder()
                 .name(Component.literal("Claimable Orders"))
-                .option(Option.<Boolean>createBuilder()
-                    .name(Component.literal("Show Claimable Indicator"))
-                    .description(ConfigUi.createDescription(
+                .option(ConfigUi.booleanOption(
+                    "Show Claimable Indicator",
+                    true,
+                    () -> this.enabled,
+                    value -> this.enabled = value,
+                    ConfigUi.createDescription(
                         "Mark the Manage Orders button when its tooltip reports claimable items or coins, "
                             + "or when a tracked order has filled.",
                         ConfigImages.ClaimableOrders))
-                    .binding(true, () -> this.enabled, value -> this.enabled = value)
-                    .controller(ConfigUi::createBooleanController)
                     .build())
                 .collapsed(true)
                 .build();

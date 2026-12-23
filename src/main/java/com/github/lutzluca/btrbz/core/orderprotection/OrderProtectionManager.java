@@ -15,9 +15,9 @@ import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.utils.SoundUtil;
 import com.github.lutzluca.btrbz.utils.Utils;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -232,7 +232,7 @@ public class OrderProtectionManager {
             .map(data -> Pair.of(data, data.protect() && Minecraft.getInstance().hasControlDown()));
     }
 
-    public final class ConfirmationHook implements SlotHook {
+    public final class ConfirmationHook implements DisplaySlotHook {
 
         private ConfirmationHook() {}
 

@@ -56,13 +56,13 @@ final class SlotHookRegistryTest {
     void mayProjectFiltersByMenuAndSlotBitmask() {
         var dispatcher = new SlotHookRegistry.SlotHookDispatcher();
 
-        // Click-only hook does not override createDisplayStack and never enables projection.
+        // Click-only hook does not implement DisplaySlotHook and never enables projection.
         dispatcher.register(clickHook("click-only", true, SlotClickResult.Pass, new ArrayList<>()));
         Assertions.assertFalse(dispatcher.mayProject(BazaarMenuType.Orders, 13));
         Assertions.assertFalse(dispatcher.mayProject(null, 13));
 
         // Scoped display hook projects only on its declared menu and slot.
-        dispatcher.register(new SlotHook() {
+        dispatcher.register(new DisplaySlotHook() {
             @Override
             public Set<BazaarMenuType> displayMenus() {
                 return Set.of(BazaarMenuType.BuyOrderConfirmation);
@@ -89,7 +89,7 @@ final class SlotHookRegistryTest {
         Assertions.assertFalse(dispatcher.mayProject(BazaarMenuType.Orders, 13));
 
         // Dynamic-slot display hook on Orders projects any slot on Orders only.
-        dispatcher.register(new SlotHook() {
+        dispatcher.register(new DisplaySlotHook() {
             @Override
             public Set<BazaarMenuType> displayMenus() {
                 return Set.of(BazaarMenuType.Orders);
@@ -150,8 +150,8 @@ final class SlotHookRegistryTest {
         Assertions.assertEquals(List.of("consumer"), events);
     }
 
-    private static SlotHook displayHook(String name, boolean requiresMarketData, List<String> calls) {
-        return new SlotHook() {
+    private static DisplaySlotHook displayHook(String name, boolean requiresMarketData, List<String> calls) {
+        return new DisplaySlotHook() {
             @Override
             public boolean requiresMarketData() {
                 return requiresMarketData;

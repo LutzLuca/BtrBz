@@ -1,15 +1,17 @@
 package com.github.lutzluca.btrbz.core.commands;
 
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRuntime;
+import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsComponent;
+import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
-import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.List;
+import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.network.chat.ClickEvent.RunCommand;
@@ -26,21 +28,12 @@ public class PresetCommand {
                     IntegerArgumentType.integer(1, GameUtils.GLOBAL_MAX_ORDER_VOLUME))
                 .executes(ctx -> {
                     int volume = IntegerArgumentType.getInteger(ctx, "volume");
-
-                    boolean added = ConfigStore.get().updateIfChanged(cfg -> {
-                        var presets = cfg.widgets.orderPresets.volumes;
-                        if (presets.contains(volume)) {
-                            return false;
-                        }
-
-                        presets.add(volume);
-                        presets.sort(Integer::compareTo);
-                        return true;
-                    });
+                    boolean added = mutateVolumes(
+                        widgetRuntime,
+                        "preset volume added by command",
+                        volumes -> OrderPresetsComponent.addVolume(volumes, volume));
 
                     if (added) {
-                        widgetRuntime.invalidateWidgetContent(
-                            OrderPresetsWidgetDefinition.ID, "preset volume added by command");
                         Notifier.notifyPlayer(Notifier
                             .prefix()
                             .append(Component.literal("Added preset ").withStyle(UiStyles.label()))
@@ -68,13 +61,12 @@ public class PresetCommand {
                     .argument("volume", IntegerArgumentType.integer())
                     .executes(ctx -> {
                         int volume = IntegerArgumentType.getInteger(ctx, "volume");
-
-                        boolean removed = ConfigStore.get()
-                            .updateIfChanged(cfg -> cfg.widgets.orderPresets.volumes.remove(Integer.valueOf(volume)));
+                        boolean removed = mutateVolumes(
+                            widgetRuntime,
+                            "preset volume removed by command",
+                            volumes -> OrderPresetsComponent.removeVolume(volumes, volume));
 
                         if (removed) {
-                            widgetRuntime.invalidateWidgetContent(
-                                OrderPresetsWidgetDefinition.ID, "preset volume removed by command");
                             Notifier.notifyPlayer(Notifier
                                 .prefix()
                                 .append(Component.literal("Removed preset ").withStyle(UiStyles.label()))
@@ -95,7 +87,8 @@ public class PresetCommand {
                     })))
 
             .then(ClientCommands.literal("list").executes(ctx -> {
-                var presets = ConfigStore.get().config().widgets.orderPresets.volumes;
+                var presets = OrderPresetsComponent.normalizeConfiguredVolumes(
+                    ConfigStore.get().config().widgets.orderPresets.volumes);
 
                 if (presets.isEmpty()) {
                     Notifier.notifyPlayer(Notifier
@@ -134,19 +127,12 @@ public class PresetCommand {
             }))
 
             .then(ClientCommands.literal("clear").executes(ctx -> {
-                int count = ConfigStore.get().config().widgets.orderPresets.volumes.size();
-                boolean cleared = ConfigStore.get().updateIfChanged(cfg -> {
-                    if (cfg.widgets.orderPresets.volumes.isEmpty()) {
-                        return false;
-                    }
-
-                    cfg.widgets.orderPresets.volumes.clear();
-                    return true;
-                });
-                if (cleared) {
-                    widgetRuntime.invalidateWidgetContent(
-                        OrderPresetsWidgetDefinition.ID, "preset volumes cleared by command");
-                }
+                int count = OrderPresetsComponent.normalizeConfiguredVolumes(
+                    ConfigStore.get().config().widgets.orderPresets.volumes).size();
+                mutateVolumes(
+                    widgetRuntime,
+                    "preset volumes cleared by command",
+                    OrderPresetsComponent::clearVolumes);
 
                 Notifier.notifyPlayer(Notifier
                     .prefix()
@@ -156,5 +142,17 @@ public class PresetCommand {
 
                 return 1;
             }));
+    }
+
+    private static boolean mutateVolumes(
+        WidgetRuntime widgetRuntime,
+        String reason,
+        Predicate<List<Integer>> mutation
+    ) {
+        boolean changed = ConfigStore.get().updateIfChanged(cfg -> mutation.test(cfg.widgets.orderPresets.volumes));
+        if (changed) {
+            widgetRuntime.invalidateWidgetContent(OrderPresetsWidgetDefinition.ID, reason);
+        }
+        return changed;
     }
 }

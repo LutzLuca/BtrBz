@@ -7,8 +7,9 @@ import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.gui.image.ImageRenderer;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Supplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import dev.isxander.yacl3.api.controller.BooleanControllerBuilder;
 import net.minecraft.network.chat.Component;
 
@@ -109,6 +110,30 @@ public final class ConfigUi {
 
     public static BooleanControllerBuilder createBooleanController(Option<Boolean> option) {
         return BooleanControllerBuilder.create(option).onOffFormatter().coloured(true);
+    }
+
+    public static Option.Builder<Boolean> booleanOption(
+        String name,
+        boolean defaultValue,
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        OptionDescription description
+    ) {
+        return Option.<Boolean>createBuilder()
+            .name(Component.literal(name))
+            .binding(defaultValue, getter, setter)
+            .description(description)
+            .controller(ConfigUi::createBooleanController);
+    }
+
+    public static Option.Builder<Boolean> booleanOption(
+        String name,
+        boolean defaultValue,
+        Supplier<Boolean> getter,
+        Consumer<Boolean> setter,
+        String description
+    ) {
+        return booleanOption(name, defaultValue, getter, setter, createDescription(description));
     }
 
     private static final class PreviewDescription implements OptionDescription {

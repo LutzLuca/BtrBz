@@ -5,9 +5,9 @@ import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -24,7 +24,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /** Product-page entry to the shared Alerts editor. */
-public final class AlertShortcut implements SlotHook {
+public final class AlertShortcut implements DisplaySlotHook {
     private static final int ALERT_SLOT = 0;
     private static final Identifier BELL_MODEL = Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "alert_bell");
 

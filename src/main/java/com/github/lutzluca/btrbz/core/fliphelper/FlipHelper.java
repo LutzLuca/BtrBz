@@ -17,9 +17,9 @@ import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.utils.Utils;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -229,7 +229,7 @@ public class FlipHelper {
         this.pendingFlip = false;
     }
 
-    public final class OrderFlipHook implements SlotHook {
+    public final class OrderFlipHook implements DisplaySlotHook {
 
         private OrderFlipHook() {}
 

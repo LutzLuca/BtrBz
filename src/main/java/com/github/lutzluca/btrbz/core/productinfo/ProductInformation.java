@@ -11,6 +11,7 @@ import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
 import com.github.lutzluca.btrbz.screen.slot.SlotHook;
@@ -53,18 +54,8 @@ public final class ProductInformation {
     private @Nullable ProductInfoConfig.Site cachedProductInfoSite = null;
     private long cachedTextRevision = -1;
 
-    private @Nullable ItemStack lastTooltipStack;
-    private int lastTooltipCount;
-    private @Nullable ProductInfoContextResolver.MenuContext lastTooltipMenu;
-    private long lastTooltipMarketRev = -1;
-    private long lastTooltipIndexRev = -1;
-    private boolean lastTooltipRequireMatchingName;
-    private @Nullable ProductLookup lastTooltipLookup;
-
-    private @Nullable ItemStack lastEssenceStack;
-    private @Nullable ProductInfoContextResolver.MenuContext lastEssenceMenu;
-    private long lastEssenceIndexRev = -1;
-    private @Nullable ProductInfoContextResolver.EssenceCost lastEssenceCost;
+    private @Nullable TooltipLookupCache tooltipCache;
+    private @Nullable EssenceLookupCache essenceCache;
 
     public ProductInformation(
         BazaarData bazaarData,
@@ -78,8 +69,8 @@ public final class ProductInformation {
         this.priceCache = new PriceCache();
         ScreenTracker.registerOnSwitch(_ -> {
             this.priceCache.clear();
-            this.lastTooltipStack = null;
-            this.lastEssenceStack = null;
+            this.tooltipCache = null;
+            this.essenceCache = null;
         });
         this.registerSlotHooks();
         this.registerTooltipDisplay();
@@ -149,7 +140,7 @@ public final class ProductInformation {
                 : this.isStackInPlayerInventoryFallback(stack);
             var menu = (hoveredSlot != null && !playerInvStack) ? this.menuContext(hoveredSlot) : null;
 
-            boolean ctrlShiftEligible = wantCtrlShift && this.isCtrlShiftContextEnabled(playerInvStack);
+            boolean ctrlShiftEligible = this.isCtrlShiftEligible(cfg, playerInvStack);
             ProductLookup lookup = (ctrlShiftEligible || wantPrice)
                 ? this.cachedTooltipLookup(stack, menu, cfg.requireMatchingName)
                 : null;
@@ -188,22 +179,13 @@ public final class ProductInformation {
         long marketRev = this.bazaarData.marketChanges().revision();
         long indexRev = this.bazaarData.indexChanges().revision();
         int count = stack.getCount();
-        if (this.lastTooltipStack == stack
-            && this.lastTooltipCount == count
-            && this.lastTooltipMarketRev == marketRev
-            && this.lastTooltipIndexRev == indexRev
-            && this.lastTooltipRequireMatchingName == requireMatchingName
-            && Objects.equals(this.lastTooltipMenu, menu)) {
-            return this.lastTooltipLookup;
+        if (this.tooltipCache != null
+            && this.tooltipCache.matches(stack, count, menu, marketRev, indexRev, requireMatchingName)) {
+            return this.tooltipCache.result();
         }
         var result = this.lookup(stack, menu);
-        this.lastTooltipStack = stack;
-        this.lastTooltipCount = count;
-        this.lastTooltipMenu = menu;
-        this.lastTooltipMarketRev = marketRev;
-        this.lastTooltipIndexRev = indexRev;
-        this.lastTooltipRequireMatchingName = requireMatchingName;
-        this.lastTooltipLookup = result;
+        this.tooltipCache = new TooltipLookupCache(
+            stack, count, menu, marketRev, indexRev, requireMatchingName, result);
         return result;
     }
 
@@ -212,30 +194,21 @@ public final class ProductInformation {
         @Nullable ProductInfoContextResolver.MenuContext menu
     ) {
         long indexRev = this.bazaarData.indexChanges().revision();
-        if (this.lastEssenceStack == stack
-            && this.lastEssenceIndexRev == indexRev
-            && Objects.equals(this.lastEssenceMenu, menu)) {
-            return this.lastEssenceCost;
+        if (this.essenceCache != null && this.essenceCache.matches(stack, menu, indexRev)) {
+            return this.essenceCache.result();
         }
         var cost = this.contextResolver.resolveEssenceCost(stack, menu);
-        this.lastEssenceStack = stack;
-        this.lastEssenceMenu = menu;
-        this.lastEssenceIndexRev = indexRev;
-        this.lastEssenceCost = cost;
+        this.essenceCache = new EssenceLookupCache(stack, menu, indexRev, cost);
         return cost;
     }
 
-    private boolean isCtrlShiftEnabled() {
-        var cfg = this.config.get();
-        return cfg.enabled && cfg.ctrlShiftEnabled;
-    }
-
-    private boolean isCtrlShiftContextEnabled(boolean playerInventoryStack) {
-        var cfg = this.config.get();
+    private boolean isCtrlShiftEligible(ProductInfoConfig cfg, boolean playerInventoryStack) {
+        if (!cfg.enabled || !cfg.ctrlShiftEnabled) {
+            return false;
+        }
         if (ScreenTracker.inBazaar()) {
             return playerInventoryStack || cfg.ctrlShiftOnBazaarItems;
         }
-
         return cfg.showOutsideBazaar;
     }
 
@@ -319,7 +292,50 @@ public final class ProductInformation {
         }
     }
 
-    private final class InfoSiteButtonHook implements SlotHook {
+    private record TooltipLookupCache(
+        ItemStack stack,
+        int count,
+        @Nullable ProductInfoContextResolver.MenuContext menu,
+        long marketRev,
+        long indexRev,
+        boolean requireMatchingName,
+        @Nullable ProductLookup result
+    ) {
+        boolean matches(
+            ItemStack otherStack,
+            int otherCount,
+            @Nullable ProductInfoContextResolver.MenuContext otherMenu,
+            long otherMarketRev,
+            long otherIndexRev,
+            boolean otherRequireMatchingName
+        ) {
+            return this.stack == otherStack
+                && this.count == otherCount
+                && this.marketRev == otherMarketRev
+                && this.indexRev == otherIndexRev
+                && this.requireMatchingName == otherRequireMatchingName
+                && Objects.equals(this.menu, otherMenu);
+        }
+    }
+
+    private record EssenceLookupCache(
+        ItemStack stack,
+        @Nullable ProductInfoContextResolver.MenuContext menu,
+        long indexRev,
+        @Nullable ProductInfoContextResolver.EssenceCost result
+    ) {
+        boolean matches(
+            ItemStack otherStack,
+            @Nullable ProductInfoContextResolver.MenuContext otherMenu,
+            long otherIndexRev
+        ) {
+            return this.stack == otherStack
+                && this.indexRev == otherIndexRev
+                && Objects.equals(this.menu, otherMenu);
+        }
+    }
+
+    private final class InfoSiteButtonHook implements DisplaySlotHook {
 
         private InfoSiteButtonHook() {}
 
@@ -373,11 +389,8 @@ public final class ProductInformation {
                 return SlotClickResult.Pass;
             }
 
-            if (!ProductInformation.this.isCtrlShiftEnabled()) {
-                return SlotClickResult.Pass;
-            }
-
-            if (!ProductInformation.this.isCtrlShiftContextEnabled(ctx.view().playerInventorySlot())) {
+            var cfg = ProductInformation.this.config.get();
+            if (!ProductInformation.this.isCtrlShiftEligible(cfg, ctx.view().playerInventorySlot())) {
                 return SlotClickResult.Pass;
             }
             var lookup = ProductInformation.this.lookup(ctx.view());
@@ -391,7 +404,6 @@ public final class ProductInformation {
                 return SlotClickResult.Pass;
             }
 
-            var cfg = ProductInformation.this.config.get();
             ProductInformation.this.confirmAndOpen(cfg.site.format(productId.get()));
             return SlotClickResult.Consume;
         }

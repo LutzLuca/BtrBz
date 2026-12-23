@@ -14,6 +14,7 @@ import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
 import com.github.lutzluca.btrbz.screen.slot.SlotHook;
@@ -26,12 +27,13 @@ import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -44,33 +46,31 @@ public class BazaarOrderActions {
     public static final int CANCEL_ORDER_SLOT = 11;
     public static final int CANCEL_OFFER_SLOT = 13;
 
-    private final BazaarData bazaarData;
     private final Supplier<OrderActionsConfig> config;
     private final BooleanSupplier isRunning;
+    private final BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory;
 
-    private boolean shouldReopenBazaar = false;
-    private @Nullable Integer remainingOrderAmount = null;
-
-    @Nullable
-    private CancelledOrderContext activeBuyOrderContext = null;
-    @Nullable
-    private CancelledOrderContext lastCancelledBuyOrder = null;
-
-    private boolean hideCancelledOrderButton = false;
+    private PendingAction pendingAction = PendingAction.None.INSTANCE;
+    private OrderOptionsContext orderOptionsContext = OrderOptionsContext.None.INSTANCE;
+    private ReopenShortcut reopenShortcut = ReopenShortcut.None.INSTANCE;
 
     public BazaarOrderActions(BazaarData bazaarData) {
-        this(bazaarData, () -> ConfigStore.get().config().orderActions, BtrBz::isRunning, true);
+        this(
+            () -> ConfigStore.get().config().orderActions,
+            BtrBz::isRunning,
+            (stack, product) -> CancelledOrderContext.buildDisplayContext(stack, product, bazaarData),
+            true);
     }
 
     BazaarOrderActions(
-        BazaarData bazaarData,
         Supplier<OrderActionsConfig> config,
         BooleanSupplier isRunning,
+        BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory,
         boolean registerHooks
     ) {
-        this.bazaarData = bazaarData;
         this.config = config;
         this.isRunning = isRunning;
+        this.contextFactory = contextFactory;
         if (registerHooks) {
             this.registerCloseHandlers();
             this.registerSlotHooks();
@@ -141,35 +141,28 @@ public class BazaarOrderActions {
             info -> info.inMenu(
                 BazaarMenuType.SellOfferConfirmation,
                 BazaarMenuType.BuyOrderConfirmation),
-            info -> {
-                if (BtrBz.isRunning() && ConfigStore.get().config().orderActions.reopenBazaar
-                    && BazaarOrderActions.this.shouldReopenBazaar) {
+            _ -> {
+                if (this.consumeReopenBazaar()) {
                     GameUtils.runCommand("bz");
                 }
-                BazaarOrderActions.this.shouldReopenBazaar = false;
             });
 
         ScreenTracker.registerOnClose(
             info -> info.inMenu(BazaarMenuType.OrderOptions),
-            _ -> {
-                BazaarOrderActions.this.remainingOrderAmount = null;
-                BazaarOrderActions.this.activeBuyOrderContext = null;
-            });
-    }
+            _ -> this.onOrderOptionsClosed());
 
-    private void registerReopenCloseHandler() {
         ScreenTracker.registerOnClose(
             info -> info.inMenu(BazaarMenuType.Orders),
-            info -> BazaarOrderActions.this.hideCancelledOrderButton = true);
+            _ -> this.onOrdersClosed());
     }
 
     private void registerTooltipCallback() {
         ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isRunning()) {
+            if (!this.isRunning.getAsBoolean()) {
                 return;
             }
-            var cfg = ConfigStore.get().config().orderActions;
-            if (!cfg.enabled || !cfg.copyRemaining || BazaarOrderActions.this.remainingOrderAmount == null) {
+            var cfg = this.config.get();
+            if (!cfg.enabled || !cfg.copyRemaining || this.remainingOrderAmount() == null) {
                 return;
             }
 
@@ -181,7 +174,7 @@ public class BazaarOrderActions {
             var isCancelOrderSlot = screenInfo.getGenericContainerScreen()
                 .map(screen -> screen instanceof AbstractContainerScreenAccessor accessor
                     ? accessor.getHoveredSlot() : null)
-                .filter(BazaarOrderActions.this::isCancelOrderSlot)
+                .filter(this::isCancelOrderSlot)
                 .isPresent();
 
             if (!isCancelOrderSlot) {
@@ -210,56 +203,105 @@ public class BazaarOrderActions {
             return;
         }
 
-        this.activeBuyOrderContext = null;
-        this.remainingOrderAmount = null;
+        this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
 
         if (info.hasUnclaimed()) {
             log.warn("Order has unclaimed items or proceeds, resetting state");
             return;
         }
 
-        this.captureRemainingAmount(info);
+        int remaining = info.volume() - info.filledAmountSnapshot();
+        log.debug("Setting remainingOrderAmount to {} from order info {}", remaining, info);
 
         if (info.type() == OrderType.Buy) {
-            this.activeBuyOrderContext = CancelledOrderContext.buildDisplayContext(slotItem, info.product(),
-                this.bazaarData);
+            var cancelContext = this.contextFactory.apply(slotItem, info.product());
+            this.orderOptionsContext = new OrderOptionsContext.BuyOrder(remaining, cancelContext);
             log.debug(
                 "Set active order context for transition: productName='{}'",
-                this.activeBuyOrderContext.product().strippedName());
+                cancelContext.product().strippedName());
+            return;
         }
-    }
 
-    private void captureRemainingAmount(OrderInfo info) {
-        this.remainingOrderAmount = info.volume() - info.filledAmountSnapshot();
-        log.debug(
-            "Setting remainingOrderAmount to {} from order info {}",
-            this.remainingOrderAmount,
-            info);
+        this.orderOptionsContext = new OrderOptionsContext.RemainingOnly(remaining);
     }
 
     public void setReopenBazaar() {
-        this.shouldReopenBazaar = this.isRunning.getAsBoolean();
+        this.pendingAction = this.isRunning.getAsBoolean()
+            ? PendingAction.ReopenBazaar.INSTANCE
+            : PendingAction.None.INSTANCE;
+    }
+
+    boolean consumeReopenBazaar() {
+        boolean shouldReopen = this.isRunning.getAsBoolean()
+            && this.config.get().reopenBazaar
+            && this.pendingAction instanceof PendingAction.ReopenBazaar;
+        this.pendingAction = PendingAction.None.INSTANCE;
+        return shouldReopen;
     }
 
     boolean shouldReopenBazaar() {
-        return this.shouldReopenBazaar;
+        return this.pendingAction instanceof PendingAction.ReopenBazaar;
     }
 
     @Nullable
     Integer remainingOrderAmount() {
-        return this.remainingOrderAmount;
+        return switch (this.orderOptionsContext) {
+            case OrderOptionsContext.None _ -> null;
+            case OrderOptionsContext.RemainingOnly remaining -> remaining.remainingAmount();
+            case OrderOptionsContext.BuyOrder buy -> buy.remainingAmount();
+        };
+    }
+
+    @Nullable
+    CancelledOrderContext activeReopenShortcut() {
+        return this.reopenShortcut.activeContext(this.config.get().clearOnClose);
+    }
+
+    void onOrderOptionsClosed() {
+        this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
+    }
+
+    void onOrdersClosed() {
+        if (this.reopenShortcut instanceof ReopenShortcut.Visible visible) {
+            this.reopenShortcut = new ReopenShortcut.Hidden(visible.context());
+        }
+    }
+
+    void onCancelOrderConfirmed(boolean copyRequested, IntConsumer copyToClipboard) {
+        switch (this.orderOptionsContext) {
+            case OrderOptionsContext.None _ -> {
+            }
+            case OrderOptionsContext.BuyOrder buy -> {
+                this.reopenShortcut = new ReopenShortcut.Visible(buy.cancelContext());
+                log.debug(
+                    "Cancelled buy order for productName='{}', setting as last cancelled buy order",
+                    buy.cancelContext().product().strippedName());
+                if (copyRequested) {
+                    log.debug("Copying remaining order amount '{}' to clipboard", buy.remainingAmount());
+                    copyToClipboard.accept(buy.remainingAmount());
+                    this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
+                } else {
+                    this.orderOptionsContext = new OrderOptionsContext.RemainingOnly(buy.remainingAmount());
+                }
+            }
+            case OrderOptionsContext.RemainingOnly remaining -> {
+                if (copyRequested) {
+                    log.debug("Copying remaining order amount '{}' to clipboard", remaining.remainingAmount());
+                    copyToClipboard.accept(remaining.remainingAmount());
+                    this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
+                }
+            }
+        }
     }
 
     public void cancelPendingActions() {
-        this.shouldReopenBazaar = false;
+        this.pendingAction = PendingAction.None.INSTANCE;
     }
 
     public void resetSession() {
         this.cancelPendingActions();
-        this.remainingOrderAmount = null;
-        this.activeBuyOrderContext = null;
-        this.lastCancelledBuyOrder = null;
-        this.hideCancelledOrderButton = false;
+        this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
+        this.reopenShortcut = ReopenShortcut.None.INSTANCE;
     }
 
     private int getReopenTargetSlotIdx(SlotView slot) {
@@ -290,7 +332,7 @@ public class BazaarOrderActions {
 
         @Override
         public boolean matches(SlotView view) {
-            var cfg = ConfigStore.get().config().orderActions;
+            var cfg = BazaarOrderActions.this.config.get();
             return cfg.enabled
                 && !view.playerInventorySlot()
                 && view.getCurrInfo().inMenu(BazaarMenuType.OrderOptions)
@@ -300,33 +342,16 @@ public class BazaarOrderActions {
 
         @Override
         public SlotClickResult onClick(SlotClickContext ctx) {
-            if (BazaarOrderActions.this.activeBuyOrderContext != null) {
-                BazaarOrderActions.this.lastCancelledBuyOrder = BazaarOrderActions.this.activeBuyOrderContext;
-                BazaarOrderActions.this.hideCancelledOrderButton = false;
-                log.debug(
-                    "Cancelled buy order for productName='{}', setting as last cancelled buy order",
-                    BazaarOrderActions.this.lastCancelledBuyOrder.product().strippedName());
-            }
-            BazaarOrderActions.this.activeBuyOrderContext = null;
-
-            var cfg = ConfigStore.get().config().orderActions;
-            if (cfg.copyRemaining && cfg.copyRemainingModifier.isDown()
-                && BazaarOrderActions.this.remainingOrderAmount != null) {
-                log.debug("Copying remaining order amount '{}' to clipboard",
-                    BazaarOrderActions.this.remainingOrderAmount);
-                GameUtils.copyToClipboard(BazaarOrderActions.this.remainingOrderAmount);
-                BazaarOrderActions.this.remainingOrderAmount = null;
-            }
-
+            var cfg = BazaarOrderActions.this.config.get();
+            boolean copyRequested = cfg.copyRemaining && cfg.copyRemainingModifier.isDown();
+            BazaarOrderActions.this.onCancelOrderConfirmed(copyRequested, GameUtils::copyToClipboard);
             return SlotClickResult.Pass;
         }
     }
 
-    public final class ReopenOrderHook implements SlotHook {
+    public final class ReopenOrderHook implements DisplaySlotHook {
 
-        private ReopenOrderHook() {
-            BazaarOrderActions.this.registerReopenCloseHandler();
-        }
+        private ReopenOrderHook() {}
 
         @Override
         public boolean requiresMarketData() {
@@ -340,28 +365,71 @@ public class BazaarOrderActions {
 
         @Override
         public boolean matches(SlotView view) {
-            var cfg = ConfigStore.get().config().orderActions;
+            var cfg = BazaarOrderActions.this.config.get();
 
             return cfg.enabled
                 && cfg.reopenLastBuyOrderEnabled
-                && (!cfg.clearOnClose || !BazaarOrderActions.this.hideCancelledOrderButton)
-                && BazaarOrderActions.this.lastCancelledBuyOrder != null
+                && BazaarOrderActions.this.activeReopenShortcut() != null
                 && !view.playerInventorySlot()
                 && view.getCurrInfo().inMenu(BazaarMenuType.Orders)
                 && view.slotIdx() == BazaarOrderActions.this.getReopenTargetSlotIdx(view);
         }
 
         @Override
-        public ItemStack createDisplayStack(SlotRenderContext ctx) {
-            return BazaarOrderActions.this.lastCancelledBuyOrder.displayItem();
+        public @Nullable ItemStack createDisplayStack(SlotRenderContext ctx) {
+            var shortcut = BazaarOrderActions.this.activeReopenShortcut();
+            return shortcut != null ? shortcut.displayItem() : null;
         }
 
         @Override
         public SlotClickResult onClick(SlotClickContext ctx) {
-            log.debug("Reopening bazaar page for product '{}'",
-                BazaarOrderActions.this.lastCancelledBuyOrder.product().strippedName());
-            GameUtils.runCommand("bz " + BazaarOrderActions.this.lastCancelledBuyOrder.product().strippedName());
+            var shortcut = BazaarOrderActions.this.activeReopenShortcut();
+            if (shortcut == null) {
+                return SlotClickResult.Pass;
+            }
+            log.debug("Reopening bazaar page for product '{}'", shortcut.product().strippedName());
+            GameUtils.runCommand("bz " + shortcut.product().strippedName());
             return SlotClickResult.Consume;
+        }
+    }
+
+    private sealed interface PendingAction permits PendingAction.None, PendingAction.ReopenBazaar {
+        record None() implements PendingAction {
+            static final None INSTANCE = new None();
+        }
+
+        record ReopenBazaar() implements PendingAction {
+            static final ReopenBazaar INSTANCE = new ReopenBazaar();
+        }
+    }
+
+    private sealed interface OrderOptionsContext
+        permits OrderOptionsContext.None, OrderOptionsContext.RemainingOnly, OrderOptionsContext.BuyOrder {
+        record None() implements OrderOptionsContext {
+            static final None INSTANCE = new None();
+        }
+
+        record RemainingOnly(int remainingAmount) implements OrderOptionsContext {}
+
+        record BuyOrder(int remainingAmount, CancelledOrderContext cancelContext) implements OrderOptionsContext {}
+    }
+
+    private sealed interface ReopenShortcut
+        permits ReopenShortcut.None, ReopenShortcut.Visible, ReopenShortcut.Hidden {
+        record None() implements ReopenShortcut {
+            static final None INSTANCE = new None();
+        }
+
+        record Visible(CancelledOrderContext context) implements ReopenShortcut {}
+
+        record Hidden(CancelledOrderContext context) implements ReopenShortcut {}
+
+        default @Nullable CancelledOrderContext activeContext(boolean clearOnClose) {
+            return switch (this) {
+                case None _ -> null;
+                case Visible visible -> visible.context();
+                case Hidden hidden -> clearOnClose ? null : hidden.context();
+            };
         }
     }
 
@@ -401,29 +469,28 @@ public class BazaarOrderActions {
         }
 
         public Option.Builder<Boolean> createReopenBazaarOption() {
-            return Option
-                .<Boolean>createBuilder()
-                .name(Component.literal("Return to Bazaar After Placing an Order"))
-                .binding(false, () -> this.reopenBazaar, val -> this.reopenBazaar = val)
-                .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+            return ConfigUi.booleanOption(
+                "Return to Bazaar After Placing an Order",
+                false,
+                () -> this.reopenBazaar,
+                val -> this.reopenBazaar = val,
+                ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                     Component
                         .literal("Run ")
                         .append(ConfigUi.command("/bz"))
                         .append(Component.literal(" after placing a buy order or sell offer.")),
                     ConfigUi.note(
-                        "The menu may briefly close and unlock the mouse while the server reopens it."))))
-                .controller(ConfigUi::createBooleanController);
+                        "The menu may briefly close and unlock the mouse while the server reopens it."))));
         }
 
         public Option.Builder<Boolean> createCopyRemainingOption() {
-            return Option
-                .<Boolean>createBuilder()
-                .name(Component.literal("Copy Remaining Amount"))
-                .binding(true, () -> this.copyRemaining, enabled -> this.copyRemaining = enabled)
-                .description(ConfigUi.createDescription(
-                    "Copy the unfilled amount when cancelling a buy order or sell offer, "
-                        + "ready to paste into the next order."))
-                .controller(ConfigUi::createBooleanController);
+            return ConfigUi.booleanOption(
+                "Copy Remaining Amount",
+                true,
+                () -> this.copyRemaining,
+                enabled -> this.copyRemaining = enabled,
+                "Copy the unfilled amount when cancelling a buy order or sell offer, "
+                    + "ready to paste into the next order.");
         }
 
         public Option.Builder<Modifier> createCopyRemainingModifierOption() {
@@ -442,37 +509,35 @@ public class BazaarOrderActions {
         }
 
         public Option.Builder<Boolean> createEnabledOption() {
-            return Option
-                .<Boolean>createBuilder()
-                .name(Component.literal("Enable Cancelled Order Actions"))
-                .binding(true, () -> this.enabled, enabled -> this.enabled = enabled)
-                .description(ConfigUi.createDescription(
-                    "Enable shortcuts for cancelled buy orders and sell offers."))
-                .controller(ConfigUi::createBooleanController);
+            return ConfigUi.booleanOption(
+                "Enable Cancelled Order Actions",
+                true,
+                () -> this.enabled,
+                enabled -> this.enabled = enabled,
+                "Enable shortcuts for cancelled buy orders and sell offers.");
         }
 
         public Option.Builder<Boolean> createReopenLastBuyOrderEnabledOption() {
-            return Option
-                .<Boolean>createBuilder()
-                .name(Component.literal("Reopen Last Cancelled Buy Order"))
-                .binding(true, () -> this.reopenLastBuyOrderEnabled, val -> this.reopenLastBuyOrderEnabled = val)
-                .description(ConfigUi.createDescription(
-                    "Show a shortcut on the Bazaar Orders page to reopen the product page of the last "
-                        + "cancelled buy order."))
-                .controller(ConfigUi::createBooleanController);
+            return ConfigUi.booleanOption(
+                "Reopen Last Cancelled Buy Order",
+                true,
+                () -> this.reopenLastBuyOrderEnabled,
+                val -> this.reopenLastBuyOrderEnabled = val,
+                "Show a shortcut on the Bazaar Orders page to reopen the product page of the last "
+                    + "cancelled buy order.");
         }
 
         public Option.Builder<Boolean> createClearOnCloseOption() {
-            return Option
-                .<Boolean>createBuilder()
-                .name(Component.literal("Hide Button After Closing Orders"))
-                .binding(true, () -> this.clearOnClose, val -> this.clearOnClose = val)
-                .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+            return ConfigUi.booleanOption(
+                "Hide Button After Closing Orders",
+                true,
+                () -> this.clearOnClose,
+                val -> this.clearOnClose = val,
+                ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                     ConfigUi.text(
                         "Hide the reopen button when you leave the Bazaar Orders page. It returns after another "
                             + "buy order is cancelled."),
-                    ConfigUi.requires("Reopen Last Cancelled Buy Order"))))
-                .controller(ConfigUi::createBooleanController);
+                    ConfigUi.requires("Reopen Last Cancelled Buy Order"))));
         }
 
         public List<OptionGroup> createGroups() {

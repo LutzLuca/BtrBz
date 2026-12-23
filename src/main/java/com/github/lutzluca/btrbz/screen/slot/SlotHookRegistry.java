@@ -42,9 +42,9 @@ public final class SlotHookRegistry {
 
         private static final int MENU_COUNT = BazaarMenuType.values().length;
         private final List<SlotHook> hooks = new ArrayList<>();
-        private final List<List<SlotHook>> menuDisplayHooks = new ArrayList<>(MENU_COUNT);
+        private final List<List<DisplaySlotHook>> menuDisplayHooks = new ArrayList<>(MENU_COUNT);
         private final long[] menuSlotMasks = new long[MENU_COUNT];
-        private final List<SlotHook> globalDisplayHooks = new ArrayList<>();
+        private final List<DisplaySlotHook> globalDisplayHooks = new ArrayList<>();
 
         SlotHookDispatcher() {
             for (int i = 0; i < MENU_COUNT; i++) {
@@ -54,17 +54,17 @@ public final class SlotHookRegistry {
 
         void register(SlotHook hook) {
             this.hooks.add(hook);
-            if (!overridesDisplayStack(hook)) {
+            if (!(hook instanceof DisplaySlotHook displayHook)) {
                 return;
             }
 
-            int slotIndex = hook.displaySlotIndex();
+            int slotIndex = displayHook.displaySlotIndex();
             long slotBit = (slotIndex >= 0 && slotIndex < 64) ? (1L << slotIndex) : ~0L;
-            var menus = hook.displayMenus();
+            var menus = displayHook.displayMenus();
             if (menus.isEmpty()) {
-                this.globalDisplayHooks.add(hook);
+                this.globalDisplayHooks.add(displayHook);
                 for (int i = 0; i < MENU_COUNT; i++) {
-                    this.menuDisplayHooks.get(i).add(hook);
+                    this.menuDisplayHooks.get(i).add(displayHook);
                     this.menuSlotMasks[i] |= slotBit;
                 }
                 return;
@@ -72,18 +72,8 @@ public final class SlotHookRegistry {
 
             for (var menu : menus) {
                 int ordinal = menu.ordinal();
-                this.menuDisplayHooks.get(ordinal).add(hook);
+                this.menuDisplayHooks.get(ordinal).add(displayHook);
                 this.menuSlotMasks[ordinal] |= slotBit;
-            }
-        }
-
-        private static boolean overridesDisplayStack(SlotHook hook) {
-            try {
-                return hook.getClass()
-                    .getMethod("createDisplayStack", SlotRenderContext.class)
-                    .getDeclaringClass() != SlotHook.class;
-            } catch (NoSuchMethodException _) {
-                return true;
             }
         }
 
@@ -101,13 +91,13 @@ public final class SlotHookRegistry {
         ItemStack getDisplayStack(SlotRenderContext ctx, boolean marketActive) {
             var view = ctx.view();
             var menu = view.getCurrInfo().getMenuType().orElse(null);
-            List<SlotHook> candidates = menu != null
+            List<DisplaySlotHook> candidates = menu != null
                 ? this.menuDisplayHooks.get(menu.ordinal())
                 : this.globalDisplayHooks;
             int slotIdx = view.slotIdx();
 
             for (int i = 0, size = candidates.size(); i < size; i++) {
-                SlotHook hook = candidates.get(i);
+                DisplaySlotHook hook = candidates.get(i);
                 int targetSlot = hook.displaySlotIndex();
                 if (targetSlot >= 0 && targetSlot != slotIdx) {
                     continue;

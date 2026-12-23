@@ -5,7 +5,9 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Matched;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Top;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus.Undercut;
+import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
+import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.List;
 import java.util.Map;
@@ -175,4 +177,28 @@ final class TrackedOrderStatusEvaluator {
     }
 
     private record TrackedStatus(TrackedOrder order, OrderStatus status) {}
+
+    record StatusUpdate(TrackedOrder order, OrderStatus curr, OrderStatus prev) {}
+
+    record GroupKey(String productName, ProductIdentity product, OrderType type, double pricePerUnit) {
+
+        static GroupKey from(TrackedOrder order) {
+            return new GroupKey(
+                order.productName,
+                order.product,
+                order.type,
+                order.pricePerUnit);
+        }
+    }
+
+    sealed interface GroupStatus {
+
+        // No grouped "best" state: only one equal-price order gets filled first, and the UI does not distinguish it
+        // per order.
+        record Undercut(double amount) implements GroupStatus {}
+
+        record Matched() implements GroupStatus {}
+
+        record SelfMatched(int orderCount) implements GroupStatus {}
+    }
 }

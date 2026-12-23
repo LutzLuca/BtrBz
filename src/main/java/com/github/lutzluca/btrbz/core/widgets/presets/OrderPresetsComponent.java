@@ -66,12 +66,7 @@ public final class OrderPresetsComponent {
         this.config = config;
         this.save = save;
 
-        var configured = this.config.get().volumes;
-        var normalized = normalizeConfiguredVolumes(configured);
-
-        if (!configured.equals(normalized)) {
-            configured.clear();
-            configured.addAll(normalized);
+        if (normalizeInPlace(this.config.get().volumes)) {
             this.save.run();
         }
 
@@ -168,12 +163,57 @@ public final class OrderPresetsComponent {
         }).toList();
     }
 
-    static List<Integer> normalizeConfiguredVolumes(List<Integer> configuredVolumes) {
+    public static List<Integer> normalizeConfiguredVolumes(List<Integer> configuredVolumes) {
         return configuredVolumes.stream()
             .filter(value -> value != null && value > 0)
             .distinct()
             .sorted()
             .toList();
+    }
+
+    public static boolean normalizeInPlace(List<Integer> volumes) {
+        var normalized = normalizeConfiguredVolumes(volumes);
+        if (volumes.equals(normalized)) {
+            return false;
+        }
+        volumes.clear();
+        volumes.addAll(normalized);
+        return true;
+    }
+
+    public static boolean addVolume(List<Integer> volumes, int volume) {
+        if (volume < 1 || volume > GameUtils.GLOBAL_MAX_ORDER_VOLUME) {
+            return false;
+        }
+        var normalized = normalizeConfiguredVolumes(volumes);
+        if (normalized.contains(volume)) {
+            return false;
+        }
+        var updated = new ArrayList<>(normalized);
+        updated.add(volume);
+        updated.sort(Integer::compareTo);
+        volumes.clear();
+        volumes.addAll(updated);
+        return true;
+    }
+
+    public static boolean removeVolume(List<Integer> volumes, int volume) {
+        var updated = new ArrayList<>(volumes);
+        if (!updated.removeIf(value -> value != null && value == volume)) {
+            return false;
+        }
+        var normalized = normalizeConfiguredVolumes(updated);
+        volumes.clear();
+        volumes.addAll(normalized);
+        return true;
+    }
+
+    public static boolean clearVolumes(List<Integer> volumes) {
+        if (volumes.isEmpty()) {
+            return false;
+        }
+        volumes.clear();
+        return true;
     }
 
     public boolean apply(OrderPreset preset) {

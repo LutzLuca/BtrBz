@@ -13,9 +13,9 @@ import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickResult;
-import com.github.lutzluca.btrbz.screen.slot.SlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
@@ -266,7 +266,7 @@ public final class ItemInfoController implements AutoCloseable {
         return false;
     }
 
-    private final class BazaarSlotHook implements SlotHook {
+    private final class BazaarSlotHook implements DisplaySlotHook {
         private @Nullable ItemStack displayStack;
 
         @Override
