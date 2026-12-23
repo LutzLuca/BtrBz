@@ -61,7 +61,7 @@ public class TrackedOrderManager {
     public TrackedOrderManager(BazaarData bazaarData, Supplier<OrderManagerConfig> config) {
         this.bazaarData = bazaarData;
         this.config = config;
-        this.productUpdater = new TrackedOrderProductUpdater(bazaarData);
+        this.productUpdater = new TrackedOrderProductUpdater(bazaarData.catalog());
         this.outstandingOrderStore = new TimedStore<>(15_000L);
         this.bazaarData.addIndexChangeListener(this::refreshTrackedOrderProducts);
     }

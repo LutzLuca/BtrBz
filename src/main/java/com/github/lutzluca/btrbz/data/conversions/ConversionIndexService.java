@@ -1,8 +1,9 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
 import com.github.lutzluca.btrbz.data.ConversionEvent;
-import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
+import com.github.lutzluca.btrbz.data.ProductCatalog;
+import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -29,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
 
 @Slf4j
 @Accessors(fluent = true)
-public final class ConversionIndexService {
+public final class ConversionIndexService implements ProductCatalog {
 
     private final ProductResolver resolver;
     private final ProductStackResolver stackResolver;

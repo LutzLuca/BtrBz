@@ -232,40 +232,24 @@ public final class OrderInfoParser {
         }
 
         var details = additionalInfo.get();
+        var identity = ProductIdentity.fromName(productName);
+        var orderType = orderTypeResult.get();
         // Fully filled orders can still be flipped after expiry. Filled status takes precedence
         // so consumers retain flip eligibility and gold highlighting.
         if (details.filled) {
             return Optional.of(new FilledOrderInfo(
-                ProductIdentity.fromName(productName),
-                productName,
-                orderTypeResult.get(),
-                details.volume,
-                details.pricePerUnit,
-                details.filledAmount,
-                details.unclaimed,
-                slotIdx));
+                identity, productName, orderType, details.volume,
+                details.pricePerUnit, details.filledAmount, details.unclaimed, slotIdx));
         }
         if (details.expired) {
             return Optional.of(new ExpiredOrderInfo(
-                ProductIdentity.fromName(productName),
-                productName,
-                orderTypeResult.get(),
-                details.volume,
-                details.pricePerUnit,
-                details.filledAmount,
-                details.unclaimed,
-                slotIdx));
+                identity, productName, orderType, details.volume,
+                details.pricePerUnit, details.filledAmount, details.unclaimed, slotIdx));
         }
 
         return Optional.of(new UnfilledOrderInfo(
-            ProductIdentity.fromName(productName),
-            productName,
-            orderTypeResult.get(),
-            details.volume,
-            details.pricePerUnit,
-            details.filledAmount,
-            details.unclaimed,
-            slotIdx));
+            identity, productName, orderType, details.volume,
+            details.pricePerUnit, details.filledAmount, details.unclaimed, slotIdx));
     }
 
     static Optional<OrderDetails> getAdditionalOrderInfo(List<String> lore) {
@@ -285,16 +269,12 @@ public final class OrderInfoParser {
             if (line.equals("Expired!")) {
                 expired = true;
             } else if (pricePerUnit == null && line.startsWith("Price per unit:")) {
-                var parsed = Utils.parseUsFormattedNumber(line
-                    .replace("Price per unit:", "")
-                    .replace("coins", "")
-                    .trim());
+                var parsed = parseCoinAmount(line, "Price per unit:");
                 if (parsed.isEmpty()) {
                     return Optional.empty();
                 }
-                pricePerUnit = parsed.get().doubleValue();
-            } else if (volume == null && (line.startsWith("Order amount:") || line.startsWith(
-                "Offer amount:"))) {
+                pricePerUnit = parsed.get();
+            } else if (volume == null && (line.startsWith("Order amount:") || line.startsWith("Offer amount:"))) {
                 var parsed = Utils.parseUsFormattedNumber(line
                     .replace("Order amount:", "")
                     .replace("Offer amount:", "")
@@ -459,36 +439,16 @@ public final class OrderInfoParser {
             }
 
             if (pricePerUnit == null && line.startsWith("Price per unit:")) {
-                String priceToken = line
-                    .replace("Price per unit:", "")
-                    .replace("coins", "")
-                    .trim();
-                pricePerUnit = Utils.parseUsFormattedNumber(priceToken)
-                    .orElseThrow(() -> new IllegalArgumentException(
-                        "Failed to parse pricePerUnit: " + priceToken))
-                    .doubleValue();
-            } else if (volume == null && (line.startsWith("Order:") || line.startsWith(
-                "Selling:"))) {
-                var part = line.substring(line.indexOf(":") + 1).trim();
-                int xIdx = part.indexOf('x');
-                if (xIdx <= 0) {
-                    throw new IllegalArgumentException("Invalid volume line: " + line);
-                }
-                var volStr = part.substring(0, xIdx).trim();
-                volume = Utils.parseUsFormattedNumber(volStr)
-                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse volume: " + volStr))
-                    .intValue();
-                productName = part.substring(xIdx + 1).trim();
-            } else if (total == null && (line.startsWith("Total price:") || line.startsWith(
-                "You earn:"))) {
-                String totalToken = line
-                    .replace("Total price:", "")
-                    .replace("You earn:", "")
-                    .replace("coins", "")
-                    .trim();
-                total = Utils.parseUsFormattedNumber(totalToken)
-                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse total: " + totalToken))
-                    .doubleValue();
+                pricePerUnit = parseCoinAmount(line, "Price per unit:")
+                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse pricePerUnit: " + line));
+            } else if (volume == null && (line.startsWith("Order:") || line.startsWith("Selling:"))) {
+                var part = line.substring(line.indexOf(':') + 1).trim();
+                var parsed = parseVolume(part, "Confirm volume");
+                volume = parsed.volume;
+                productName = parsed.productName;
+            } else if (total == null && (line.startsWith("Total price:") || line.startsWith("You earn:"))) {
+                total = parseCoinAmount(line, "Total price:", "You earn:")
+                    .orElseThrow(() -> new IllegalArgumentException("Failed to parse total: " + line));
             }
         }
 
@@ -498,6 +458,18 @@ public final class OrderInfoParser {
         }
 
         return new OutstandingOrderInfo(productName, type, volume, pricePerUnit, total);
+    }
+
+    private static Optional<Double> parseCoinAmount(String line, String... prefixes) {
+        String token = line;
+        for (var prefix : prefixes) {
+            if (token.startsWith(prefix)) {
+                token = token.substring(prefix.length());
+                break;
+            }
+        }
+        return Utils.parseUsFormattedNumber(token.replace("coins", "").trim())
+            .map(Number::doubleValue);
     }
 
     private record ParsedItem(int volume, String productName, double value) {}

@@ -31,8 +31,8 @@ class RemoteNeuConversionIndexBuilderTest {
         Set<String> products,
         boolean expected
     ) {
-        Assertions.assertEquals(expected,
-            RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(current, nextCommit, products));
+        Assertions.assertEquals(expected, ConversionIndexReconciler.shouldReuseNeuEntries(
+            current, nextCommit, products, Set.of(), RemoteNeuConversionIndexBuilder.BUILDER_VERSION));
     }
 
     private static Stream<Arguments> reuseCases() {
@@ -70,21 +70,24 @@ class RemoteNeuConversionIndexBuilderTest {
             Set.of(),
             Set.of("ENCHANTMENT_LOOTING_7"));
 
-        Assertions.assertTrue(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+        Assertions.assertTrue(ConversionIndexReconciler.shouldReuseNeuEntries(
             current,
             "abc",
             Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
-            Set.of("ENCHANTMENT_LOOTING_NEW_7")));
-        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            Set.of("ENCHANTMENT_LOOTING_NEW_7"),
+            RemoteNeuConversionIndexBuilder.BUILDER_VERSION));
+        Assertions.assertFalse(ConversionIndexReconciler.shouldReuseNeuEntries(
             current,
             "abc",
             Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
-            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7")));
-        Assertions.assertFalse(RemoteNeuConversionIndexBuilder.shouldReuseNeuEntries(
+            Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTMENT_LOOTING_7"),
+            RemoteNeuConversionIndexBuilder.BUILDER_VERSION));
+        Assertions.assertFalse(ConversionIndexReconciler.shouldReuseNeuEntries(
             current,
             "abc",
             Set.of("ENCHANTMENT_LOOTING_7"),
-            Set.of()));
+            Set.of(),
+            RemoteNeuConversionIndexBuilder.BUILDER_VERSION));
     }
 
     @ParameterizedTest(name = "partial index allowed={0}")
@@ -96,10 +99,10 @@ class RemoteNeuConversionIndexBuilderTest {
 
         if (allowPartial) {
             Assertions.assertEquals(Set.of("MISSING"),
-                RemoteNeuConversionIndexBuilder.validateCompleteIndex(productIds, products, true));
+                ConversionIndexReconciler.validateCompleteIndex(productIds, products, true, 0));
         } else {
             Assertions.assertThrows(ConversionRefreshException.class,
-                () -> RemoteNeuConversionIndexBuilder.validateCompleteIndex(productIds, products, false));
+                () -> ConversionIndexReconciler.validateCompleteIndex(productIds, products, false, 0));
         }
     }
 
@@ -114,7 +117,7 @@ class RemoteNeuConversionIndexBuilderTest {
             "Fresh Updated", new ProductNameSource.Neu("FRESH_UPDATED"));
         var products = new LinkedHashMap<>(Map.of("UPDATED", freshUpdated));
 
-        var carriedForward = RemoteNeuConversionIndexBuilder.carryForwardMissingEntries(
+        var carriedForward = ConversionIndexReconciler.carryForwardMissingEntries(
             current, products, Set.of("STALE"));
 
         Assertions.assertEquals(1, carriedForward);
@@ -129,7 +132,7 @@ class RemoteNeuConversionIndexBuilderTest {
     })
     void formatsEnchantedBookNames(String genericBookName, String loreName, String expected) {
         Assertions.assertEquals(expected,
-            RemoteNeuConversionIndexBuilder.formatEnchantedBookName(genericBookName, loreName));
+            NeuRepositoryArchive.formatEnchantedBookName(genericBookName, loreName));
     }
 
     @ParameterizedTest(name = "{0} -> {1}")
@@ -141,7 +144,7 @@ class RemoteNeuConversionIndexBuilderTest {
     })
     void derivesOnlyValidEnchantmentDisplayNames(String productId, String expected) {
         Assertions.assertEquals(Optional.ofNullable(expected),
-            RemoteNeuConversionIndexBuilder.deriveEnchantmentDisplayName(productId));
+            NeuRepositoryArchive.deriveEnchantmentDisplayName(productId));
     }
 
     @ParameterizedTest(name = "{0} -> {1}")
@@ -153,7 +156,7 @@ class RemoteNeuConversionIndexBuilderTest {
     })
     void derivesNeuEnchantmentIds(String productId, String expected) {
         Assertions.assertEquals(Optional.ofNullable(expected),
-            RemoteNeuConversionIndexBuilder.neuEnchantmentId(productId));
+            NeuRepositoryArchive.neuEnchantmentId(productId));
     }
 
     @Test
@@ -190,7 +193,7 @@ class RemoteNeuConversionIndexBuilderTest {
             }
             """;
 
-        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+        var catalog = BazaarCatalogClient.parseBazaarCatalogStream(
             new JsonReader(new StringReader(payload)));
 
         Assertions.assertEquals(
@@ -223,7 +226,7 @@ class RemoteNeuConversionIndexBuilderTest {
             }
             """;
 
-        var catalog = RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+        var catalog = BazaarCatalogClient.parseBazaarCatalogStream(
             new JsonReader(new StringReader(payload)));
 
         Assertions.assertEquals(Set.of("MALFORMED_SUMMARY", "NEGATIVE_ORDERS"), catalog.activeProductIds());
@@ -233,7 +236,7 @@ class RemoteNeuConversionIndexBuilderTest {
     @Test
     void rejectsTrailingJsonAfterBazaarCatalogObject() {
         String payload = "{\"products\":{}} {\"extra\":true}";
-        Assertions.assertThrows(IOException.class, () -> RemoteNeuConversionIndexBuilder.parseBazaarCatalogStream(
+        Assertions.assertThrows(IOException.class, () -> BazaarCatalogClient.parseBazaarCatalogStream(
             new JsonReader(new StringReader(payload))));
     }
 
@@ -255,7 +258,7 @@ class RemoteNeuConversionIndexBuilderTest {
         products.put("QUIET_UNIQUE",
             new ConversionProductEntry("Quiet Unique", new ProductNameSource.Neu("QUIET_UNIQUE")));
 
-        var pruned = RemoteNeuConversionIndexBuilder.pruneStaleDuplicateNames(
+        var pruned = ConversionIndexReconciler.pruneStaleDuplicateNames(
             products,
             Set.of("ENCHANTMENT_LOOTING_NEW_7", "ENCHANTED_HAY_BALE", "BOTH_LIVE_OLD", "BOTH_LIVE_NEW"));
 
@@ -283,7 +286,7 @@ class RemoteNeuConversionIndexBuilderTest {
         var headers = HttpHeaders.of(Map.of("Content-Encoding", List.of("gzip")), (k, v) -> true);
 
         Assertions.assertThrows(IOException.class,
-            () -> RemoteNeuConversionIndexBuilder.openBoundedResponseStream(raw, headers, 1024));
+            () -> BazaarCatalogClient.openBoundedResponseStream(raw, headers, 1024));
         Assertions.assertTrue(closed.get(), "raw stream must be closed on gzip header failure");
     }
 

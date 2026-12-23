@@ -2,7 +2,7 @@ package com.github.lutzluca.btrbz.core.commands;
 
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.ProductCatalog;
 import com.github.lutzluca.btrbz.data.conversions.ConversionStatus;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -14,32 +14,32 @@ public final class ConversionCommand {
 
     private ConversionCommand() {}
 
-    public static LiteralArgumentBuilder<FabricClientCommandSource> build(BazaarData bazaarData) {
-        return command("conversions", bazaarData);
+    public static LiteralArgumentBuilder<FabricClientCommandSource> build(ProductCatalog catalog) {
+        return command("conversions", catalog);
     }
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> command(
         String name,
-        BazaarData bazaarData
+        ProductCatalog catalog
     ) {
         return ClientCommands
             .literal(name)
             .then(ClientCommands
                 .literal("status")
                 .executes(ctx -> {
-                    notifyStatus(bazaarData.getConversionStatus());
+                    notifyStatus(catalog.status());
                     return 1;
                 }))
             .then(ClientCommands
                 .literal("refresh")
-                .executes(ctx -> startRefresh(bazaarData, false))
+                .executes(ctx -> startRefresh(catalog, false))
                 .then(ClientCommands
                     .literal("force")
-                    .executes(ctx -> startRefresh(bazaarData, true))));
+                    .executes(ctx -> startRefresh(catalog, true))));
     }
 
-    private static int startRefresh(BazaarData bazaarData, boolean force) {
-        if (bazaarData.refreshConversions(true, force)) {
+    private static int startRefresh(ProductCatalog catalog, boolean force) {
+        if (catalog.refreshConversionIndex(true, force)) {
             var message = force
                 ? "Started forced Bazaar conversion refresh"
                 : "Started Bazaar conversion refresh";

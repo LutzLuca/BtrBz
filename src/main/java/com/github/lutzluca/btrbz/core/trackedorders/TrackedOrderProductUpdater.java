@@ -1,7 +1,7 @@
 package com.github.lutzluca.btrbz.core.trackedorders;
 
-import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
+import com.github.lutzluca.btrbz.data.ProductCatalog;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -9,20 +9,20 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 final class TrackedOrderProductUpdater {
 
-    private final BazaarData bazaarData;
+    private final ProductCatalog catalog;
 
-    TrackedOrderProductUpdater(BazaarData bazaarData) {
-        this.bazaarData = bazaarData;
+    TrackedOrderProductUpdater(ProductCatalog catalog) {
+        this.catalog = catalog;
     }
 
     ProductIdentity resolveCurrentProduct(TrackedOrder order) {
-        return this.bazaarData
+        return this.catalog
             .resolveIndexedProduct(order.product)
-            .map(this.bazaarData::refreshIndexedProduct)
+            .map(this.catalog::refreshIndexedProduct)
             .map(ProductIdentity::fromIndex)
             .or(() -> order.product.bazaarProductId()
-                .map(productId -> this.bazaarData.resolveProduct(productId, order.uiProductName)))
-            .orElseGet(() -> this.bazaarData.resolveProductName(order.uiProductName));
+                .map(productId -> this.catalog.resolveProduct(productId, order.uiProductName)))
+            .orElseGet(() -> this.catalog.resolveProductName(order.uiProductName));
     }
 
     ProductIdentity strongestProduct(
@@ -73,7 +73,7 @@ final class TrackedOrderProductUpdater {
     }
 
     private boolean isIndexBacked(ProductIdentity product) {
-        return this.bazaarData.resolveIndexedProduct(product).isPresent();
+        return this.catalog.resolveIndexedProduct(product).isPresent();
     }
 
     private void logWeaker(String uiProductName, ProductIdentity current, ProductIdentity incoming) {

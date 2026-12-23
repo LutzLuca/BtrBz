@@ -41,6 +41,10 @@ public class BazaarData {
         this.conversionIndexService = conversionIndexService;
     }
 
+    public ProductCatalog catalog() {
+        return this.conversionIndexService;
+    }
+
     private static Optional<Double> firstSummaryPrice(List<Summary> summaries) {
         if (summaries == null || summaries.isEmpty()) {
             return Optional.empty();
