@@ -377,6 +377,7 @@ public final class ConversionIndexService implements ProductCatalog {
             this.emitConversionEvent(new ConversionEvent(
                 ConversionEvent.Kind.RefreshSuccess,
                 manual,
+                result.changed(),
                 result.index().isComplete()
                     ? ""
                     : "Applied partial index with " + result.index().missingProductIds().size() + " missing products"));

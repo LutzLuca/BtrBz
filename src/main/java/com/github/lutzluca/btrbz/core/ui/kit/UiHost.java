@@ -61,6 +61,10 @@ public final class UiHost<R extends UiNode> {
         return this.mouseCapture != null;
     }
 
+    public void cancelMouseCapture() {
+        this.clearMouseCapture();
+    }
+
     public void focus(@Nullable UiNode target) {
         if (target != null && (!target.isAttached() || !target.visible() || !target.canFocus())) {
             target = null;

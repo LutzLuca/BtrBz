@@ -47,15 +47,14 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
     ) {
         this(
             market, trackedOrders, tooltipProvider,
-            ScreenTracker.get().screenTransitions(), ScreenTracker.get().inventoryChanges());
+            ScreenTracker.get().ordersScreenChanges());
     }
 
-    OrdersWidgetData(
+    public OrdersWidgetData(
         BazaarData market,
         TrackedOrderManager trackedOrders,
         @Nullable OrderTooltipProvider tooltipProvider,
-        CacheToken screenTransitions,
-        CacheToken inventoryChanges
+        CacheToken ordersScreenChanges
     ) {
         this.market = market;
         this.trackedOrders = trackedOrders;
@@ -63,7 +62,7 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
 
         var baseDependencies = CacheDependencies.of(
             trackedOrders.dataChanges(), market.marketChanges(), market.indexChanges(),
-            screenTransitions, inventoryChanges);
+            ordersScreenChanges);
         this.dependencies = tooltipProvider == null
             ? baseDependencies
             : baseDependencies.and(CacheDependencies.of(tooltipProvider.listSettingsChanges()));

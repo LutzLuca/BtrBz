@@ -10,16 +10,19 @@ public final class WidgetPlacementDrag {
     private final WidgetDefinition<?, ?, ?> definition;
     private final String placementProfile;
     private final WidgetCanvas anchorCanvas;
+    private final WidgetPlacement initialPlacement;
     private final double pointerOffsetX;
     private final double pointerOffsetY;
     private final int scaledWidth;
     private final int scaledHeight;
     private final int button;
+    private boolean applied;
 
     public WidgetPlacementDrag(
         WidgetDefinition<?, ?, ?> definition,
         String placementProfile,
         WidgetCanvas anchorCanvas,
+        WidgetPlacement initialPlacement,
         double pointerOffsetX,
         double pointerOffsetY,
         int scaledWidth,
@@ -29,6 +32,7 @@ public final class WidgetPlacementDrag {
         this.definition = Objects.requireNonNull(definition, "definition");
         this.placementProfile = Objects.requireNonNull(placementProfile, "placementProfile");
         this.anchorCanvas = Objects.requireNonNull(anchorCanvas, "anchorCanvas");
+        this.initialPlacement = Objects.requireNonNull(initialPlacement, "initialPlacement");
         this.pointerOffsetX = pointerOffsetX;
         this.pointerOffsetY = pointerOffsetY;
         this.scaledWidth = Math.max(1, scaledWidth);
@@ -37,16 +41,20 @@ public final class WidgetPlacementDrag {
     }
 
     public static WidgetPlacementDrag begin(
+        WidgetStateStore stateStore,
         WidgetRenderResult result,
         WidgetCanvas anchorCanvas,
         double pointerX,
         double pointerY,
         int button
     ) {
+        Objects.requireNonNull(stateStore, "stateStore");
+        var initialPlacement = stateStore.placement(result.definition(), result.placementProfile());
         return new WidgetPlacementDrag(
             result.definition(),
             result.placementProfile(),
             anchorCanvas,
+            initialPlacement,
             pointerX - result.bounds().x(),
             pointerY - result.bounds().y(),
             result.bounds().width(),
@@ -60,6 +68,10 @@ public final class WidgetPlacementDrag {
 
     public String placementProfile() {
         return this.placementProfile;
+    }
+
+    public WidgetPlacement initialPlacement() {
+        return this.initialPlacement;
     }
 
     public int button() {
@@ -79,9 +91,21 @@ public final class WidgetPlacementDrag {
     }
 
     public void apply(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.applied = true;
         stateStore.setPlacement(
             this.definition,
             this.placementProfile,
             this.computePlacement(mouseX, mouseY));
+    }
+
+    public void restore(WidgetStateStore stateStore) {
+        if (!this.applied) {
+            return;
+        }
+        this.applied = false;
+        stateStore.setPlacement(
+            this.definition,
+            this.placementProfile,
+            this.initialPlacement);
     }
 }

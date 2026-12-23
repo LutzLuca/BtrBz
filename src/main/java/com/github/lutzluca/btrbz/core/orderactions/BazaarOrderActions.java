@@ -50,7 +50,6 @@ public class BazaarOrderActions {
     private final BooleanSupplier isRunning;
     private final BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory;
 
-    private PendingAction pendingAction = PendingAction.None.INSTANCE;
     private OrderOptionsContext orderOptionsContext = OrderOptionsContext.None.INSTANCE;
     private ReopenShortcut reopenShortcut = ReopenShortcut.None.INSTANCE;
 
@@ -138,16 +137,6 @@ public class BazaarOrderActions {
 
     private void registerCloseHandlers() {
         ScreenTracker.registerOnClose(
-            info -> info.inMenu(
-                BazaarMenuType.SellOfferConfirmation,
-                BazaarMenuType.BuyOrderConfirmation),
-            _ -> {
-                if (this.consumeReopenBazaar()) {
-                    GameUtils.runCommand("bz");
-                }
-            });
-
-        ScreenTracker.registerOnClose(
             info -> info.inMenu(BazaarMenuType.OrderOptions),
             _ -> this.onOrderOptionsClosed());
 
@@ -225,24 +214,6 @@ public class BazaarOrderActions {
         this.orderOptionsContext = new OrderOptionsContext.RemainingOnly(remaining);
     }
 
-    public void setReopenBazaar() {
-        this.pendingAction = this.isRunning.getAsBoolean()
-            ? PendingAction.ReopenBazaar.INSTANCE
-            : PendingAction.None.INSTANCE;
-    }
-
-    boolean consumeReopenBazaar() {
-        boolean shouldReopen = this.isRunning.getAsBoolean()
-            && this.config.get().reopenBazaar
-            && this.pendingAction instanceof PendingAction.ReopenBazaar;
-        this.pendingAction = PendingAction.None.INSTANCE;
-        return shouldReopen;
-    }
-
-    boolean shouldReopenBazaar() {
-        return this.pendingAction instanceof PendingAction.ReopenBazaar;
-    }
-
     @Nullable
     Integer remainingOrderAmount() {
         return switch (this.orderOptionsContext) {
@@ -294,12 +265,7 @@ public class BazaarOrderActions {
         }
     }
 
-    public void cancelPendingActions() {
-        this.pendingAction = PendingAction.None.INSTANCE;
-    }
-
     public void resetSession() {
-        this.cancelPendingActions();
         this.orderOptionsContext = OrderOptionsContext.None.INSTANCE;
         this.reopenShortcut = ReopenShortcut.None.INSTANCE;
     }
@@ -393,16 +359,6 @@ public class BazaarOrderActions {
         }
     }
 
-    private sealed interface PendingAction permits PendingAction.None, PendingAction.ReopenBazaar {
-        record None() implements PendingAction {
-            static final None INSTANCE = new None();
-        }
-
-        record ReopenBazaar() implements PendingAction {
-            static final ReopenBazaar INSTANCE = new ReopenBazaar();
-        }
-    }
-
     private sealed interface OrderOptionsContext
         permits OrderOptionsContext.None, OrderOptionsContext.RemainingOnly, OrderOptionsContext.BuyOrder {
         record None() implements OrderOptionsContext {
@@ -438,7 +394,6 @@ public class BazaarOrderActions {
         public boolean enabled = true;
         public boolean copyRemaining = true;
         public Modifier copyRemainingModifier = Modifier.Ctrl;
-        public boolean reopenBazaar = false;
         public boolean reopenLastBuyOrderEnabled = true;
         public boolean clearOnClose = true;
 
@@ -466,21 +421,6 @@ public class BazaarOrderActions {
                     case Alt -> mc.hasAltDown();
                 };
             }
-        }
-
-        public Option.Builder<Boolean> createReopenBazaarOption() {
-            return ConfigUi.booleanOption(
-                "Return to Bazaar After Placing an Order",
-                false,
-                () -> this.reopenBazaar,
-                val -> this.reopenBazaar = val,
-                ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                    Component
-                        .literal("Run ")
-                        .append(ConfigUi.command("/bz"))
-                        .append(Component.literal(" after placing a buy order or sell offer.")),
-                    ConfigUi.note(
-                        "The menu may briefly close and unlock the mouse while the server reopens it."))));
         }
 
         public Option.Builder<Boolean> createCopyRemainingOption() {
@@ -551,14 +491,6 @@ public class BazaarOrderActions {
                 .addSubgroups(copyGroup, reopenGroup);
 
             return List.of(
-                OptionGroup
-                    .createBuilder()
-                    .name(Component.literal("After Placing an Order"))
-                    .description(ConfigUi.createDescription(
-                        "Configure what happens after placing a buy order or sell offer."))
-                    .options(List.of(this.createReopenBazaarOption().build()))
-                    .collapsed(true)
-                    .build(),
                 OptionGroup
                     .createBuilder()
                     .name(Component.literal("Cancelled Order Actions"))

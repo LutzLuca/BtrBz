@@ -98,7 +98,7 @@ public final class WidgetManagementScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (this.topBarHost != null) {
+        if (!this.editor.isDragging() && this.topBarHost != null) {
             if (this.topBarHost.root().isInBoundingBox(event.x(), event.y())) {
                 this.editor.clearFocus();
                 this.topBarHost.mouseClicked(event, doubled);

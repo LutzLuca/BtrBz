@@ -339,14 +339,16 @@ public final class UiStorybookScreen extends UiScreen {
             return true;
         }
         if (this.stageHost != null && this.isOverStage(click.x(), click.y())) {
-            if (InputCompat.isPrimaryClick(click) && click.hasAltDown() && this.stage != null) {
+            if (InputCompat.isPrimaryClick(click) && click.hasAltDown()
+                && this.stage != null
+                && this.stageState != null) {
                 var hit = this.stageHitAt(click.x(), click.y());
                 if (hit != null) {
                     var canvas = new WidgetCanvas(
                         this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
                     this.stageDragGesture.begin(click.x(), click.y());
                     this.stagePlacementDrag = WidgetPlacementDrag.begin(
-                        hit, canvas, click.x(), click.y(), click.button());
+                        this.stageState, hit, canvas, click.x(), click.y(), click.button());
                     this.stageMouseCaptured = true;
                     return true;
                 }
@@ -355,14 +357,14 @@ public final class UiStorybookScreen extends UiScreen {
                 this.stageMouseCaptured = true;
                 return true;
             }
-            if (InputCompat.isPrimaryClick(click) && this.stage != null) {
+            if (InputCompat.isPrimaryClick(click) && this.stage != null && this.stageState != null) {
                 var hit = this.stageHitAt(click.x(), click.y());
                 if (hit != null) {
                     var canvas = new WidgetCanvas(
                         this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
                     this.stageDragGesture.begin(click.x(), click.y());
                     this.stagePlacementDrag = WidgetPlacementDrag.begin(
-                        hit, canvas, click.x(), click.y(), click.button());
+                        this.stageState, hit, canvas, click.x(), click.y(), click.button());
                     this.stageMouseCaptured = true;
                     return true;
                 }

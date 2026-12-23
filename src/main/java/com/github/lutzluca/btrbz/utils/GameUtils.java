@@ -64,6 +64,11 @@ public final class GameUtils {
         return client == null || client.gui == null ? null : client.gui.screen();
     }
 
+    public static boolean isWindowActive() {
+        var client = Minecraft.getInstance();
+        return client == null || client.isWindowActive();
+    }
+
     public static List<String> getLore(ItemStack item) {
         return getLoreComponents(item)
             .stream()

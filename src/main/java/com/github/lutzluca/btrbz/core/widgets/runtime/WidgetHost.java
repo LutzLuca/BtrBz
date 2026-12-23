@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.widgets.runtime;
 
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheRevisions;
+import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -50,6 +52,7 @@ public final class WidgetHost {
     private final boolean runtime;
     private final boolean runtimePlacementDragging;
     private final FeatureRuntime features;
+    private final BooleanSupplier windowActive;
 
     private final @Nullable WidgetSessionProvider sessionProvider;
     private final @Nullable Map<WidgetId, Double> scrollOffsets;
@@ -58,6 +61,7 @@ public final class WidgetHost {
     private long textRevision = TextRenderRevision.current();
 
     private final Set<Integer> capturedMouseButtons = new HashSet<>();
+    private final Set<Integer> cancelledDragButtons = new HashSet<>();
     private final Set<WidgetId> scratchAttached = new HashSet<>();
     private final List<WidgetSlotComponent> scratchOrderedSlots = new ArrayList<>();
     private final List<WidgetRenderResult> scratchResults = new ArrayList<>();
@@ -74,13 +78,15 @@ public final class WidgetHost {
         boolean runtimePlacementDragging,
         @Nullable WidgetSessionProvider sessionProvider,
         @Nullable Map<WidgetId, Double> scrollOffsets,
-        FeatureRuntime features
+        FeatureRuntime features,
+        BooleanSupplier windowActive
     ) {
         this.definitions = List.copyOf(definitions);
         this.stateStore = stateStore;
         this.runtime = runtime;
         this.runtimePlacementDragging = runtimePlacementDragging;
         this.features = Objects.requireNonNull(features, "features");
+        this.windowActive = Objects.requireNonNull(windowActive, "windowActive");
 
         this.sessionProvider = sessionProvider;
         this.scrollOffsets = scrollOffsets;
@@ -94,8 +100,22 @@ public final class WidgetHost {
         boolean placementDragging,
         FeatureRuntime features
     ) {
+        return runtime(
+            definitions, stateStore, sessionProvider, scrollOffsets, placementDragging, features,
+            GameUtils::isWindowActive);
+    }
+
+    static WidgetHost runtime(
+        List<WidgetDefinition<?, ?, ?>> definitions,
+        WidgetStateStore stateStore,
+        WidgetSessionProvider sessionProvider,
+        Map<WidgetId, Double> scrollOffsets,
+        boolean placementDragging,
+        FeatureRuntime features,
+        BooleanSupplier windowActive
+    ) {
         return new WidgetHost(
-            definitions, stateStore, true, placementDragging, sessionProvider, scrollOffsets, features);
+            definitions, stateStore, true, placementDragging, sessionProvider, scrollOffsets, features, windowActive);
     }
 
     public static WidgetHost preview(
@@ -103,7 +123,7 @@ public final class WidgetHost {
         WidgetStateStore stateStore,
         FeatureRuntime features
     ) {
-        return new WidgetHost(definitions, stateStore, false, false, null, null, features);
+        return new WidgetHost(definitions, stateStore, false, false, null, null, features, () -> true);
     }
 
     /**
@@ -140,7 +160,11 @@ public final class WidgetHost {
         @Nullable Screen screen
     ) {
         if (this.runtime && !this.features.isActive()) {
+            this.cancelPlacementDrag();
             return List.of();
+        }
+        if (this.runtimePlacementDrag != null && !this.windowActive.getAsBoolean()) {
+            this.cancelPlacementDrag();
         }
         // Retained labels and wrapped tooltips must also be recreated when font resources change.
         if (this.textRevision != TextRenderRevision.current()) {
@@ -195,18 +219,45 @@ public final class WidgetHost {
         }
 
         this.detachMissing(attached);
+        if (this.runtimePlacementDrag != null
+            && (!this.stateStore.runtimeDragging()
+                || options.drawManagementOverlay()
+                || !this.hasMatchingRuntimeHit(this.runtimePlacementDrag))) {
+            this.cancelPlacementDrag();
+        }
 
         this.uiHost.root().synchronizeSlots(orderedSlots, geometryChanged);
         this.uiHost.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
         return results.isEmpty() ? List.of() : this.resultsView;
     }
 
+    public boolean cancelPlacementDrag() {
+        var drag = this.runtimePlacementDrag;
+        if (drag == null) {
+            return false;
+        }
+        this.runtimePlacementDrag = null;
+        this.capturedMouseButtons.remove(drag.button());
+        this.cancelledDragButtons.add(drag.button());
+        drag.restore(this.stateStore);
+        return true;
+    }
+
+    public void onFocusLost() {
+        this.cancelPlacementDrag();
+    }
+
     public void dispose() {
+        var drag = this.runtimePlacementDrag;
+        this.runtimePlacementDrag = null;
+        if (drag != null) {
+            drag.restore(this.stateStore);
+        }
         this.detachMissing(Set.of());
         this.capturedMouseButtons.clear();
+        this.cancelledDragButtons.clear();
         this.scratchResults.clear();
         this.runtimeWidgetHits.clear();
-        this.runtimePlacementDrag = null;
 
         var current = this.uiHost;
         this.uiHost = null;
@@ -221,18 +272,33 @@ public final class WidgetHost {
     }
 
     public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
+        if (this.runtimePlacementDrag != null) {
+            if (!this.acceptsInput() || !this.windowActive.getAsBoolean() || !this.stateStore.runtimeDragging()) {
+                this.cancelPlacementDrag();
+                return false;
+            }
+            if (InputCompat.isSecondaryClick(click)) {
+                this.cancelPlacementDrag();
+                this.cancelledDragButtons.add(click.button());
+                return true;
+            }
+            this.cancelledDragButtons.add(click.button());
+            return true;
+        }
+
+        this.cancelledDragButtons.remove(click.button());
         if (!this.acceptsInput()) {
             return false;
         }
 
-        if (this.canBeginRuntimePlacementDrag(click)) {
+        if (this.canBeginRuntimePlacementDrag(click) && this.windowActive.getAsBoolean()) {
             var hit = this.runtimeHitAt(click.x(), click.y());
 
             if (hit != null) {
                 var result = hit.result();
 
                 this.runtimePlacementDrag = WidgetPlacementDrag.begin(
-                    result, hit.anchorCanvas(), click.x(), click.y(), click.button());
+                    this.stateStore, result, hit.anchorCanvas(), click.x(), click.y(), click.button());
 
                 this.capturedMouseButtons.add(click.button());
 
@@ -252,13 +318,23 @@ public final class WidgetHost {
 
     public boolean mouseReleased(MouseButtonEvent click) {
         if (!this.acceptsInput()) {
-            return false;
+            this.cancelPlacementDrag();
+            return this.cancelledDragButtons.remove(click.button())
+                || this.capturedMouseButtons.remove(click.button());
         }
         if (this.runtimePlacementDrag != null && this.runtimePlacementDrag.button() == click.button()) {
+            if (!this.windowActive.getAsBoolean() || !this.stateStore.runtimeDragging()) {
+                this.cancelPlacementDrag();
+                this.cancelledDragButtons.remove(click.button());
+                return true;
+            }
             this.updateRuntimePlacement(click.x(), click.y());
             this.runtimePlacementDrag = null;
             this.capturedMouseButtons.remove(click.button());
             this.stateStore.save();
+            return true;
+        }
+        if (this.cancelledDragButtons.remove(click.button())) {
             return true;
         }
 
@@ -268,12 +344,21 @@ public final class WidgetHost {
     }
 
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
+        if (this.runtimePlacementDrag != null) {
+            if (!this.acceptsInput() || !this.windowActive.getAsBoolean() || !this.stateStore.runtimeDragging()) {
+                this.cancelPlacementDrag();
+                return true;
+            }
+            if (this.runtimePlacementDrag.button() == click.button()) {
+                this.updateRuntimePlacement(click.x(), click.y());
+                return true;
+            }
+        }
+        if (this.cancelledDragButtons.contains(click.button())) {
+            return true;
+        }
         if (!this.acceptsInput()) {
             return false;
-        }
-        if (this.runtimePlacementDrag != null && this.runtimePlacementDrag.button() == click.button()) {
-            this.updateRuntimePlacement(click.x(), click.y());
-            return true;
         }
 
         boolean captured = this.capturedMouseButtons.contains(click.button());
@@ -286,6 +371,10 @@ public final class WidgetHost {
     }
 
     public boolean keyPressed(KeyEvent input) {
+        if (this.runtimePlacementDrag != null && InputCompat.isEscapeKey(input)) {
+            this.cancelPlacementDrag();
+            return true;
+        }
         return this.acceptsInput() && this.uiHost.keyPressed(input);
     }
 
@@ -397,6 +486,17 @@ public final class WidgetHost {
         }
 
         return null;
+    }
+
+    private boolean hasMatchingRuntimeHit(WidgetPlacementDrag drag) {
+        for (int index = 0, size = this.runtimeWidgetHits.size(); index < size; index++) {
+            var result = this.runtimeWidgetHits.get(index).result();
+            if (result.definition().getId().equals(drag.definition().getId())
+                && result.placementProfile().equals(drag.placementProfile())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean canBeginRuntimePlacementDrag(MouseButtonEvent click) {

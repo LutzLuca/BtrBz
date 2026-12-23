@@ -16,12 +16,24 @@ final class WidgetManagerEditSession implements AutoCloseable {
         this.save = Objects.requireNonNull(save, "save");
     }
 
+    boolean dirty() {
+        return this.dirty;
+    }
+
     void markDirty() {
         if (this.closed) {
             throw new IllegalStateException("Widget manager edit session is closed");
         }
 
         this.dirty = true;
+    }
+
+    void restoreDirty(boolean wasDirty) {
+        if (this.closed) {
+            throw new IllegalStateException("Widget manager edit session is closed");
+        }
+
+        this.dirty = wasDirty;
     }
 
     @Override
