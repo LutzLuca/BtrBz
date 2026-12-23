@@ -13,7 +13,6 @@ import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
-import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
@@ -21,9 +20,7 @@ import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.ScreenInfo;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -95,24 +92,15 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
         }
 
         var screenInfo = ScreenTracker.get().getCurrInfo();
-        Map<TrackedOrderId, TrackedOrder> live = new HashMap<>();
-        this.trackedOrders.getTrackedOrders().forEach(order -> live.put(order.id(), order));
-
-        Map<TrackedOrderId, Long> creationSequence = new HashMap<>();
-        var canonicalOrder = this.trackedOrders.creationOrder();
-
-        for (int index = 0; index < canonicalOrder.size(); index++) {
-            creationSequence.put(canonicalOrder.get(index), (long) index);
-        }
+        var tooltipCfg = this.tooltipProvider != null ? ConfigStore.get().config().orderListTooltip : null;
 
         var orders = snapshots.stream().map(snapshot -> {
             var status = status(snapshot.status());
             var product = snapshot.product();
             var marketInfo = this.marketInfo(product, snapshot.type(), snapshot.pricePerUnit());
-            OrderTooltipData tooltip = Optional.ofNullable(live.get(snapshot.id()))
-                .filter(_ -> this.tooltipProvider != null && ConfigStore.get().config().orderListTooltip.enabled)
-                .map(order -> this.tooltipProvider.listTooltip(order, ConfigStore.get().config().orderListTooltip))
-                .orElse(OrderTooltipData.EMPTY);
+            OrderTooltipData tooltip = tooltipCfg != null && tooltipCfg.enabled
+                ? this.tooltipProvider.listTooltip(snapshot, tooltipCfg)
+                : OrderTooltipData.EMPTY;
 
             return new BazaarWidgetViewData.Order(
                 snapshot.id(),
@@ -129,7 +117,7 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
                 status,
                 marketInfo,
                 tooltip,
-                creationSequence.getOrDefault(snapshot.id(), 0L));
+                snapshot.creationSequence());
         }).toList();
 
         return new BazaarWidgetViewData.OrdersData(orders, this.trackedOrders.filledOrderCount());

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
+import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.FilledOrderInfo;
@@ -14,8 +15,7 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderHighlightManager;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipFormatter;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderListTooltipConfig;
-import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
-import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
+import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import net.minecraft.network.chat.Component;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -45,9 +45,18 @@ class OrdersWidgetDataTest {
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), 0);
         var originalThemed = themed.snapshot(session);
         var originalUnthemed = unthemed.snapshot(session);
-        var order = new TrackedOrder(new OutstandingOrderInfo(
-            ProductIdentity.fromRuntime("Diamond", "DIAMOND", null), "Diamond", OrderType.Buy, 64, 10, 640));
-        order.status = new OrderStatus.Matched();
+        var order = new TrackedOrderSnapshot(
+            TrackedOrderId.create(),
+            ProductIdentity.fromRuntime("Diamond", "DIAMOND", null),
+            "Diamond",
+            "Diamond",
+            OrderType.Buy,
+            64,
+            10,
+            new OrderStatus.Matched(),
+            -1,
+            0,
+            0L);
         var settings = new OrderListTooltipConfig();
         var tooltip = provider.listTooltip(order, settings);
 

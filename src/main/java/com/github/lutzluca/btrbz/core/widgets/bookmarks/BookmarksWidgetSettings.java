@@ -3,14 +3,14 @@ package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
 import net.minecraft.network.chat.Component;
 
 public final class BookmarksWidgetSettings {
     private BookmarksWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigBinding<BookmarksWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigHandle<BookmarksWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,

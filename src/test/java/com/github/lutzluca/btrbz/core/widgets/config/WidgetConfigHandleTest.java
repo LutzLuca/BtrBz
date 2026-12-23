@@ -1,12 +1,12 @@
 package com.github.lutzluca.btrbz.core.widgets.config;
 
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
-import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.dailylimit.DailyLimitWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetConfig;
-import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetDisplayOptions.NumberStyle;
@@ -14,16 +14,13 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-@DisplayName("Widget config binding")
-class WidgetConfigBindingTest {
+@DisplayName("Widget config handle")
+class WidgetConfigHandleTest {
     @Nested
     @DisplayName("preference resets")
     class PreferenceResets {
@@ -34,17 +31,19 @@ class WidgetConfigBindingTest {
             config.contentWidth = 91;
             config.volumes.addAll(List.of(64, 1024));
             var changes = new AtomicInteger();
-            var binding = new WidgetConfigBinding<>(handle(
+            var liveHandle = handle(
                 WidgetId.parse("btrbz:presets"), () -> config,
                 OrderPresetsWidgetConfig::new, value -> value.frame,
-                OrderPresetsWidgetConfig::resetPreferences), changes::incrementAndGet);
+                OrderPresetsWidgetConfig::resetPreferences);
+            var bound = liveHandle.bound(changes::incrementAndGet);
 
-            binding.resetPreferences();
+            bound.resetPreferences();
 
-            assertEquals(50, config.contentWidth);
-            assertEquals(5, config.visibleRows);
-            assertEquals(List.of(64, 1024), config.volumes);
-            assertEquals(1, changes.get());
+            Assertions.assertEquals(50, config.contentWidth);
+            Assertions.assertEquals(5, config.visibleRows);
+            Assertions.assertEquals(List.of(64, 1024), config.volumes);
+            Assertions.assertEquals(1, changes.get());
+            Assertions.assertEquals(1L, liveHandle.contentChanges().revision());
         }
 
         @Test
@@ -54,16 +53,16 @@ class WidgetConfigBindingTest {
             config.numberStyle = NumberStyle.Exact;
             config.usedToday = 1234;
             config.lastResetEpochDay = 99;
-            var binding = new WidgetConfigBinding<>(handle(
+            var bound = handle(
                 WidgetId.parse("btrbz:daily"), () -> config,
                 DailyLimitWidgetConfig::new, value -> value.frame,
-                DailyLimitWidgetConfig::resetPreferences), () -> {});
+                DailyLimitWidgetConfig::resetPreferences).bound(() -> {});
 
-            binding.resetPreferences();
+            bound.resetPreferences();
 
-            assertEquals(NumberStyle.Compact, config.numberStyle);
-            assertEquals(1234, config.usedToday);
-            assertEquals(99, config.lastResetEpochDay);
+            Assertions.assertEquals(NumberStyle.Compact, config.numberStyle);
+            Assertions.assertEquals(1234, config.usedToday);
+            Assertions.assertEquals(99, config.lastResetEpochDay);
         }
 
         @Test
@@ -90,20 +89,60 @@ class WidgetConfigBindingTest {
                 .build();
             var store = new WidgetStateStore(() -> widgets, () -> {});
 
-            store.resetAll(definition, false);
+            store.resetAll(definition);
 
-            assertEquals(1, handle.contentChanges().revision());
-            assertEquals(1, store.frameChanges(id).revision());
-            assertFalse(config.frame.overrideScale);
-            assertEquals(1.0, config.frame.scale);
-            assertFalse(store.hasBackgroundOverride(definition));
-            assertEquals(UiStyles.palette().panelBackground(), store.backgroundColor(definition));
-            assertEquals(220, config.contentWidth);
-            assertEquals(8, config.visibleRows);
-            assertTrue(config.showOrderCount);
-            assertEquals(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant, config.sideDisplay);
-            assertTrue(config.frame.enabled);
+            Assertions.assertEquals(1, handle.contentChanges().revision());
+            Assertions.assertEquals(1, store.frameChanges(id).revision());
+            Assertions.assertFalse(config.frame.overrideScale);
+            Assertions.assertEquals(1.0, config.frame.scale);
+            Assertions.assertFalse(store.hasBackgroundOverride(definition));
+            Assertions.assertEquals(UiStyles.palette().panelBackground(), store.backgroundColor(definition));
+            Assertions.assertEquals(220, config.contentWidth);
+            Assertions.assertEquals(8, config.visibleRows);
+            Assertions.assertTrue(config.showOrderCount);
+            Assertions.assertEquals(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant, config.sideDisplay);
+            Assertions.assertTrue(config.frame.enabled);
         }
+    }
+
+    @Test
+    @DisplayName("bound handles track config replacement and share the live change token")
+    void boundHandlesTrackReplacement() {
+        var holder = new OrderPresetsWidgetConfig[]{new OrderPresetsWidgetConfig()};
+        var changes = new AtomicInteger();
+        var live = handle(
+            WidgetId.parse("btrbz:presets"), () -> holder[0],
+            OrderPresetsWidgetConfig::new, value -> value.frame,
+            OrderPresetsWidgetConfig::resetPreferences);
+        var bound = live.bound(changes::incrementAndGet);
+
+        var replacement = new OrderPresetsWidgetConfig();
+        holder[0] = replacement;
+        bound.mutate(cfg -> cfg.contentWidth = 77);
+
+        Assertions.assertSame(replacement, bound.current());
+        Assertions.assertEquals(77, replacement.contentWidth);
+        Assertions.assertEquals(1, changes.get());
+        Assertions.assertEquals(1L, live.contentChanges().revision());
+    }
+
+    @Test
+    @DisplayName("isolated handles never mutate live config or live change tokens")
+    void isolatedHandlesNeverMutateLiveConfig() {
+        var liveConfig = new OrderPresetsWidgetConfig();
+        liveConfig.contentWidth = 88;
+        var live = handle(
+            WidgetId.parse("btrbz:presets"), () -> liveConfig,
+            OrderPresetsWidgetConfig::new, value -> value.frame,
+            OrderPresetsWidgetConfig::resetPreferences);
+        var isolated = live.isolated();
+
+        isolated.mutate(cfg -> cfg.contentWidth = 42);
+        isolated.resetPreferences();
+
+        Assertions.assertEquals(88, liveConfig.contentWidth);
+        Assertions.assertEquals(0L, live.contentChanges().revision());
+        Assertions.assertEquals(2L, isolated.contentChanges().revision());
     }
 
     private static <C> WidgetConfigHandle<C> handle(

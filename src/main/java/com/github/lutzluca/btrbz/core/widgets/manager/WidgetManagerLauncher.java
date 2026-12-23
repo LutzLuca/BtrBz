@@ -155,7 +155,6 @@ public final class WidgetManagerLauncher {
         int y = (int) Math.round(mouseY - this.pointerOffsetY - canvas.y());
         this.stateStore.setManagerLauncherPosition(
             WidgetPlacement.fromAbsolute(
-                x, y, canvas.width(), canvas.height(), this.bounds.width(), this.bounds.height()),
-            false);
+                x, y, canvas.width(), canvas.height(), this.bounds.width(), this.bounds.height()));
     }
 }

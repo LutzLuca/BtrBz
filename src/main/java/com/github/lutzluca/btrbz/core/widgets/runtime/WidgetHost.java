@@ -8,7 +8,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.widgets.ScrollOffsetView;
-import com.github.lutzluca.btrbz.core.widgets.WidgetActionHandler;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetPreview;
@@ -26,6 +25,7 @@ import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSlotComponent;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,17 +54,17 @@ public final class WidgetHost {
     private final @Nullable WidgetSessionProvider sessionProvider;
     private final @Nullable Map<WidgetId, Double> scrollOffsets;
 
-    private final Map<WidgetId, MountedWidget> mounted = new LinkedHashMap<>();
+    private final Map<WidgetId, MountedWidget<?, ?, ?>> mounted = new LinkedHashMap<>();
     private long textRevision = TextRenderRevision.current();
 
     private final Set<Integer> capturedMouseButtons = new HashSet<>();
     private final Set<WidgetId> scratchAttached = new HashSet<>();
     private final List<WidgetSlotComponent> scratchOrderedSlots = new ArrayList<>();
     private final List<WidgetRenderResult> scratchResults = new ArrayList<>();
-    private final List<RuntimeWidgetHit> scratchHits = new ArrayList<>();
+    private final List<WidgetRenderResult> resultsView = Collections.unmodifiableList(this.scratchResults);
+    private final List<RuntimeWidgetHit> runtimeWidgetHits = new ArrayList<>();
 
     private @Nullable UiHost<WidgetCanvasComponent> uiHost;
-    private List<RuntimeWidgetHit> runtimeWidgetHits = List.of();
     private @Nullable WidgetPlacementDrag runtimePlacementDrag;
 
     private WidgetHost(
@@ -106,6 +106,12 @@ public final class WidgetHost {
         return new WidgetHost(definitions, stateStore, false, false, null, null, features);
     }
 
+    /**
+     * Renders all visible widgets for the current frame.
+     *
+     * <p>The returned list is a live unmodifiable view valid until the next {@code render} or
+     * {@code prepareFrame} call on this host.
+     */
     public List<WidgetRenderResult> render(
         GuiGraphicsExtractor graphics,
         int mouseX,
@@ -148,7 +154,7 @@ public final class WidgetHost {
         var attached = this.scratchAttached;
         var orderedSlots = this.scratchOrderedSlots;
         var results = this.scratchResults;
-        var hits = this.scratchHits;
+        var hits = this.runtimeWidgetHits;
         attached.clear();
         orderedSlots.clear();
         results.clear();
@@ -169,7 +175,7 @@ public final class WidgetHost {
                 continue;
             }
 
-            var prepared = this.prepare(definition, canvas, options, useLiveData ? runtimeSession : null);
+            var prepared = this.prepareDefinition(definition, canvas, options, useLiveData ? runtimeSession : null);
 
             if (prepared == null) {
                 continue;
@@ -189,17 +195,17 @@ public final class WidgetHost {
         }
 
         this.detachMissing(attached);
-        this.runtimeWidgetHits = hits.isEmpty() ? List.of() : List.copyOf(hits);
 
         this.uiHost.root().synchronizeSlots(orderedSlots, geometryChanged);
         this.uiHost.moveAndResize(canvas.x(), canvas.y(), canvas.width(), canvas.height());
-        return results.isEmpty() ? List.of() : List.copyOf(results);
+        return results.isEmpty() ? List.of() : this.resultsView;
     }
 
     public void dispose() {
         this.detachMissing(Set.of());
         this.capturedMouseButtons.clear();
-        this.runtimeWidgetHits = List.of();
+        this.scratchResults.clear();
+        this.runtimeWidgetHits.clear();
         this.runtimePlacementDrag = null;
 
         var current = this.uiHost;
@@ -302,9 +308,8 @@ public final class WidgetHost {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private @Nullable PreparedWidget prepare(
-        WidgetDefinition definition,
+    private @Nullable PreparedWidget prepareDefinition(
+        WidgetDefinition<?, ?, ?> definition,
         WidgetCanvas screenCanvas,
         WidgetHostOptions options,
         @Nullable WidgetSession runtimeSession
@@ -312,137 +317,7 @@ public final class WidgetHost {
         try {
             var mountedWidget = this.mounted.computeIfAbsent(
                 definition.getId(), _ -> this.mount(definition));
-
-            WidgetPreview preview = null;
-
-            if (runtimeSession == null) {
-                var cachedPreview = mountedWidget.previewCache;
-
-                if (cachedPreview != null
-                    && CacheRevisions.match(cachedPreview.revisions(), mountedWidget.dependencies)) {
-                    preview = cachedPreview.preview();
-                } else {
-                    preview = this.preview(definition);
-                    mountedWidget.previewCache = new PreviewCacheEntry(
-                        CacheRevisions.capture(mountedWidget.dependencies), preview);
-                }
-            }
-
-            WidgetSession session = preview == null ? runtimeSession : preview.session();
-
-            String initialProfile = preview == null
-                ? definition.placementProfile(session)
-                : preview.placementProfile();
-            String profile = options.placementProfile(definition, initialProfile);
-
-            var cached = mountedWidget.preparedCache;
-            boolean preparedCaching = definition.isPreparedCacheEnabled();
-
-            if (preparedCaching && cached != null
-                && cached.stamp().matches(
-                    session, screenCanvas, options, profile, mountedWidget.dependencies)) {
-                return cached.prepared();
-            }
-
-            if (preparedCaching && log.isTraceEnabled()) {
-                log.trace("Widget {} prepared-cache miss: {}", definition.getId(), cached == null
-                    ? List.of(WidgetCacheMissCause.direct("cold cache"))
-                    : cached.stamp().missCauses(session, screenCanvas, options, profile, mountedWidget.dependencies));
-            }
-
-            Object data = preview == null ? definition.getDataSource().snapshot(session) : preview.data();
-            Object config = definition.config();
-            long generation = mountedWidget.generation + 1;
-
-            boolean visible = preview != null || data != null && definition.getVisibility().test(data, config, session);
-
-            // Samples supply view data only. Cache publication must match the session used for lookup.
-            WidgetSession viewSession = session;
-            if (options.drawManagementOverlay() && !visible) {
-                var sample = this.preview(definition);
-                data = sample.data();
-                viewSession = sample.session();
-                visible = true;
-            }
-
-            Consumer actions = this.runtime && !options.drawManagementOverlay()
-                ? action -> this.dispatch(mountedWidget, generation, action)
-                : _ -> {};
-
-            ((WidgetView) mountedWidget.view()).update(data, config, viewSession, actions);
-
-            var anchorCanvas = screenCanvas;
-
-            if (!visible) {
-                boolean changed = mountedWidget.slot().update(
-                    this.stateStore.backgroundColor(definition),
-                    mountedWidget.slot().localBounds(), 1, 1, 1,
-                    options.isSelected(definition), options.drawManagementOverlay(), false);
-
-                var prepared = new PreparedWidget(mountedWidget, null, anchorCanvas, changed);
-
-                this.publishPreparation(
-                    mountedWidget, preparedCaching, session, screenCanvas, options,
-                    profile, generation, prepared);
-                return prepared;
-            }
-
-            double minimumScale = WidgetScaleResolver.MIN_SCALE;
-            double requestedScale = Math.max(this.stateStore.requestedScale(definition), minimumScale);
-            double scale = WidgetScaleResolver.fitToCanvas(
-                requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
-                definition.getMinWidth(), definition.getMinHeight());
-
-            var component = mountedWidget.component();
-
-            var availableSpace = UiSize.of(
-                Math.max(1, (int) Math.floor(anchorCanvas.width() / scale)),
-                Math.max(1, (int) Math.floor(anchorCanvas.height() / scale)));
-            ((WidgetView) mountedWidget.view()).updateLayout(WidgetChrome.contentSpace(availableSpace));
-            var measured = component.measure(availableSpace);
-
-            int logicalWidth = Math.max(definition.getMinWidth(), measured.width());
-            int logicalHeight = Math.max(definition.getMinHeight(), measured.height());
-
-            scale = WidgetScaleResolver.fitToCanvas(
-                requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
-                logicalWidth, logicalHeight);
-
-            if (!WidgetScaleResolver.fitsCanvas(
-                scale, anchorCanvas.width(), anchorCanvas.height(), logicalWidth, logicalHeight)) {
-                mountedWidget.clearPreparation();
-                return null;
-            }
-
-            int scaledWidth = Math.max(1, (int) Math.ceil(logicalWidth * scale));
-            int scaledHeight = Math.max(1, (int) Math.ceil(logicalHeight * scale));
-
-            var resolved = this.stateStore.placement(definition, profile).resolve(
-                anchorCanvas.width(), anchorCanvas.height(), scaledWidth, scaledHeight);
-
-            var localBounds = new WidgetBounds(
-                anchorCanvas.x() - screenCanvas.x() + resolved.x(),
-                anchorCanvas.y() - screenCanvas.y() + resolved.y(),
-                resolved.width(), resolved.height());
-
-            boolean changed = mountedWidget.slot().update(
-                this.stateStore.backgroundColor(definition),
-                localBounds, logicalWidth, logicalHeight, scale,
-                options.isSelected(definition), options.drawManagementOverlay(), true);
-
-            var result = new WidgetRenderResult(
-                definition, profile,
-                new WidgetBounds(
-                    screenCanvas.x() + localBounds.x(), screenCanvas.y() + localBounds.y(),
-                    localBounds.width(), localBounds.height()),
-                logicalWidth, logicalHeight, scale);
-
-            var prepared = new PreparedWidget(mountedWidget, result, anchorCanvas, changed);
-
-            this.publishPreparation(
-                mountedWidget, preparedCaching, session, screenCanvas, options,
-                profile, generation, prepared);
-            return prepared;
+            return mountedWidget.prepare(this, screenCanvas, options, runtimeSession);
         } catch (Exception exception) {
             log.warn("Widget {} failed during retained update", definition.getId(), exception);
             this.detach(definition.getId());
@@ -450,41 +325,8 @@ public final class WidgetHost {
         }
     }
 
-    private void publishPreparation(
-        MountedWidget mountedWidget,
-        boolean preparedCaching,
-        WidgetSession session,
-        WidgetCanvas canvas,
-        WidgetHostOptions options,
-        String placementProfile,
-        long generation,
-        PreparedWidget prepared
-    ) {
-        CacheRevisions.Snapshot revisions = CacheRevisions.capture(mountedWidget.dependencies);
-
-        mountedWidget.generation = generation;
-        mountedWidget.preparedSessionId = session.id();
-        mountedWidget.preparedSessionContextRevision = session.contextRevision();
-        mountedWidget.preparedDependencyRevisions = revisions;
-
-        mountedWidget.preparedCache = preparedCaching
-            ? new PreparedCacheEntry(
-                new PreparedCacheStamp(
-                    session.id(), session.contextRevision(),
-                    canvas.x(), canvas.y(), canvas.width(), canvas.height(), options,
-                    placementProfile, revisions, TextRenderRevision.current()),
-                prepared.withoutGeometryChange())
-            : null;
-    }
-
-    @SuppressWarnings({"rawtypes"})
-    private WidgetPreview preview(WidgetDefinition definition) {
-        return (WidgetPreview) Objects.requireNonNull(definition.getPreview().get(), "widget preview");
-    }
-
-    @SuppressWarnings({"rawtypes"})
-    private MountedWidget mount(WidgetDefinition definition) {
-        WidgetView view = (WidgetView) definition.getViewFactory().get();
+    private <D, C, A> MountedWidget<D, C, A> mount(WidgetDefinition<D, C, A> definition) {
+        WidgetView<D, C, A> view = definition.getViewFactory().get();
 
         if (this.scrollOffsets != null && view instanceof ScrollOffsetView scrollView) {
             scrollView.scrollOffset(this.scrollOffsets.getOrDefault(definition.getId(), 0.0));
@@ -504,30 +346,7 @@ public final class WidgetHost {
             ? definition.getCacheDependencies().and(frameDependencies)
             : frameDependencies;
 
-        return new MountedWidget(definition, view, component, slot, dependencies);
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private void dispatch(MountedWidget mountedWidget, long generation, Object action) {
-        if (!this.features.isActive() || generation != mountedWidget.generation
-            || !CacheRevisions.match(
-                mountedWidget.preparedDependencyRevisions, mountedWidget.dependencies)) {
-            return;
-        }
-
-        var current = this.currentSession(GameUtils.screen());
-
-        if (mountedWidget.preparedSessionId != current.id()
-            || mountedWidget.preparedSessionContextRevision != current.contextRevision()) {
-            return;
-        }
-
-        try {
-            ((WidgetActionHandler) mountedWidget.definition.getActionHandler())
-                .handle(action, current);
-        } catch (Exception exception) {
-            log.warn("Widget action failed for {}", mountedWidget.definition.getId(), exception);
-        }
+        return new MountedWidget<>(definition, view, component, slot, dependencies);
     }
 
     private void detachMissing(Set<WidgetId> attached) {
@@ -589,19 +408,19 @@ public final class WidgetHost {
 
     private void updateRuntimePlacement(double mouseX, double mouseY) {
         if (this.runtimePlacementDrag != null) {
-            this.runtimePlacementDrag.apply(this.stateStore, mouseX, mouseY, false);
+            this.runtimePlacementDrag.apply(this.stateStore, mouseX, mouseY);
         }
     }
 
-    private static final class MountedWidget {
-        private final WidgetDefinition<?, ?, ?> definition;
-        private final WidgetView<?, ?, ?> view;
+    private static final class MountedWidget<D, C, A> {
+        private final WidgetDefinition<D, C, A> definition;
+        private final WidgetView<D, C, A> view;
         private final UiNode component;
         private final WidgetSlotComponent slot;
 
         private final CacheDependencies dependencies;
         private @Nullable PreparedCacheEntry preparedCache;
-        private @Nullable PreviewCacheEntry previewCache;
+        private @Nullable PreviewCacheEntry<D> previewCache;
 
         private CacheRevisions.Snapshot preparedDependencyRevisions = CacheRevisions.capture(CacheDependencies.none());
         private long preparedSessionId = Long.MIN_VALUE;
@@ -609,8 +428,8 @@ public final class WidgetHost {
         private long generation;
 
         private MountedWidget(
-            WidgetDefinition<?, ?, ?> definition,
-            WidgetView<?, ?, ?> view,
+            WidgetDefinition<D, C, A> definition,
+            WidgetView<D, C, A> view,
             UiNode component,
             WidgetSlotComponent slot,
             CacheDependencies dependencies
@@ -619,20 +438,193 @@ public final class WidgetHost {
             this.view = view;
             this.component = component;
             this.slot = slot;
-
             this.dependencies = dependencies;
         }
 
-        private WidgetView<?, ?, ?> view() {
+        private WidgetView<D, C, A> view() {
             return this.view;
-        }
-
-        private UiNode component() {
-            return this.component;
         }
 
         private WidgetSlotComponent slot() {
             return this.slot;
+        }
+
+        private @Nullable PreparedWidget prepare(
+            WidgetHost host,
+            WidgetCanvas screenCanvas,
+            WidgetHostOptions options,
+            @Nullable WidgetSession runtimeSession
+        ) {
+            WidgetPreview<D> preview = null;
+            if (runtimeSession == null) {
+                var cachedPreview = this.previewCache;
+                if (cachedPreview != null
+                    && CacheRevisions.match(cachedPreview.revisions(), this.dependencies)) {
+                    preview = cachedPreview.preview();
+                } else {
+                    preview = this.preview();
+                    this.previewCache = new PreviewCacheEntry<>(
+                        CacheRevisions.capture(this.dependencies), preview);
+                }
+            }
+
+            WidgetSession session = preview == null ? runtimeSession : preview.session();
+            String initialProfile = preview == null
+                ? this.definition.placementProfile(session)
+                : preview.placementProfile();
+            String profile = options.placementProfile(this.definition, initialProfile);
+
+            var cached = this.preparedCache;
+            boolean preparedCaching = this.definition.isPreparedCacheEnabled();
+
+            if (preparedCaching && cached != null
+                && cached.stamp().matches(session, screenCanvas, options, profile, this.dependencies)) {
+                return cached.prepared();
+            }
+
+            if (preparedCaching && log.isTraceEnabled()) {
+                log.trace("Widget {} prepared-cache miss: {}", this.definition.getId(), cached == null
+                    ? List.of(WidgetCacheMissCause.direct("cold cache"))
+                    : cached.stamp().missCauses(session, screenCanvas, options, profile, this.dependencies));
+            }
+
+            D data = preview == null ? this.definition.getDataSource().snapshot(session) : preview.data();
+            C config = this.definition.config();
+            long nextGeneration = this.generation + 1;
+
+            boolean visible = preview != null
+                || data != null && this.definition.getVisibility().test(data, config, session);
+
+            // Samples supply view data only. Cache publication must match the session used for lookup.
+            WidgetSession viewSession = session;
+            if (options.drawManagementOverlay() && !visible) {
+                var sample = this.preview();
+                data = sample.data();
+                viewSession = sample.session();
+                visible = true;
+            }
+
+            Consumer<A> actions = host.runtime && !options.drawManagementOverlay()
+                ? action -> this.dispatch(host, nextGeneration, action)
+                : _ -> {};
+
+            this.view.update(data, config, viewSession, actions);
+
+            var anchorCanvas = screenCanvas;
+
+            if (!visible) {
+                boolean changed = this.slot.update(
+                    host.stateStore.backgroundColor(this.definition),
+                    this.slot.localBounds(), 1, 1, 1,
+                    options.isSelected(this.definition), options.drawManagementOverlay(), false);
+
+                var prepared = new PreparedWidget(this, null, anchorCanvas, changed);
+                this.publishPreparation(
+                    preparedCaching, session, screenCanvas, options, profile, nextGeneration, prepared);
+                return prepared;
+            }
+
+            double minimumScale = WidgetScaleResolver.MIN_SCALE;
+            double requestedScale = Math.max(host.stateStore.requestedScale(this.definition), minimumScale);
+            double scale = WidgetScaleResolver.fitToCanvas(
+                requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
+                this.definition.getMinWidth(), this.definition.getMinHeight());
+
+            var availableSpace = UiSize.of(
+                Math.max(1, (int) Math.floor(anchorCanvas.width() / scale)),
+                Math.max(1, (int) Math.floor(anchorCanvas.height() / scale)));
+            this.view.updateLayout(WidgetChrome.contentSpace(availableSpace));
+            var measured = this.component.measure(availableSpace);
+
+            int logicalWidth = Math.max(this.definition.getMinWidth(), measured.width());
+            int logicalHeight = Math.max(this.definition.getMinHeight(), measured.height());
+
+            scale = WidgetScaleResolver.fitToCanvas(
+                requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
+                logicalWidth, logicalHeight);
+
+            if (!WidgetScaleResolver.fitsCanvas(
+                scale, anchorCanvas.width(), anchorCanvas.height(), logicalWidth, logicalHeight)) {
+                this.clearPreparation();
+                return null;
+            }
+
+            int scaledWidth = Math.max(1, (int) Math.ceil(logicalWidth * scale));
+            int scaledHeight = Math.max(1, (int) Math.ceil(logicalHeight * scale));
+
+            var resolved = host.stateStore.placement(this.definition, profile).resolve(
+                anchorCanvas.width(), anchorCanvas.height(), scaledWidth, scaledHeight);
+
+            var localBounds = new WidgetBounds(
+                anchorCanvas.x() - screenCanvas.x() + resolved.x(),
+                anchorCanvas.y() - screenCanvas.y() + resolved.y(),
+                resolved.width(), resolved.height());
+
+            boolean changed = this.slot.update(
+                host.stateStore.backgroundColor(this.definition),
+                localBounds, logicalWidth, logicalHeight, scale,
+                options.isSelected(this.definition), options.drawManagementOverlay(), true);
+
+            var result = new WidgetRenderResult(
+                this.definition, profile,
+                new WidgetBounds(
+                    screenCanvas.x() + localBounds.x(), screenCanvas.y() + localBounds.y(),
+                    localBounds.width(), localBounds.height()),
+                logicalWidth, logicalHeight, scale);
+
+            var prepared = new PreparedWidget(this, result, anchorCanvas, changed);
+            this.publishPreparation(
+                preparedCaching, session, screenCanvas, options, profile, nextGeneration, prepared);
+            return prepared;
+        }
+
+        private void publishPreparation(
+            boolean preparedCaching,
+            WidgetSession session,
+            WidgetCanvas canvas,
+            WidgetHostOptions options,
+            String placementProfile,
+            long nextGeneration,
+            PreparedWidget prepared
+        ) {
+            CacheRevisions.Snapshot revisions = CacheRevisions.capture(this.dependencies);
+
+            this.generation = nextGeneration;
+            this.preparedSessionId = session.id();
+            this.preparedSessionContextRevision = session.contextRevision();
+            this.preparedDependencyRevisions = revisions;
+
+            this.preparedCache = preparedCaching
+                ? new PreparedCacheEntry(
+                    new PreparedCacheStamp(
+                        session.id(), session.contextRevision(),
+                        canvas.x(), canvas.y(), canvas.width(), canvas.height(), options,
+                        placementProfile, revisions, TextRenderRevision.current()),
+                    prepared.withoutGeometryChange())
+                : null;
+        }
+
+        private WidgetPreview<D> preview() {
+            return Objects.requireNonNull(this.definition.getPreview().get(), "widget preview");
+        }
+
+        private void dispatch(WidgetHost host, long expectedGeneration, A action) {
+            if (!host.features.isActive() || expectedGeneration != this.generation
+                || !CacheRevisions.match(this.preparedDependencyRevisions, this.dependencies)) {
+                return;
+            }
+
+            var current = host.currentSession(GameUtils.screen());
+            if (this.preparedSessionId != current.id()
+                || this.preparedSessionContextRevision != current.contextRevision()) {
+                return;
+            }
+
+            try {
+                this.definition.getActionHandler().handle(action, current);
+            } catch (Exception exception) {
+                log.warn("Widget action failed for {}", this.definition.getId(), exception);
+            }
         }
 
         private void clearPreparation() {
@@ -646,10 +638,10 @@ public final class WidgetHost {
 
     private record PreparedCacheEntry(PreparedCacheStamp stamp, PreparedWidget prepared) {}
 
-    private record PreviewCacheEntry(CacheRevisions.Snapshot revisions, WidgetPreview<?> preview) {}
+    private record PreviewCacheEntry<D>(CacheRevisions.Snapshot revisions, WidgetPreview<D> preview) {}
 
     private record PreparedWidget(
-        MountedWidget mounted,
+        MountedWidget<?, ?, ?> mounted,
         @Nullable WidgetRenderResult result,
         WidgetCanvas anchorCanvas,
         boolean geometryChanged

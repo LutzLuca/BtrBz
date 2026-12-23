@@ -58,6 +58,7 @@ public final class WidgetEditor {
     private boolean collapsed;
     private List<WidgetDefinition<?, ?, ?>> editableWidgets = List.of();
     private @Nullable WidgetId selectedWidget;
+    private @Nullable WidgetHostOptions cachedHostOptions;
     private @Nullable WidgetManagerEditSession editSession;
 
     private @Nullable UiHost<UiFlow> statusBarHost;
@@ -134,6 +135,7 @@ public final class WidgetEditor {
         } else if (this.selectedWidget == null || !this.containsWidget(this.selectedWidget)) {
             this.selectedWidget = this.editableWidgets.isEmpty() ? null : this.editableWidgets.getFirst().getId();
         }
+        this.cachedHostOptions = null;
 
         this.rebuildInspector();
         this.rebuildStatusBar(false);
@@ -158,6 +160,7 @@ public final class WidgetEditor {
         this.selectedWidget = null;
         this.editableWidgets = List.of();
         this.profileOverrides.clear();
+        this.cachedHostOptions = null;
         this.lastResults = List.of();
         this.collapsed = false;
         this.activeDrag = null;
@@ -173,7 +176,11 @@ public final class WidgetEditor {
     }
 
     public WidgetHostOptions hostOptions() {
-        return WidgetHostOptions.management(this.selectedWidget, this.canvasVisibleWidgets, this.profileOverrides);
+        if (this.cachedHostOptions == null) {
+            this.cachedHostOptions = WidgetHostOptions.management(
+                this.selectedWidget, this.canvasVisibleWidgets, this.profileOverrides);
+        }
+        return this.cachedHostOptions;
     }
 
     public void renderOverlay(
@@ -238,11 +245,7 @@ public final class WidgetEditor {
             var hit = this.hitResult(event.x(), event.y());
             if (hit != null) {
                 var id = hit.definition().getId();
-                if (!id.equals(this.selectedWidget)) {
-                    this.resetArmed = false;
-                    this.selectedWidget = id;
-                    this.rebuildInspector();
-                }
+                this.selectWidget(id);
                 this.dragGesture.begin(event.x(), event.y());
                 this.activeDrag = WidgetPlacementDrag.begin(
                     hit, this.lastCanvas, event.x(), event.y(), event.button());
@@ -260,7 +263,7 @@ public final class WidgetEditor {
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             if (this.dragGesture.update(event.x(), event.y())) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y(), false);
+                this.activeDrag.apply(this.stateStore, event.x(), event.y());
                 this.markDirty();
             }
             return true;
@@ -287,7 +290,7 @@ public final class WidgetEditor {
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             boolean moved = this.dragGesture.end();
             if (moved) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y(), false);
+                this.activeDrag.apply(this.stateStore, event.x(), event.y());
                 this.markDirty();
             }
             this.activeDrag = null;
@@ -364,6 +367,15 @@ public final class WidgetEditor {
             return true;
         }
         return this.modalInPlace;
+    }
+
+    private void selectWidget(WidgetId id) {
+        if (!id.equals(this.selectedWidget)) {
+            this.resetArmed = false;
+            this.selectedWidget = id;
+            this.cachedHostOptions = null;
+            this.rebuildInspector();
+        }
     }
 
     private void markDirty() {
@@ -529,11 +541,7 @@ public final class WidgetEditor {
 
         @Override
         public void onSelectWidget(WidgetId id) {
-            if (!id.equals(WidgetEditor.this.selectedWidget)) {
-                WidgetEditor.this.resetArmed = false;
-                WidgetEditor.this.selectedWidget = id;
-                WidgetEditor.this.rebuildInspector();
-            }
+            WidgetEditor.this.selectWidget(id);
         }
 
         @Override
@@ -541,19 +549,21 @@ public final class WidgetEditor {
             if (!WidgetEditor.this.canvasVisibleWidgets.remove(id)) {
                 WidgetEditor.this.canvasVisibleWidgets.add(id);
             }
+            WidgetEditor.this.cachedHostOptions = null;
             WidgetEditor.this.rebuildInspector();
         }
 
         @Override
         public void onSelectProfile(WidgetId id, String profile) {
             WidgetEditor.this.profileOverrides.put(id, profile);
+            WidgetEditor.this.cachedHostOptions = null;
             WidgetEditor.this.rebuildInspector();
         }
 
         @Override
         public void onResetAllClicked(WidgetDefinition<?, ?, ?> selected) {
             if (WidgetEditor.this.resetArmed) {
-                WidgetEditor.this.stateStore.resetAll(selected, false);
+                WidgetEditor.this.stateStore.resetAll(selected);
                 WidgetEditor.this.markDirty();
             }
             WidgetEditor.this.resetArmed = !WidgetEditor.this.resetArmed;

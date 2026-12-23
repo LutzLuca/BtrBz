@@ -146,8 +146,7 @@ final class StorySurfaces {
                         (this.width - result.bounds().width()) / 2,
                         (this.height - result.bounds().height()) / 2,
                         this.width, this.height,
-                        result.bounds().width(), result.bounds().height()),
-                    false);
+                        result.bounds().width(), result.bounds().height()));
                 this.centered = true;
                 this.frames = 0;
                 return;
@@ -344,7 +343,7 @@ final class StorySurfaces {
                 Component.literal(this.definition.getDisplayName()).withStyle(UiStyles.heading()),
                 UiTokens.colors().textPrimary());
             root.child(title);
-            var panel = this.definition.settingsPanel(() -> {});
+            var panel = this.definition.isolatedSettingsPanel();
             var content = panel == null
                 ? new UiLabel(Component.literal("No content settings"), UiTokens.colors().textSecondary()) : panel;
             root.child(new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), content));

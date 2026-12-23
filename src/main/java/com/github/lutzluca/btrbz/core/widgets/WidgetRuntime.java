@@ -50,7 +50,6 @@ public final class WidgetRuntime {
         FeatureRuntime runtime
     ) {
         this.registry = Objects.requireNonNull(registry, "registry");
-        this.registry.freeze();
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.sessionProvider = Objects.requireNonNull(sessionProvider, "sessionProvider");
         this.runtime = Objects.requireNonNull(runtime, "runtime");

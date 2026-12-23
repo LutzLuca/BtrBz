@@ -8,6 +8,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
 import com.github.lutzluca.btrbz.core.widgets.WidgetRuntime;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import dev.isxander.yacl3.api.ConfigCategory;
 import dev.isxander.yacl3.api.ButtonOption;
@@ -183,7 +184,7 @@ public class ConfigScreen {
             .text(Component.literal("Reset"))
             .description(ConfigUi.createDescription(
                 "Restore the Bazaar quick-access button to its default position."))
-            .action((_, _) -> this.widgetRuntime.stateStore().resetManagerLauncherPosition(true))
+            .action((_, _) -> this.widgetRuntime.stateStore().commit(WidgetStateStore::resetManagerLauncherPosition))
             .build();
 
         return List.of(openManager, resetPosition);

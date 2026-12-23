@@ -131,7 +131,8 @@ public final class ItemInfoPreviewFixtures {
                 202_203.4,
                 new OrderStatus.Matched(),
                 10,
-                64));
+                64,
+                0L));
 
         return new ItemInfoScreen(parent, market, session, config, () -> {}, () -> orders, hints, "", tab);
     }

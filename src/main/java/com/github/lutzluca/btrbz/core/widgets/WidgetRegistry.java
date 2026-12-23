@@ -1,43 +1,44 @@
 package com.github.lutzluca.btrbz.core.widgets;
 
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+/** Immutable ordered catalog of registered BtrBz widgets. */
 public final class WidgetRegistry {
-    private final List<WidgetDefinition<?, ?, ?>> definitions = new ArrayList<>();
-    private final Map<WidgetId, WidgetDefinition<?, ?, ?>> byId = new LinkedHashMap<>();
-    private boolean frozen;
+    private final List<WidgetDefinition<?, ?, ?>> definitions;
+    private final Map<WidgetId, WidgetDefinition<?, ?, ?>> byId;
 
-    public void register(WidgetDefinition<?, ?, ?>... definitions) {
-        if (this.frozen) {
-            throw new IllegalStateException("Widget registry is finalized");
-        }
-
+    private WidgetRegistry(List<WidgetDefinition<?, ?, ?>> definitions) {
         Objects.requireNonNull(definitions, "definitions");
+        var ordered = new LinkedHashMap<WidgetId, WidgetDefinition<?, ?, ?>>(definitions.size());
         for (var definition : definitions) {
             Objects.requireNonNull(definition, "definition");
-
-            if (this.byId.putIfAbsent(definition.getId(), definition) != null) {
+            if (ordered.putIfAbsent(definition.getId(), definition) != null) {
                 throw new IllegalArgumentException("Widget already registered: " + definition.getId());
             }
-
-            this.definitions.add(definition);
         }
+        this.definitions = List.copyOf(definitions);
+        this.byId = Collections.unmodifiableMap(ordered);
+    }
+
+    public static WidgetRegistry of(WidgetDefinition<?, ?, ?>... definitions) {
+        Objects.requireNonNull(definitions, "definitions");
+        return new WidgetRegistry(List.of(definitions));
+    }
+
+    public static WidgetRegistry of(List<WidgetDefinition<?, ?, ?>> definitions) {
+        return new WidgetRegistry(definitions);
     }
 
     public List<WidgetDefinition<?, ?, ?>> all() {
-        return List.copyOf(this.definitions);
+        return this.definitions;
     }
 
     public Optional<WidgetDefinition<?, ?, ?>> find(WidgetId id) {
         return Optional.ofNullable(this.byId.get(id));
-    }
-
-    void freeze() {
-        this.frozen = true;
     }
 }

@@ -281,7 +281,7 @@ final class WidgetInspectorPanel {
             Component.literal("Enabled"),
             this.stateStore.isActive(selected),
             checked -> {
-                this.stateStore.setActive(selected, checked, false);
+                this.stateStore.setActive(selected, checked);
                 this.callbacks.onStateChanged(true);
             });
         enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported screens."));
@@ -309,7 +309,7 @@ final class WidgetInspectorPanel {
             Component.literal("Custom scale"),
             customScale,
             checked -> {
-                this.stateStore.setWidgetScaleOverride(selected, checked, false);
+                this.stateStore.setWidgetScaleOverride(selected, checked);
                 this.callbacks.onStateChanged(true);
             });
         this.registerFocus("selected.customScale", overrideToggle);
@@ -323,7 +323,7 @@ final class WidgetInspectorPanel {
                 this.stateStore.widgetScale(selected),
                 value -> Component.literal(String.format(Locale.ROOT, "Scale %.2fx", value)),
                 value -> {
-                    this.stateStore.setWidgetScale(selected, value, false);
+                    this.stateStore.setWidgetScale(selected, value);
                     this.callbacks.onStateChanged(false);
                 });
             this.registerFocus("selected.scale", scaleSlider);
@@ -337,11 +337,11 @@ final class WidgetInspectorPanel {
             this.stateStore.hasBackgroundOverride(selected),
             () -> this.stateStore.backgroundColor(selected),
             enabled -> {
-                this.stateStore.setBackgroundOverride(selected, enabled, false);
+                this.stateStore.setBackgroundOverride(selected, enabled);
                 this.callbacks.onStateChanged(true);
             },
             argb -> {
-                this.stateStore.setBackgroundColor(selected, argb, false);
+                this.stateStore.setBackgroundColor(selected, argb);
                 this.callbacks.onStateChanged(false);
             },
             this::registerFocus);
@@ -357,7 +357,7 @@ final class WidgetInspectorPanel {
 
         var resetRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(4);
         var resetPos = UiKitButton.text("Reset pos", () -> {
-            this.stateStore.resetPlacement(selected, currentProfile, false);
+            this.stateStore.resetPlacement(selected, currentProfile);
             this.callbacks.onStateChanged(false);
         });
         resetPos.horizontalSizing(UiSizing.expand(50));
@@ -387,7 +387,7 @@ final class WidgetInspectorPanel {
             this.stateStore.globalFineTuneScale(),
             value -> Component.literal(String.format(Locale.ROOT, "Global scale %.2fx", value)),
             value -> {
-                this.stateStore.setGlobalFineTuneScale(value, false);
+                this.stateStore.setGlobalFineTuneScale(value);
                 this.callbacks.onStateChanged(false);
             });
         this.registerFocus("global.scale", globalScale);
@@ -397,7 +397,7 @@ final class WidgetInspectorPanel {
             Component.literal("Alt-drag in Bazaar"),
             this.stateStore.runtimeDragging(),
             checked -> {
-                this.stateStore.setRuntimeDragging(checked, false);
+                this.stateStore.setRuntimeDragging(checked);
                 this.callbacks.onStateChanged(false);
             });
         this.registerFocus("global.altDrag", altDrag);
@@ -410,7 +410,7 @@ final class WidgetInspectorPanel {
             this.stateStore.managerLauncherScale(),
             value -> Component.literal(String.format(Locale.ROOT, "Launcher scale %.2fx", value)),
             value -> {
-                this.stateStore.setManagerLauncherScale(value, false);
+                this.stateStore.setManagerLauncherScale(value);
                 this.callbacks.onStateChanged(false);
             });
         launcherScale.visible(this.stateStore.managerLauncherVisible());
@@ -420,7 +420,7 @@ final class WidgetInspectorPanel {
             Component.literal("Show edit launcher"),
             this.stateStore.managerLauncherVisible(),
             checked -> {
-                this.stateStore.setManagerLauncherVisible(checked, false);
+                this.stateStore.setManagerLauncherVisible(checked);
                 launcherScale.visible(checked);
                 this.callbacks.onStateChanged(false);
             });
@@ -435,11 +435,11 @@ final class WidgetInspectorPanel {
             this.stateStore.hasGlobalBackgroundOverride(),
             this.stateStore::globalBackgroundColor,
             enabled -> {
-                this.stateStore.setGlobalBackgroundOverride(enabled, false);
+                this.stateStore.setGlobalBackgroundOverride(enabled);
                 this.callbacks.onStateChanged(true);
             },
             argb -> {
-                this.stateStore.setGlobalBackgroundColor(argb, false);
+                this.stateStore.setGlobalBackgroundColor(argb);
                 this.callbacks.onStateChanged(false);
             },
             this::registerFocus);

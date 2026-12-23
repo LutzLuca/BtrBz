@@ -3,9 +3,11 @@ package com.github.lutzluca.btrbz.core.widgets.manager;
 import com.github.lutzluca.btrbz.core.widgets.TestWidgetDefinitions;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
+import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -61,5 +63,25 @@ final class WidgetInspectorPanelFocusTest {
         Assertions.assertNotSame(resetAll, confirmReset);
         Assertions.assertSame(confirmReset, hostAfter.focused());
         Assertions.assertTrue(hostAfter.isKeyboardFocusVisible());
+    }
+
+    @Test
+    void editorCachesHostOptionsAcrossFramesUntilEditorStateChanges() {
+        var first = TestWidgetDefinitions.stub("btrbz:first");
+        var second = TestWidgetDefinitions.stub("btrbz:second");
+        var registry = WidgetRegistry.of(first, second);
+        var stateStore = WidgetStateStore.isolated(new WidgetsConfig());
+        var editor = new WidgetEditor(registry, stateStore, false, () -> {});
+
+        editor.open(List.of(first, second), Map.of(first.getId(), "default"), first.getId());
+        var initial = editor.hostOptions();
+        Assertions.assertSame(initial, editor.hostOptions());
+
+        editor.open(List.of(first, second), Map.of(first.getId(), "sign"), second.getId());
+        var updated = editor.hostOptions();
+        Assertions.assertNotSame(initial, updated);
+        Assertions.assertSame(updated, editor.hostOptions());
+        Assertions.assertEquals(second.getId(), updated.selectedWidget());
+        Assertions.assertEquals("sign", updated.placementProfiles().get(first.getId()));
     }
 }

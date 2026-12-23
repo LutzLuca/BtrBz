@@ -275,7 +275,7 @@ public final class UiStorybookScreen extends UiScreen {
                     card.child(new UiLabel(
                         Component.literal(widget.getDisplayName()).withStyle(UiStyles.heading()),
                         UiTokens.colors().textPrimary()));
-                    var panel = widget.settingsPanel(() -> {});
+                    var panel = widget.isolatedSettingsPanel();
                     card.child(panel == null
                         ? new UiLabel(Component.literal("No content settings"), UiTokens.colors().textSecondary())
                         : panel);
@@ -323,8 +323,7 @@ public final class UiStorybookScreen extends UiScreen {
                     (stageWidth - result.bounds().width()) / 2,
                     (stageHeight - result.bounds().height()) / 2,
                     stageWidth, stageHeight,
-                    result.bounds().width(), result.bounds().height()),
-                false);
+                    result.bounds().width(), result.bounds().height()));
             this.stageCentered = true;
         }
         if (this.stageEditor != null) {
@@ -377,7 +376,7 @@ public final class UiStorybookScreen extends UiScreen {
         if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
             boolean moved = this.stageDragGesture.end();
             if (moved && this.stageState != null) {
-                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y(), false);
+                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y());
             }
             this.stagePlacementDrag = null;
             this.stageMouseCaptured = false;
@@ -399,7 +398,7 @@ public final class UiStorybookScreen extends UiScreen {
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
             if (this.stageDragGesture.update(click.x(), click.y()) && this.stageState != null) {
-                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y(), false);
+                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y());
             }
             return true;
         }

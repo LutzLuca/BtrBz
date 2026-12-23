@@ -9,7 +9,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
@@ -23,7 +23,7 @@ import net.minecraft.network.chat.Component;
 public final class OrderPresetsWidgetSettings {
     private OrderPresetsWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigBinding<OrderPresetsWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigHandle<OrderPresetsWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,

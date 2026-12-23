@@ -2,13 +2,13 @@ package com.github.lutzluca.btrbz.core.widgets.hud;
 
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
 
 public final class BazaarOrdersWidgetSettings {
     private BazaarOrdersWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigBinding<BazaarOrdersWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigHandle<BazaarOrdersWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
         populate(panel, binding);
 
@@ -17,7 +17,7 @@ public final class BazaarOrdersWidgetSettings {
 
     private static void populate(
         UiFlow panel,
-        WidgetConfigBinding<BazaarOrdersWidgetConfig> binding
+        WidgetConfigHandle<BazaarOrdersWidgetConfig> binding
     ) {
         panel.clearChildren();
 

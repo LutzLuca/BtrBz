@@ -2,13 +2,13 @@ package com.github.lutzluca.btrbz.core.widgets.productcontext;
 
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigBinding;
+import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
 
 public final class ProductContextWidgetSettings {
     private ProductContextWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigBinding<ProductContextWidgetConfig> binding) {
+    public static UiNode create(WidgetConfigHandle<ProductContextWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
         var detailedOptions = WidgetSettingsPanel.panel();
 
@@ -39,7 +39,7 @@ public final class ProductContextWidgetSettings {
 
     private static void populateDetailed(
         UiFlow detailedOptions,
-        WidgetConfigBinding<ProductContextWidgetConfig> binding
+        WidgetConfigHandle<ProductContextWidgetConfig> binding
     ) {
         detailedOptions.clearChildren();
         boolean detailed = binding.current().mode == ProductContextWidgetConfig.Mode.Detailed;

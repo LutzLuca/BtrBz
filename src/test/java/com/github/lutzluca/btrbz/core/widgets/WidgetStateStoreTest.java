@@ -21,13 +21,15 @@ class WidgetStateStoreTest {
         var saves = new AtomicInteger();
         var store = new WidgetStateStore(() -> config, saves::incrementAndGet);
 
-        store.setManagerPanelWidth(190, true);
-        store.setManagerPanelHeightPercent(70, true);
-        store.setRuntimeDragging(true, true);
-        store.setManagerLauncherVisible(false, true);
-        store.setManagerLauncherScale(1.4, true);
+        store.setManagerPanelWidth(190);
+        store.setManagerPanelHeightPercent(70);
+        store.setRuntimeDragging(true);
+        store.setManagerLauncherVisible(false);
+        store.setManagerLauncherScale(1.4);
         var launcherPosition = WidgetPlacement.topLeft(0.4, 0.2);
-        store.setManagerLauncherPosition(launcherPosition, true);
+        store.setManagerLauncherPosition(launcherPosition);
+        Assertions.assertEquals(0, saves.get());
+        store.save();
 
         Assertions.assertEquals(190, config.managerPanelWidth);
         Assertions.assertEquals(70, config.managerPanelHeightPercent);
@@ -36,11 +38,11 @@ class WidgetStateStoreTest {
         Assertions.assertEquals(1.4, config.managerLauncherScale);
         Assertions.assertEquals(1.4, store.managerLauncherScale());
         Assertions.assertEquals(launcherPosition, config.managerLauncherPosition);
-        Assertions.assertEquals(6, saves.get());
+        Assertions.assertEquals(1, saves.get());
 
-        store.setManagerLauncherScale(5.0, false);
+        store.setManagerLauncherScale(5.0);
         Assertions.assertEquals(WidgetScaleResolver.MAX_SCALE, store.managerLauncherScale());
-        store.setManagerLauncherScale(0.1, false);
+        store.setManagerLauncherScale(0.1);
         Assertions.assertEquals(WidgetScaleResolver.MIN_SCALE, store.managerLauncherScale());
     }
 
@@ -52,7 +54,7 @@ class WidgetStateStoreTest {
         config.managerLauncherVisible = false;
         config.managerLauncherPosition = WidgetPlacement.topLeft(0.4, 0.2);
 
-        store.resetManagerLauncherPosition(true);
+        store.commit(WidgetStateStore::resetManagerLauncherPosition);
 
         Assertions.assertFalse(config.managerLauncherVisible);
         Assertions.assertEquals(WidgetPlacement.topLeft(0.0, 0.0), config.managerLauncherPosition);
@@ -70,13 +72,15 @@ class WidgetStateStoreTest {
         store.setActive(bookmarks, false);
         store.setWidgetScale(bookmarks, 3.0);
         store.setBackgroundColor(bookmarks, 0x7F102030);
-        store.setPlacement(bookmarks, "default", placement, true);
+        store.setPlacement(bookmarks, "default", placement);
+        Assertions.assertEquals(0, saves.get());
+        store.save();
 
         Assertions.assertFalse(config.bookmarks.frame.enabled);
         Assertions.assertEquals(WidgetScaleResolver.MAX_SCALE, config.bookmarks.frame.scale);
         Assertions.assertEquals(0x7F102030, config.bookmarks.frame.backgroundOverride);
         Assertions.assertEquals(placement, config.bookmarks.frame.placements.get("default"));
-        Assertions.assertEquals(4, saves.get());
+        Assertions.assertEquals(1, saves.get());
     }
 
     @Test
@@ -88,18 +92,18 @@ class WidgetStateStoreTest {
         var bookmarksToken = store.frameChanges(bookmarks.getId());
         var otherToken = store.frameChanges(otherId);
 
-        store.setPlacement(bookmarks, "default", WidgetPlacement.topLeft(0.2, 0.3), false);
+        store.setPlacement(bookmarks, "default", WidgetPlacement.topLeft(0.2, 0.3));
 
         Assertions.assertEquals(1, bookmarksToken.revision());
         Assertions.assertEquals(0, otherToken.revision());
         Assertions.assertEquals(0, store.globalFrameChanges().revision());
 
-        store.setGlobalFineTuneScale(1.2, false);
+        store.setGlobalFineTuneScale(1.2);
         Assertions.assertEquals(1, store.globalFrameChanges().revision());
         Assertions.assertEquals(1, bookmarksToken.revision());
         Assertions.assertEquals(0, otherToken.revision());
 
-        store.setManagerPanelWidth(180, false);
+        store.setManagerPanelWidth(180);
         Assertions.assertEquals(1, store.globalFrameChanges().revision());
         Assertions.assertEquals(1, bookmarksToken.revision());
     }
@@ -122,8 +126,8 @@ class WidgetStateStoreTest {
         var container = WidgetPlacement.topLeft(0.25, 0.35);
         var sign = WidgetPlacement.topLeft(0.15, 0.2);
 
-        store.setPlacement(definition, "default", container, false);
-        store.setPlacement(definition, "sign", sign, false);
+        store.setPlacement(definition, "default", container);
+        store.setPlacement(definition, "sign", sign);
 
         Assertions.assertEquals(container, config.orderPresets.frame.placements.get("default"));
         Assertions.assertEquals(sign, config.orderPresets.frame.placements.get("sign"));
@@ -152,8 +156,8 @@ class WidgetStateStoreTest {
             var store = new WidgetStateStore(() -> config, () -> {});
             var bookmarks = bookmarksDefinition(() -> config.bookmarks);
 
-            store.setGlobalFineTuneScale(1.35, false);
-            store.setGlobalBackgroundColor(0xAA102030, false);
+            store.setGlobalFineTuneScale(1.35);
+            store.setGlobalBackgroundColor(0xAA102030);
 
             Assertions.assertFalse(store.hasWidgetScaleOverride(bookmarks));
             Assertions.assertFalse(store.hasBackgroundOverride(bookmarks));
@@ -167,23 +171,23 @@ class WidgetStateStoreTest {
             var config = new WidgetsConfig();
             var store = new WidgetStateStore(() -> config, () -> {});
             var bookmarks = bookmarksDefinition(() -> config.bookmarks);
-            store.setWidgetScaleOverride(bookmarks, true, false);
-            store.setWidgetScale(bookmarks, 1.6, false);
-            store.setBackgroundOverride(bookmarks, true, false);
-            store.setBackgroundColor(bookmarks, 0xCC304050, false);
+            store.setWidgetScaleOverride(bookmarks, true);
+            store.setWidgetScale(bookmarks, 1.6);
+            store.setBackgroundOverride(bookmarks, true);
+            store.setBackgroundColor(bookmarks, 0xCC304050);
 
-            store.setWidgetScaleOverride(bookmarks, false, false);
-            store.setBackgroundOverride(bookmarks, false, false);
-            store.setGlobalFineTuneScale(0.8, false);
-            store.setGlobalBackgroundColor(0xDD405060, false);
+            store.setWidgetScaleOverride(bookmarks, false);
+            store.setBackgroundOverride(bookmarks, false);
+            store.setGlobalFineTuneScale(0.8);
+            store.setGlobalBackgroundColor(0xDD405060);
 
             Assertions.assertEquals(0.8, store.globalFineTuneScale());
             Assertions.assertEquals(0xDD405060, store.backgroundColor(bookmarks));
             Assertions.assertEquals(1.6, config.bookmarks.frame.scale);
             Assertions.assertNull(config.bookmarks.frame.backgroundOverride);
 
-            store.setWidgetScaleOverride(bookmarks, true, false);
-            store.setBackgroundOverride(bookmarks, true, false);
+            store.setWidgetScaleOverride(bookmarks, true);
+            store.setBackgroundOverride(bookmarks, true);
 
             Assertions.assertEquals(1.6, store.widgetScale(bookmarks));
             Assertions.assertEquals(0xDD405060, store.backgroundColor(bookmarks));
@@ -200,13 +204,13 @@ class WidgetStateStoreTest {
         Assertions.assertEquals(0xEF202030, store.backgroundColor(bookmarks));
         theme[0] = 0xDD304050;
         Assertions.assertEquals(0xDD304050, store.backgroundColor(bookmarks));
-        store.setGlobalBackgroundColor(0xAA405060, false);
-        store.setBackgroundColor(bookmarks, 0x70506070, false);
+        store.setGlobalBackgroundColor(0xAA405060);
+        store.setBackgroundColor(bookmarks, 0x70506070);
         theme[0] = 0xCC607080;
         Assertions.assertEquals(0x70506070, store.backgroundColor(bookmarks));
-        store.setBackgroundOverride(bookmarks, false, false);
+        store.setBackgroundOverride(bookmarks, false);
         Assertions.assertEquals(0xAA405060, store.backgroundColor(bookmarks));
-        store.setGlobalBackgroundOverride(false, false);
+        store.setGlobalBackgroundOverride(false);
         Assertions.assertEquals(0xCC607080, store.backgroundColor(bookmarks));
         Assertions.assertFalse(store.hasBackgroundOverride(bookmarks));
         Assertions.assertFalse(store.hasGlobalBackgroundOverride());
