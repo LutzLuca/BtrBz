@@ -66,10 +66,6 @@ final class WidgetInspectorPanel {
         return this.host != null && this.bounds.contains(x, y);
     }
 
-    boolean hasOverlays() {
-        return this.host != null && this.host.hasOverlays();
-    }
-
     boolean isCapturingMouse() {
         return this.host != null && this.host.isCapturingMouse();
     }
@@ -102,8 +98,7 @@ final class WidgetInspectorPanel {
         @Nullable WidgetDefinition<?, ?, ?> selected,
         boolean resetArmed
     ) {
-        String focusedKey = this.captureFocusedKey();
-        boolean keepKeyboardFocus = this.host != null && this.host.isKeyboardFocusVisible();
+        var focus = this.captureFocus();
 
         if (this.scroll != null) {
             this.scrollOffset = this.scroll.scrollOffset();
@@ -153,12 +148,7 @@ final class WidgetInspectorPanel {
         root.child(this.scroll);
 
         this.host = new UiHost<>(root, 0, 0, INSPECTOR_WIDTH, 200);
-        if (focusedKey != null) {
-            var restored = this.focusTargets.get(focusedKey);
-            if (restored != null) {
-                this.host.focus(restored, keepKeyboardFocus);
-            }
-        }
+        this.restoreFocus(focus);
     }
 
     void render(
@@ -196,7 +186,7 @@ final class WidgetInspectorPanel {
     }
 
     boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (this.host != null && (this.host.hasOverlays() || this.bounds.contains(event.x(), event.y()))) {
+        if (this.host != null && this.bounds.contains(event.x(), event.y())) {
             this.host.mouseClicked(event, doubled);
             return true;
         }
@@ -454,18 +444,30 @@ final class WidgetInspectorPanel {
         return this.focusTargets.get(key);
     }
 
-    private @Nullable String captureFocusedKey() {
+    private FocusSnapshot captureFocus() {
         if (this.host == null || this.host.focused() == null) {
-            return null;
+            return new FocusSnapshot(null, false);
         }
         var current = this.host.focused();
         for (var entry : this.focusTargets.entrySet()) {
             if (entry.getValue() == current) {
-                return entry.getKey();
+                return new FocusSnapshot(entry.getKey(), this.host.isKeyboardFocusVisible());
             }
         }
-        return null;
+        return new FocusSnapshot(null, false);
     }
+
+    private void restoreFocus(FocusSnapshot snapshot) {
+        if (this.host == null || snapshot.key() == null) {
+            return;
+        }
+        var restored = this.focusTargets.get(snapshot.key());
+        if (restored != null) {
+            this.host.focus(restored, snapshot.keyboardVisible());
+        }
+    }
+
+    private record FocusSnapshot(@Nullable String key, boolean keyboardVisible) {}
 
     interface Callbacks {
         boolean isCanvasVisible(WidgetId id);

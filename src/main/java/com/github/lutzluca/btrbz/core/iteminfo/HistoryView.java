@@ -56,23 +56,9 @@ final class HistoryView extends UiFlow {
     private final UiLabel summary = new UiLabel(Component.empty(), UiTokens.colors().textSecondary());
 
     private @Nullable ItemInfoSession.Data lastData;
-    private int lastWidth = -1;
-    private int lastHeight = -1;
-    private boolean lastCompactToolbar;
-    private boolean lastVolumeVisible;
+    private @Nullable LayoutStamp layoutStamp;
+    private @Nullable SyncStamp syncStamp;
     private boolean mountedVolume;
-    private @Nullable List<HistoryPoint> syncedPoints;
-    private @Nullable Instant syncedStart;
-    private @Nullable Instant syncedEnd;
-    private @Nullable Duration syncedCadence;
-    private boolean syncedBuy;
-    private boolean syncedSell;
-    private @Nullable VolumeMetric syncedMetric;
-    private @Nullable String syncedEmptyMessage;
-    private boolean syncedMountedVolume;
-    private int syncedWidth = -1;
-    private int syncedHeight = -1;
-    private long syncedTextRevision = -1;
 
     HistoryView(
         ItemInfoConfig config,
@@ -137,7 +123,6 @@ final class HistoryView extends UiFlow {
 
         this.summary.sizing(UiSizing.fill(), UiSizing.fixed(SUMMARY_HEIGHT));
         this.child(this.summary);
-        this.lastVolumeVisible = !config.showVolume;
     }
 
     void update(ItemInfoSession.Data data, int availableWidth, int availableHeight) {
@@ -156,18 +141,13 @@ final class HistoryView extends UiFlow {
         boolean volumeSpaceAvailable = availableHeight - (toolbarHeight - TOOLBAR_HEIGHT) >= MIN_VOLUME_BODY_HEIGHT;
         boolean showVolume = this.config.showVolume && volumeSpaceAvailable;
 
-        if (this.lastWidth == availableWidth
-            && this.lastHeight == availableHeight
-            && this.lastCompactToolbar == compactToolbar
-            && this.lastVolumeVisible == showVolume
+        var nextLayout = new LayoutStamp(availableWidth, availableHeight, compactToolbar, showVolume);
+        if (nextLayout.equals(this.layoutStamp)
             && !this.chartStack.children().isEmpty()
             && !this.toolbarSlot.children().isEmpty()) {
             return;
         }
-        this.lastWidth = availableWidth;
-        this.lastHeight = availableHeight;
-        this.lastCompactToolbar = compactToolbar;
-        this.lastVolumeVisible = showVolume;
+        this.layoutStamp = nextLayout;
         this.hover.clearAll();
 
         this.volumeToggle.active(volumeSpaceAvailable);
@@ -224,8 +204,10 @@ final class HistoryView extends UiFlow {
         if (data == null) {
             return;
         }
-        if (this.lastWidth > 0 && this.lastHeight > 0) {
-            this.applyLayout(this.lastWidth, this.lastHeight);
+        int width = this.layoutStamp == null ? -1 : this.layoutStamp.width();
+        int height = this.layoutStamp == null ? -1 : this.layoutStamp.height();
+        if (width > 0 && height > 0) {
+            this.applyLayout(width, height);
         }
         var history = data.history();
         var response = history.value();
@@ -233,33 +215,24 @@ final class HistoryView extends UiFlow {
         var points = response == null ? List.<HistoryPoint>of() : response.points();
         var cadence = response == null ? null : response.source().cadence();
         String emptyMessage = resolveEmptyMessage(history, points);
-        long textRevision = TextRenderRevision.current();
-        if (Objects.equals(this.syncedPoints, points)
-            && Objects.equals(this.syncedStart, query.start())
-            && Objects.equals(this.syncedEnd, query.end())
-            && Objects.equals(this.syncedCadence, cadence)
-            && this.syncedBuy == this.config.showBuyOrders
-            && this.syncedSell == this.config.showSellOffers
-            && this.syncedMetric == this.config.volumeMetric
-            && Objects.equals(this.syncedEmptyMessage, emptyMessage)
-            && this.syncedMountedVolume == this.mountedVolume
-            && this.syncedWidth == this.lastWidth
-            && this.syncedHeight == this.lastHeight
-            && this.syncedTextRevision == textRevision) {
+
+        var nextStamp = new SyncStamp(
+            points,
+            query.start(),
+            query.end(),
+            cadence,
+            this.config.showBuyOrders,
+            this.config.showSellOffers,
+            this.config.volumeMetric,
+            emptyMessage,
+            this.mountedVolume,
+            width,
+            height,
+            TextRenderRevision.current());
+        if (nextStamp.equals(this.syncStamp)) {
             return;
         }
-        this.syncedPoints = points;
-        this.syncedStart = query.start();
-        this.syncedEnd = query.end();
-        this.syncedCadence = cadence;
-        this.syncedBuy = this.config.showBuyOrders;
-        this.syncedSell = this.config.showSellOffers;
-        this.syncedMetric = this.config.volumeMetric;
-        this.syncedEmptyMessage = emptyMessage;
-        this.syncedMountedVolume = this.mountedVolume;
-        this.syncedWidth = this.lastWidth;
-        this.syncedHeight = this.lastHeight;
-        this.syncedTextRevision = textRevision;
+        this.syncStamp = nextStamp;
         this.updateVolumeToggleText();
 
         this.priceChart.setData(points, query.start(), query.end(), cadence,
@@ -356,4 +329,21 @@ final class HistoryView extends UiFlow {
         }
         return "No samples in this range";
     }
+
+    private record LayoutStamp(int width, int height, boolean compactToolbar, boolean showVolume) {}
+
+    private record SyncStamp(
+        List<HistoryPoint> points,
+        Instant start,
+        Instant end,
+        @Nullable Duration cadence,
+        boolean showBuy,
+        boolean showSell,
+        VolumeMetric metric,
+        @Nullable String emptyMessage,
+        boolean mountedVolume,
+        int width,
+        int height,
+        long textRevision
+    ) {}
 }

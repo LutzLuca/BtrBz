@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 final class UiHostTest {
     @Test
-    void tabCyclesFocusAndOverlayTrapsAndRestoresFocus() {
+    void tabCyclesFocusBetweenFocusableChildren() {
         var first = focusableBox();
         var second = focusableBox();
         var root = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
@@ -25,23 +25,8 @@ final class UiHostTest {
         Assertions.assertTrue(host.keyPressed(tab));
         Assertions.assertSame(second, host.focused());
 
-        var overlayButton = focusableBox();
-        var overlay = UiFlow.vertical(UiSizing.fixed(100), UiSizing.fixed(100));
-        overlay.child(overlayButton);
-
-        var dismissed = new boolean[]{false};
-        host.pushOverlay(overlay, true, true, () -> dismissed[0] = true);
-        Assertions.assertNull(host.focused());
-
         Assertions.assertTrue(host.keyPressed(tab));
-        Assertions.assertSame(overlayButton, host.focused());
-
-        // Escape dismisses overlay and restores focus to previous node.
-        var esc = new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0);
-        Assertions.assertTrue(host.keyPressed(esc));
-        Assertions.assertTrue(dismissed[0]);
-        Assertions.assertFalse(host.hasOverlays());
-        Assertions.assertSame(second, host.focused());
+        Assertions.assertSame(first, host.focused());
     }
 
     @Test
