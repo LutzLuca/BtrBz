@@ -80,7 +80,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         var optionsSnapshot = TrackedOrdersWidgetConfig.Snapshot.of(options);
 
         if (this.initialized
-            && order == this.lastOrder
+            && order.equals(this.lastOrder)
             && optionsSnapshot.equals(this.lastOptions)
             && interactive == this.lastInteractive
             && reserveScrollbarSpace == this.lastReserveScrollbarSpace) {

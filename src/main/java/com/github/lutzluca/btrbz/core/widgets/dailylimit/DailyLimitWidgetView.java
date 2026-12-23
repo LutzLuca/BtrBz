@@ -90,7 +90,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
 
     private static String number(long value, WidgetDisplayOptions.NumberStyle style) {
         return style == WidgetDisplayOptions.NumberStyle.Compact
-            ? BazaarWidgetViewData.formatCompact(value)
+            ? BazaarWidgetViewData.formatCompact((double) value)
             : BazaarWidgetViewData.formatInt(value);
     }
 }

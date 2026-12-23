@@ -477,7 +477,7 @@ class TrackedOrderManagerTest {
             field.setAccessible(true);
             field.set(target, value);
         } catch (ReflectiveOperationException err) {
-            throw new AssertionError("Failed to set " + name + " on " + target.getClass().getName(), err);
+            throw new LinkageError("Failed to set " + name + " on " + target.getClass().getName(), err);
         }
     }
 }

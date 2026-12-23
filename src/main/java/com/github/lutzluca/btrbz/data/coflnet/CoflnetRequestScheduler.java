@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.jetbrains.annotations.Nullable;
 
@@ -162,7 +163,7 @@ final class CoflnetRequestScheduler implements AutoCloseable {
         long delay = this.remainingPacingNanosLocked(this.nanoClock.getAsLong());
         this.pumpScheduled = true;
         try {
-            this.worker.schedule(this::pump, delay, TimeUnit.NANOSECONDS);
+            var _ = this.worker.schedule(this::pump, delay, TimeUnit.NANOSECONDS);
         } catch (RejectedExecutionException _) {
             this.pumpScheduled = false;
         }
@@ -306,7 +307,21 @@ final class CoflnetRequestScheduler implements AutoCloseable {
             }
 
             if (!toComplete.isEmpty()) {
-                this.dispatchCompletions(toComplete, result, failure);
+                if (failure != null) {
+                    Throwable failed = failure;
+                    this.dispatchCompletions(toComplete, subscriber -> subscriber.fail(failed));
+                } else if (result != null) {
+                    T completed = result;
+                    this.dispatchCompletions(toComplete, subscriber -> subscriber.succeed(completed));
+                } else {
+                    var failed = error(
+                        CoflnetException.Kind.TRANSPORT,
+                        job.uri,
+                        0,
+                        "Coflnet request ended without a response",
+                        null);
+                    this.dispatchCompletions(toComplete, subscriber -> subscriber.fail(failed));
+                }
             }
         }
     }
@@ -325,17 +340,10 @@ final class CoflnetRequestScheduler implements AutoCloseable {
 
     private <T> void dispatchCompletions(
         List<CoflnetRequest<T>> subscribers,
-        @Nullable T result,
-        @Nullable Throwable failure
+        Consumer<CoflnetRequest<T>> action
     ) {
         for (var subscriber : subscribers) {
-            Runnable deliver = () -> {
-                if (failure != null) {
-                    subscriber.fail(failure);
-                } else {
-                    subscriber.succeed(result);
-                }
-            };
+            Runnable deliver = () -> action.accept(subscriber);
             try {
                 this.callbacks.execute(deliver);
             } catch (RejectedExecutionException _) {

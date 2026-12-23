@@ -90,6 +90,7 @@ public final class OrderModels {
                     slotIdx);
             }
 
+            @Override
             public UnfilledOrderInfo withProduct(ProductIdentity product) {
                 return new UnfilledOrderInfo(
                     product,
@@ -134,6 +135,7 @@ public final class OrderModels {
                     slotIdx);
             }
 
+            @Override
             public FilledOrderInfo withProduct(ProductIdentity product) {
                 return new FilledOrderInfo(
                     product,
@@ -171,6 +173,7 @@ public final class OrderModels {
                     pricePerUnit, filledAmountSnapshot, unclaimed, slotIdx);
             }
 
+            @Override
             public ExpiredOrderInfo withProduct(ProductIdentity product) {
                 return new ExpiredOrderInfo(product, this.uiProductName, this.type, this.volume,
                     this.pricePerUnit, this.filledAmountSnapshot, this.unclaimed, this.slotIdx);

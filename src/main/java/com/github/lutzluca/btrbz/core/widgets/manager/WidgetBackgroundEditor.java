@@ -104,7 +104,7 @@ final class WidgetBackgroundEditor {
             var chip = new ColorSwatch(() -> preset, 14, () -> {
                 onColorChanged.accept(preset);
                 hexBox.value(formatHexRgb(preset));
-                opacitySlider.value(Math.round(ARGB.alpha(preset) / 255.0 * 100.0));
+                opacitySlider.value((double) Math.round(ARGB.alpha(preset) / 255.0 * 100.0));
             });
             chip.tooltip(Component.literal(PRESET_LABELS[index]));
             presetsRow.child(chip);

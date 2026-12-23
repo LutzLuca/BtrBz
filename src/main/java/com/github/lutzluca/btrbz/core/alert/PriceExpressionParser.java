@@ -134,7 +134,8 @@ public final class PriceExpressionParser {
 
         private Tokenizer(String input) throws ParseException {
             var current = new StringBuilder();
-            for (var ch : input.toCharArray()) {
+            for (int index = 0; index < input.length(); index++) {
+                char ch = input.charAt(index);
                 if (Character.isWhitespace(ch)) {
                     this.flush(current);
                 } else if (ch == '(' || ch == ')' || ch == '+' || ch == '-' || ch == '*' || ch == '/') {

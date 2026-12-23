@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
 import com.google.gson.Gson;
 import java.io.IOException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -36,7 +37,7 @@ class BoundedBazaarHttpClientTest {
                 if (failOnce.getAndSet(false)) {
                     throw error;
                 }
-                return new InetAddress[]{InetAddress.getByName("127.0.0.1")};
+                return new InetAddress[]{Inet4Address.ofLiteral("127.0.0.1")};
             };
             var deadlines = new ManualScheduledExecutor();
             var released = new AtomicReference<>(new CountDownLatch(1));
@@ -323,7 +324,7 @@ class BoundedBazaarHttpClientTest {
     }
 
     private static ServerSocket server() throws IOException {
-        var server = new ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"));
+        var server = new ServerSocket(0, 2, Inet4Address.ofLiteral("127.0.0.1"));
         server.setSoTimeout(3_000);
         return server;
     }
@@ -407,7 +408,7 @@ class BoundedBazaarHttpClientTest {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
-            return new InetAddress[]{InetAddress.getByName("127.0.0.1")};
+            return new InetAddress[]{Inet4Address.ofLiteral("127.0.0.1")};
         }
     }
 

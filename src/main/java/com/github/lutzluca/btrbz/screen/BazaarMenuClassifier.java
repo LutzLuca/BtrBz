@@ -28,9 +28,9 @@ final class BazaarMenuClassifier {
         this.menu = Optional.ofNullable(matchTitle(title, previous));
         // A long product can consume the whole title, including the arrow. Check the controls
         // regardless of title length for the two layouts where this happens.
-        this.pending = this.menu.isEmpty() && (size == 36 || size == 45 || size == 54 && this.arrow);
+        this.pending = this.menu.isEmpty() && (size == 36 || size == 45 || (size == 54 && this.arrow));
         this.provisional = previous != null && (this.arrow
-            || (previous == BazaarMenuType.Item || previous == BazaarMenuType.Graphs) && title.length() >= 31);
+            || ((previous == BazaarMenuType.Item || previous == BazaarMenuType.Graphs) && title.length() >= 31));
     }
 
     Optional<BazaarMenuType> menu() {

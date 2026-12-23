@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.data.coflnet;
 
 import java.net.URI;
+import org.jspecify.annotations.Nullable;
 
 /** Typed failure reported by {@link CoflnetHistoryClient}. */
 public final class CoflnetException extends RuntimeException {
@@ -8,7 +9,7 @@ public final class CoflnetException extends RuntimeException {
     private final URI uri;
     private final int statusCode;
 
-    public CoflnetException(Kind kind, URI uri, int statusCode, String message, Throwable cause) {
+    public CoflnetException(Kind kind, URI uri, int statusCode, String message, @Nullable Throwable cause) {
         super(message, cause);
         this.kind = kind;
         this.uri = uri;

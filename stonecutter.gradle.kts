@@ -2,6 +2,7 @@ plugins {
     id("dev.kikugie.stonecutter")
     id("me.modmuss50.mod-publish-plugin") version "2.2.0" apply false
     id("com.diffplug.spotless") version "8.9.0" apply false
+    id("net.ltgt.errorprone") version "5.1.0" apply false
     checkstyle
 }
 

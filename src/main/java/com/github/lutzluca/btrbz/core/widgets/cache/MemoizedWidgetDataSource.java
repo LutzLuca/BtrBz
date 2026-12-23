@@ -37,8 +37,8 @@ public final class MemoizedWidgetDataSource<D> implements WidgetDataSource<D> {
         var dependencies = this.cacheDependencies();
 
         boolean sessionMatches = !this.source.sessionSensitive()
-            || this.sessionId == session.id()
-                && this.sessionContextRevision == session.contextRevision();
+            || (this.sessionId == session.id()
+                && this.sessionContextRevision == session.contextRevision());
 
         var current = this.cached;
 

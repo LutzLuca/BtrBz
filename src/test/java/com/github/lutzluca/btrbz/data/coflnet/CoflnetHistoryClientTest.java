@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -497,7 +498,7 @@ class CoflnetHistoryClientTest {
             int maxCacheEntries,
             int maxCachedPoints
         ) throws IOException {
-            this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            this.server = HttpServer.create(new InetSocketAddress(Inet4Address.ofLiteral("127.0.0.1"), 0), 0);
             this.server.setExecutor(Executors.newCachedThreadPool(runnable -> {
                 var thread = new Thread(runnable, "test-http");
                 thread.setDaemon(true);

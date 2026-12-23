@@ -138,7 +138,7 @@ public final class ManualScheduledExecutor implements ScheduledExecutorService {
 
     @Override
     public void execute(Runnable command) {
-        this.schedule(command, 0, TimeUnit.NANOSECONDS);
+        var _ = this.schedule(command, 0, TimeUnit.NANOSECONDS);
     }
 
     public static final class ManualTask implements ScheduledFuture<Object> {
