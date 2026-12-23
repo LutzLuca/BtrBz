@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.data;
 
+import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
 import com.google.gson.Gson;
 import java.io.IOException;
@@ -7,7 +8,6 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
-import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
@@ -18,10 +18,11 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import net.hypixel.api.HypixelAPI;
-import net.hypixel.api.http.HypixelHttpResponse;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.apache.http.conn.DnsResolver;
+import org.apache.http.impl.conn.SystemDefaultDnsResolver;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -37,16 +38,20 @@ class BoundedBazaarHttpClientTest {
                 }
                 return new InetAddress[]{InetAddress.getByName("127.0.0.1")};
             };
-            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000, dns);
+            var deadlines = new ManualScheduledExecutor();
+            var released = new AtomicReference<>(new CountDownLatch(1));
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000, dns, deadlines,
+                () -> released.get().countDown());
             String endpoint = "http://bazaar.test:" + server.getLocalPort() + "/bazaar";
             try {
                 var result = transport.makeRequest(endpoint);
                 var failure = Assertions.assertThrows(ExecutionException.class,
                     () -> result.get(2, TimeUnit.SECONDS));
                 Assertions.assertSame(error, failure.getCause());
+                Assertions.assertTrue(released.get().await(2, TimeUnit.SECONDS));
 
                 // Apache closes its connection pool on Error, but transport admission must reopen.
-                var retry = requestWhenFree(transport, endpoint);
+                var retry = transport.makeRequest(endpoint);
                 Assertions.assertThrows(ExecutionException.class, () -> retry.get(2, TimeUnit.SECONDS));
             } finally {
                 transport.shutdown();
@@ -58,11 +63,14 @@ class BoundedBazaarHttpClientTest {
     void totalDeadlineCompletesDuringBlockedDnsWithoutReleasingPhysicalCapacity() throws Exception {
         try (var server = server()) {
             var dns = new BlockedDns();
-            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 200, dns);
+            var deadlines = new ManualScheduledExecutor();
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000, dns, deadlines, released::countDown);
             var responder = Executors.newSingleThreadExecutor();
             try {
                 var raw = transport.makeRequest("http://bazaar.test:" + server.getLocalPort() + "/expired");
                 Assertions.assertTrue(dns.entered.await(2, TimeUnit.SECONDS));
+                deadlines.fireNext(2, TimeUnit.SECONDS);
                 var failure = Assertions.assertThrows(ExecutionException.class, () -> raw.get(2, TimeUnit.SECONDS));
                 Assertions.assertInstanceOf(TimeoutException.class, failure.getCause());
                 Assertions.assertThrows(RejectedExecutionException.class, () -> transport.makeRequest(url(server)));
@@ -80,7 +88,8 @@ class BoundedBazaarHttpClientTest {
                     throw new AssertionError("Recovery request never reached the server");
                 });
                 dns.release.countDown();
-                var recovery = requestWhenFree(transport, url(server).replace("/bazaar", "/recovered"));
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+                var recovery = transport.makeRequest(url(server).replace("/bazaar", "/recovered"));
                 Assertions.assertEquals(200, recovery.get(2, TimeUnit.SECONDS).getStatusCode());
                 Assertions.assertTrue(received.get(2, TimeUnit.SECONDS).startsWith("GET /recovered "),
                     "The expired request must not send HTTP after DNS returns");
@@ -100,9 +109,12 @@ class BoundedBazaarHttpClientTest {
             var beforeAdmission = new CountDownLatch(1);
             var admit = new CountDownLatch(1);
             var returnStage = new CountDownLatch(1);
+            var staleReleased = new CountDownLatch(1);
             var first = new AtomicBoolean(true);
             var staleStage = new CompletableFuture<CompletableFuture<SkyBlockBazaarReply>>();
-            var transport = new BoundedBazaarHttpClient(1_000, 10_000, 10_000);
+            var deadlines = new ManualScheduledExecutor();
+            var transport = new BoundedBazaarHttpClient(1_000, 10_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, deadlines, staleReleased::countDown);
             var api = new HypixelAPI(transport) {
                 @Override
                 public CompletableFuture<SkyBlockBazaarReply> getSkyBlockBazaar() {
@@ -119,15 +131,21 @@ class BoundedBazaarHttpClientTest {
                         .thenApply(response -> new Gson().fromJson(response.getBody(), Reply.class));
                 }
             };
-            var scheduler = Executors.newSingleThreadScheduledExecutor();
+            var pollerScheduler = new ManualScheduledExecutor();
+            var initialPollerThread = Executors.newSingleThreadExecutor();
             var recovered = new CompletableFuture<BazaarPoller.MarketReply>();
             var poller = new BazaarPoller(recovered::complete, () -> {}, () -> {}, () -> {}, api,
-                scheduler, Runnable::run, System::currentTimeMillis, transport::abortCurrentRequest);
+                pollerScheduler, Runnable::run, () -> 1_700_000_000_000L, transport::abortCurrentRequest);
             try {
                 poller.start();
+                var firstPollTask = pollerScheduler.awaitNext(2, TimeUnit.SECONDS);
+                initialPollerThread.execute(firstPollTask::run);
                 Assertions.assertTrue(beforeAdmission.await(2, TimeUnit.SECONDS));
+
                 poller.stop();
+                pollerScheduler.fireNext(2, TimeUnit.SECONDS);
                 poller.start();
+                var restartPollTask = pollerScheduler.awaitNext(2, TimeUnit.SECONDS);
                 admit.countDown();
                 try (var staleSocket = server.accept()) {
                     readRequest(staleSocket);
@@ -135,9 +153,13 @@ class BoundedBazaarHttpClientTest {
                     assertClosed(staleSocket);
                     Assertions.assertNotNull(staleStage.get(2, TimeUnit.SECONDS)
                         .handle((_, error) -> error).get(2, TimeUnit.SECONDS));
+                    Assertions.assertTrue(staleReleased.await(2, TimeUnit.SECONDS));
+
+                    restartPollTask.run();
                     try (var currentSocket = server.accept()) {
                         readRequest(currentSocket);
                         respond(currentSocket);
+                        pollerScheduler.fireNext(2, TimeUnit.SECONDS);
                         Assertions.assertTrue(recovered.get(2, TimeUnit.SECONDS).snapshot().available());
                     }
                 }
@@ -146,7 +168,8 @@ class BoundedBazaarHttpClientTest {
                 returnStage.countDown();
                 poller.close();
                 transport.shutdown();
-                Assertions.assertTrue(scheduler.awaitTermination(3, TimeUnit.SECONDS));
+                initialPollerThread.shutdownNow();
+                Assertions.assertTrue(initialPollerThread.awaitTermination(3, TimeUnit.SECONDS));
             }
         }
     }
@@ -154,8 +177,10 @@ class BoundedBazaarHttpClientTest {
     @Test
     void slowBodyTrickleStillHitsTheTotalDeadline() throws Exception {
         try (var server = server()) {
-            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 500);
-            var writer = Executors.newSingleThreadScheduledExecutor();
+            var deadlines = new ManualScheduledExecutor();
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, deadlines, released::countDown);
             try {
                 var result = transport.makeRequest(url(server));
                 try (var socket = server.accept()) {
@@ -163,26 +188,17 @@ class BoundedBazaarHttpClientTest {
                     Assertions.assertThrows(RejectedExecutionException.class,
                         () -> transport.makeRequest(url(server)));
                     socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n"
-                        + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                        + "Connection: close\r\n\r\nx").getBytes(StandardCharsets.US_ASCII));
                     socket.getOutputStream().flush();
-                    var bodyStarted = new CountDownLatch(1);
-                    var trickle = writer.scheduleAtFixedRate(() -> {
-                        try {
-                            socket.getOutputStream().write('x');
-                            socket.getOutputStream().flush();
-                            bodyStarted.countDown();
-                        } catch (IOException _) {
-                            // A closed client socket is expected after the total deadline.
-                        }
-                    }, 0, 30, TimeUnit.MILLISECONDS);
-                    Assertions.assertTrue(bodyStarted.await(2, TimeUnit.SECONDS));
+
+                    deadlines.fireNext(2, TimeUnit.SECONDS);
                     var failure = Assertions.assertThrows(ExecutionException.class,
                         () -> result.get(2, TimeUnit.SECONDS));
                     Assertions.assertInstanceOf(TimeoutException.class, failure.getCause());
                     assertClosed(socket);
-                    trickle.cancel(true);
                 }
-                var recovered = requestWhenFree(transport, url(server));
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+                var recovered = transport.makeRequest(url(server));
                 try (var socket = server.accept()) {
                     readRequest(socket);
                     respond(socket);
@@ -190,8 +206,6 @@ class BoundedBazaarHttpClientTest {
                 }
             } finally {
                 transport.shutdown();
-                writer.shutdownNow();
-                Assertions.assertTrue(writer.awaitTermination(3, TimeUnit.SECONDS));
             }
         }
     }
@@ -199,20 +213,24 @@ class BoundedBazaarHttpClientTest {
     @Test
     void cancellingSdkComposedFutureKeepsPhysicalCapacityUntilExplicitAbort() throws Exception {
         try (var server = server()) {
-            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 3_000);
+            var deadlines = new ManualScheduledExecutor();
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 3_000,
+                SystemDefaultDnsResolver.INSTANCE, deadlines, released::countDown);
             var api = localApi(transport, url(server));
             try {
                 var composed = api.getSkyBlockBazaar();
                 try (var socket = server.accept()) {
                     readRequest(socket);
                     composed.cancel(true);
+                    Assertions.assertTrue(transport.hasActiveRequest());
+                    Assertions.assertEquals(1L, released.getCount());
                     Assertions.assertThrows(RejectedExecutionException.class, api::getSkyBlockBazaar);
-                    socket.setSoTimeout(150);
-                    Assertions.assertThrows(SocketTimeoutException.class, () -> socket.getInputStream().read());
                     transport.abortCurrentRequest();
                     assertClosed(socket);
                 }
-                var recovered = requestWhenFree(transport, url(server));
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+                var recovered = transport.makeRequest(url(server));
                 try (var socket = server.accept()) {
                     readRequest(socket);
                     respond(socket);
@@ -230,7 +248,7 @@ class BoundedBazaarHttpClientTest {
             var transport = new BoundedBazaarHttpClient(1_000, 4_000, 4_000);
             var scheduler = Executors.newSingleThreadScheduledExecutor();
             var poller = new BazaarPoller(_ -> {}, () -> {}, () -> {}, () -> {},
-                localApi(transport, url(server)), scheduler, Runnable::run, System::currentTimeMillis,
+                localApi(transport, url(server)), scheduler, Runnable::run, () -> 1_700_000_000_000L,
                 transport::abortCurrentRequest);
             try {
                 poller.start();
@@ -246,6 +264,50 @@ class BoundedBazaarHttpClientTest {
                 poller.close();
                 transport.shutdown();
                 Assertions.assertTrue(scheduler.awaitTermination(3, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void shutdownCompletesAndClearsAdmittedQueuedRequest() throws Exception {
+        try (var server = server()) {
+            var releaseEntered = new CountDownLatch(1);
+            var holdWorkerInRelease = new CountDownLatch(1);
+            var firstRelease = new AtomicBoolean(true);
+            var deadlines = new ManualScheduledExecutor();
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, deadlines, () -> {
+                    if (firstRelease.compareAndSet(true, false)) {
+                        releaseEntered.countDown();
+                        try {
+                            holdWorkerInRelease.await(3, TimeUnit.SECONDS);
+                        } catch (InterruptedException _) {
+                            // shutdownNow() interrupts the worker thread during teardown.
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                });
+            try {
+                var first = transport.makeRequest(url(server));
+                try (var socket = server.accept()) {
+                    readRequest(socket);
+                    respond(socket);
+                    Assertions.assertEquals(200, first.get(2, TimeUnit.SECONDS).getStatusCode());
+                }
+
+                // Worker is held inside onSlotReleased after clearing activeRequest, so the next request sits queued.
+                Assertions.assertTrue(releaseEntered.await(2, TimeUnit.SECONDS));
+                var queued = transport.makeRequest(url(server));
+                transport.shutdown();
+                holdWorkerInRelease.countDown();
+
+                var failure = Assertions.assertThrows(ExecutionException.class,
+                    () -> queued.get(2, TimeUnit.SECONDS));
+                Assertions.assertInstanceOf(RejectedExecutionException.class, failure.getCause());
+                Assertions.assertFalse(transport.hasActiveRequest());
+            } finally {
+                holdWorkerInRelease.countDown();
+                transport.shutdown();
             }
         }
     }
@@ -314,7 +376,7 @@ class BoundedBazaarHttpClientTest {
 
     private static final class Reply extends SkyBlockBazaarReply implements SkyBlockBazaarReplyAccessor {
         // Plain JUnit does not apply the SDK timestamp accessor mixin.
-        private final long receivedAt = System.currentTimeMillis();
+        private final long receivedAt = 1_700_000_000_000L;
 
         @Override
         public long getLastUpdated() {
@@ -356,19 +418,5 @@ class BoundedBazaarHttpClientTest {
         } catch (SocketException _) {
             // Apache abort can reset the peer connection instead of sending a graceful EOF.
         }
-    }
-
-    private static CompletableFuture<HypixelHttpResponse> requestWhenFree(
-        BoundedBazaarHttpClient transport,
-        String url
-    ) throws InterruptedException {
-        for (int attempt = 0; attempt < 200; attempt++) {
-            try {
-                return transport.makeRequest(url);
-            } catch (RejectedExecutionException _) {
-                Thread.sleep(10);
-            }
-        }
-        throw new AssertionError("Aborted HTTP work still occupies its worker");
     }
 }

@@ -1,9 +1,10 @@
 package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
+import java.util.List;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-
-import java.util.OptionalInt;
 
 class BazaarTrackedOrderListComponentTest {
     @Test
@@ -29,4 +30,10 @@ class BazaarTrackedOrderListComponentTest {
         Assertions.assertEquals(200, BazaarTrackedOrderRowComponent.progressFillWidth(200, 2));
     }
 
+    @Test
+    void placesTheFilledCountInTheHeaderStatus() {
+        var data = new BazaarWidgetViewData.OrdersData(List.of(), 3);
+
+        Assertions.assertEquals("2 active, 3 filled", TrackedOrdersWidget.headerStatus(data, 2));
+    }
 }

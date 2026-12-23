@@ -449,6 +449,11 @@ final class WidgetInspectorPanel {
         this.focusTargets.put(key, node);
     }
 
+    @Nullable
+    UiNode focusTarget(String key) {
+        return this.focusTargets.get(key);
+    }
+
     private @Nullable String captureFocusedKey() {
         if (this.host == null || this.host.focused() == null) {
             return null;

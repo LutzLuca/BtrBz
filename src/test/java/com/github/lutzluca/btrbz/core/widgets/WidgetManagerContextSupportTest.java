@@ -2,11 +2,6 @@ package com.github.lutzluca.btrbz.core.widgets;
 
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
-import com.github.lutzluca.btrbz.cache.CacheDependencies;
-import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
-import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
-import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetProductContext;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
@@ -14,20 +9,17 @@ import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Predicate;
 import net.minecraft.network.chat.Component;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 @DisplayName("Widget manager contextual support")
 class WidgetManagerContextSupportTest {
     private final List<WidgetDefinition<?, ?, ?>> definitions = List.of(
-        definition("btrbz:presets", OrderPresetsWidgetDefinition::supportsSession),
-        definition("btrbz:book", OrderBookPriceWidgetDefinition::supportsSession));
+        TestWidgetDefinitions.stub("btrbz:presets", OrderPresetsWidgetDefinition::supportsSession),
+        TestWidgetDefinitions.stub("btrbz:book", OrderBookPriceWidgetDefinition::supportsSession));
 
     @Nested
     @DisplayName("sign workflows")
@@ -37,7 +29,7 @@ class WidgetManagerContextSupportTest {
         void acceptsPresetSign() {
             var session = session(Optional.empty(), Optional.of(BazaarMenuType.BuyOrderSetupVolume));
 
-            assertTrue(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
+            Assertions.assertTrue(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
         }
 
         @Test
@@ -47,7 +39,7 @@ class WidgetManagerContextSupportTest {
                 ProductIdentity.fromName("Product"), Component.literal("Product"), Optional.empty());
             var session = session(Optional.of(product), Optional.of(BazaarMenuType.BuyOrderSetupPrice));
 
-            assertTrue(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
+            Assertions.assertTrue(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
         }
 
         @Test
@@ -55,7 +47,7 @@ class WidgetManagerContextSupportTest {
         void rejectsOrdinarySign() {
             var session = session(Optional.empty(), Optional.empty());
 
-            assertFalse(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
+            Assertions.assertFalse(WidgetRuntime.contextualManagerSupported(false, true, session, definitions));
         }
     }
 
@@ -67,36 +59,5 @@ class WidgetManagerContextSupportTest {
             1, false, true,
             Optional.empty(), previousMenu, product,
             product.isPresent() ? Optional.of(OrderType.Buy) : Optional.empty(), 1);
-    }
-
-    private static WidgetDefinition<Object, TestConfig, Void> definition(
-        String idValue,
-        Predicate<WidgetSession> supports
-    ) {
-        var id = WidgetId.parse(idValue);
-        var handle = new WidgetConfigHandle<>(
-            id, TestConfig::new, TestConfig::new,
-            value -> value.frame, (current, defaults) -> {});
-        return WidgetDefinition.<Object, TestConfig, Void>builder(id, idValue)
-            .config(handle)
-            .supports(supports)
-            .data(new WidgetDataSource<>() {
-                @Override
-                public CacheDependencies cacheDependencies() {
-                    return CacheDependencies.none();
-                }
-
-                @Override
-                public Object snapshot(WidgetSession session) {
-                    return new Object();
-                }
-            })
-            .preview(() -> null)
-            .viewFactory(() -> null)
-            .build();
-    }
-
-    private static final class TestConfig {
-        private final WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0, 0));
     }
 }

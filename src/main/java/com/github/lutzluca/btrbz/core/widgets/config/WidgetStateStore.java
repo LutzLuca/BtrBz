@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.DoubleSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import lombok.Getter;
@@ -21,6 +22,7 @@ public final class WidgetStateStore {
     private final Supplier<WidgetsConfig> configSupplier;
     private final Runnable saveAction;
     private final IntSupplier themeBackground;
+    private final DoubleSupplier automaticScale;
     private final @Nullable Map<WidgetId, WidgetFrameConfig> isolatedFrames;
     private final Map<WidgetId, CacheToken> frameChanges = new HashMap<>();
     @Getter
@@ -28,29 +30,42 @@ public final class WidgetStateStore {
     private final CacheToken globalFrameChanges = CacheToken.named("widget-frame.global");
 
     public WidgetStateStore(Supplier<WidgetsConfig> configSupplier, Runnable saveAction) {
-        this(configSupplier, saveAction, () -> UiStyles.palette().panelBackground(), false);
+        this(configSupplier, saveAction, () -> UiStyles.palette().panelBackground(),
+            WidgetScaleResolver::automaticGuiScale, false);
     }
 
     public WidgetStateStore(Supplier<WidgetsConfig> configSupplier, Runnable saveAction, IntSupplier themeBackground) {
-        this(configSupplier, saveAction, themeBackground, false);
+        this(configSupplier, saveAction, themeBackground, WidgetScaleResolver::automaticGuiScale, false);
+    }
+
+    public WidgetStateStore(
+        Supplier<WidgetsConfig> configSupplier,
+        Runnable saveAction,
+        IntSupplier themeBackground,
+        DoubleSupplier automaticScale
+    ) {
+        this(configSupplier, saveAction, themeBackground, automaticScale, false);
     }
 
     private WidgetStateStore(
         Supplier<WidgetsConfig> configSupplier,
         Runnable saveAction,
         IntSupplier themeBackground,
+        DoubleSupplier automaticScale,
         boolean isolated
     ) {
         this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
         this.saveAction = Objects.requireNonNull(saveAction, "saveAction");
         this.themeBackground = Objects.requireNonNull(themeBackground, "themeBackground");
+        this.automaticScale = Objects.requireNonNull(automaticScale, "automaticScale");
         this.isolatedFrames = isolated ? new HashMap<>() : null;
     }
 
     /** Creates an isolated store for previews and Storybook that never mutates live widget frames. */
     public static WidgetStateStore isolated(WidgetsConfig config) {
         Objects.requireNonNull(config, "config");
-        return new WidgetStateStore(() -> config, () -> {}, () -> UiStyles.palette().panelBackground(), true);
+        return new WidgetStateStore(() -> config, () -> {}, () -> UiStyles.palette().panelBackground(),
+            WidgetScaleResolver::automaticGuiScale, true);
     }
 
     public boolean isIsolated() {
@@ -190,7 +205,7 @@ public final class WidgetStateStore {
     }
 
     public double requestedLauncherScale() {
-        return this.managerLauncherScale() * WidgetScaleResolver.automaticGuiScale();
+        return this.managerLauncherScale() * this.automaticScale.getAsDouble();
     }
 
     public WidgetPlacement managerLauncherPosition() {
@@ -320,11 +335,11 @@ public final class WidgetStateStore {
             ? this.widgetScale(definition)
             : this.globalFineTuneScale();
 
-        return base * WidgetScaleResolver.automaticGuiScale();
+        return base * this.automaticScale.getAsDouble();
     }
 
     public double requestedGlobalScale() {
-        return this.globalFineTuneScale() * WidgetScaleResolver.automaticGuiScale();
+        return this.globalFineTuneScale() * this.automaticScale.getAsDouble();
     }
 
     public boolean hasBackgroundOverride(WidgetDefinition<?, ?, ?> definition) {

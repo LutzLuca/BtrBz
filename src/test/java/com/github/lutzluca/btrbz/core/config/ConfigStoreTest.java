@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.config;
 
+import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.github.lutzluca.btrbz.core.alert.AlertLifecycle;
 
 import com.github.lutzluca.btrbz.core.alert.AlertCondition;
@@ -19,10 +20,12 @@ import com.google.gson.JsonParser;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInfoConfig.Site;
 import com.github.lutzluca.btrbz.core.widgets.hud.BazaarOrdersWidgetConfig.ToggleHintState;
 import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetConfig;
-import java.util.List;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Queue;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -315,27 +318,38 @@ class ConfigStoreTest {
         }
 
         @Test
-        void debouncedStorePersistsUpdatesViaFlushSyncAndTimer() throws InterruptedException {
+        void debouncedStorePersistsUpdatesViaFlushSyncAndTimer() {
             var path = ConfigStoreTest.this.tempDir.resolve("debounced.json");
-            var store = new ConfigStore(path, true);
+            var scheduler = new ManualScheduledExecutor();
+            Queue<Runnable> clientTasks = new ArrayDeque<>();
+            var store = new ConfigStore(path, scheduler, clientTasks::add);
+
             store.config().tax = 2.25;
             store.save();
-            store.flushSync();
+            Assertions.assertEquals(1, scheduler.recordedTasks().size());
+            Assertions.assertFalse(Files.exists(path));
 
+            store.flushSync();
+            Assertions.assertTrue(scheduler.recordedTasks().getFirst().isCancelled());
             var reloaded = new ConfigStore(path);
             Assertions.assertTrue(reloaded.load());
             Assertions.assertEquals(2.25, reloaded.config().tax);
 
             store.config().tax = 3.75;
             store.save();
-            long deadline = System.nanoTime() + 2_000_000_000L;
-            while (System.nanoTime() < deadline) {
-                var check = new ConfigStore(path);
-                if (check.load() && check.config().tax == 3.75) {
-                    break;
-                }
-                Thread.sleep(25L);
-            }
+            store.save();
+            Assertions.assertEquals(2, scheduler.recordedTasks().size(),
+                "coalesced saves must not schedule duplicate timers");
+            var pending = scheduler.recordedTasks().get(1);
+            Assertions.assertFalse(pending.isCancelled());
+
+            pending.run();
+            Assertions.assertEquals(1, clientTasks.size());
+            var beforeClientFlush = new ConfigStore(path);
+            Assertions.assertTrue(beforeClientFlush.load());
+            Assertions.assertEquals(2.25, beforeClientFlush.config().tax);
+
+            clientTasks.remove().run();
             var afterTimer = new ConfigStore(path);
             Assertions.assertTrue(afterTimer.load());
             Assertions.assertEquals(3.75, afterTimer.config().tax);

@@ -9,13 +9,10 @@ import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("Prepared widget cache stamps")
 class PreparedCacheStampTest {
@@ -35,7 +32,7 @@ class PreparedCacheStampTest {
             var unrelated = CacheToken.named("unrelated");
             unrelated.invalidate("not consumed");
 
-            assertTrue(stamp.matches(session, canvas, options, "default", dependencies));
+            Assertions.assertTrue(stamp.matches(session, canvas, options, "default", dependencies));
         }
 
         @Test
@@ -43,16 +40,21 @@ class PreparedCacheStampTest {
         void universalInputs() {
             var stamp = PreparedCacheStamp.capture(session, canvas, options, "default", dependencies);
 
-            assertFalse(stamp.matches(session(2, 2), canvas, options, "default", dependencies));
-            assertFalse(stamp.matches(session(1, 3), canvas, options, "default", dependencies));
-            assertFalse(stamp.matches(session, new WidgetCanvas(11, 20, 300, 200), options, "default", dependencies));
-            assertFalse(stamp.matches(session, new WidgetCanvas(10, 20, 301, 200), options, "default", dependencies));
-            assertFalse(stamp.matches(session, canvas, WidgetHostOptions.runtime(false), "default", dependencies));
-            assertFalse(stamp.matches(session, canvas, options, "sign", dependencies));
+            Assertions.assertFalse(stamp.matches(session(2, 2), canvas, options, "default", dependencies));
+            Assertions.assertFalse(stamp.matches(session(1, 3), canvas, options, "default", dependencies));
+            Assertions.assertFalse(
+                stamp.matches(session, new WidgetCanvas(11, 20, 300, 200), options, "default", dependencies));
+            Assertions.assertFalse(
+                stamp.matches(session, new WidgetCanvas(10, 20, 301, 200), options, "default", dependencies));
+            Assertions.assertFalse(
+                stamp.matches(session, canvas, WidgetHostOptions.runtime(false), "default", dependencies));
+            Assertions.assertFalse(stamp.matches(session, canvas, options, "sign", dependencies));
             TextRenderRevision.invalidate();
-            assertFalse(stamp.matches(session, canvas, options, "default", dependencies));
-            assertEquals("text resources reloaded",
-                stamp.missCauses(session, canvas, options, "default", dependencies).getFirst().description());
+            Assertions.assertFalse(stamp.matches(session, canvas, options, "default", dependencies));
+            var causes = stamp.missCauses(session, canvas, options, "default", dependencies);
+            Assertions.assertEquals(1, causes.size());
+            Assertions.assertNull(causes.getFirst().dependency());
+            Assertions.assertFalse(causes.getFirst().description().isBlank());
         }
 
         @Test
@@ -61,29 +63,27 @@ class PreparedCacheStampTest {
             var stamp = PreparedCacheStamp.capture(session, canvas, options, "default", dependencies);
             relevant.invalidate("published value changed");
 
-            assertFalse(stamp.matches(session, canvas, options, "default", dependencies));
+            Assertions.assertFalse(stamp.matches(session, canvas, options, "default", dependencies));
             var cause = stamp.missCauses(session, canvas, options, "default", dependencies).getFirst();
-            assertEquals("relevant", cause.dependency().tokenName());
-            assertEquals("published value changed", cause.dependency().reason());
+            Assertions.assertNotNull(cause.dependency());
+            Assertions.assertEquals("relevant", cause.dependency().tokenName());
+            Assertions.assertEquals("published value changed", cause.dependency().reason());
         }
     }
 
     @Test
-    @DisplayName("direct miss diagnostics name every changed host field")
+    @DisplayName("direct miss diagnostics report one distinct cause per changed host field")
     void directDiagnostics() {
         var stamp = PreparedCacheStamp.capture(session, canvas, options, "default", dependencies);
         var changedOptions = WidgetHostOptions.management(
             WidgetId.parse("btrbz:test"), Set.of(), Map.of());
         var causes = stamp.missCauses(
             session(2, 3), new WidgetCanvas(11, 21, 301, 201),
-            changedOptions, "sign", dependencies).stream().map(WidgetCacheMissCause::description).toList();
+            changedOptions, "sign", dependencies);
 
-        assertTrue(causes.contains("semantic session changed"));
-        assertTrue(causes.contains("session context changed"));
-        assertTrue(causes.contains("canvas origin changed"));
-        assertTrue(causes.contains("canvas size changed"));
-        assertTrue(causes.contains("host options changed"));
-        assertTrue(causes.contains("placement profile changed"));
+        Assertions.assertEquals(6, causes.size());
+        Assertions.assertTrue(causes.stream().allMatch(cause -> cause.dependency() == null));
+        Assertions.assertEquals(6, causes.stream().map(WidgetCacheMissCause::description).distinct().count());
     }
 
     private static WidgetSession session(long id, long contextRevision) {
