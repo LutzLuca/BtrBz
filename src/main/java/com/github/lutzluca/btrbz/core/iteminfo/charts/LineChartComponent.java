@@ -40,44 +40,15 @@ public final class LineChartComponent extends UiNode {
     private final HoverState hover;
     private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
 
-    private List<HistoryPoint> points = List.of();
-    private Instant windowStart = Instant.EPOCH;
-    private Instant windowEnd = Instant.EPOCH.plusSeconds(1);
-    private @Nullable Duration expectedCadence;
-    private boolean showBuyOrders = true;
-    private boolean showSellOffers = true;
-    private VolumeMetric volumeMetric = VolumeMetric.MovingWeek;
+    private ChartInput input = new ChartInput(
+        List.of(), Instant.EPOCH, Instant.EPOCH.plusSeconds(1), null,
+        true, true, VolumeMetric.MovingWeek, null);
     private boolean timeAxisVisible = true;
-    private @Nullable String emptyMessage;
     private int minLeftGutter;
 
-    private boolean layoutDirty = true;
-    private int cachedWidth = -1;
-    private int cachedHeight = -1;
-    private long cachedTextRevision = -1;
-    private long cachedMaxGapMillis = Long.MAX_VALUE;
-    private int leftGutter = 34;
-    private ChartScale.YAxis yAxis = ChartScale.yAxis(0, 1, 2, false);
-    private List<RenderedTick> yTicks = List.of();
-    private List<RenderedTimeTick> timeTicks = List.of();
-    private GuiCompat.RectBatch chromeRects = GuiCompat.RectBatch.EMPTY;
-    private GuiCompat.LineSegmentBatch segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
-    private GuiCompat.RectBatch dotRects = GuiCompat.RectBatch.EMPTY;
-    private List<RenderedGap> gaps = List.of();
-    private boolean hasData;
-    private @Nullable String cachedEmptyText;
-    private long cachedEmptyRevision = -1;
-    private FormattedCharSequence cachedEmptySequence = FormattedCharSequence.EMPTY;
-    private int cachedEmptyWidth;
-
-    private @Nullable HistoryPoint tooltipPoint;
-    private @Nullable ChartSeriesLayout.Gap tooltipGap;
-    private @Nullable VolumeMetric tooltipMetric;
-    private boolean tooltipBuy;
-    private boolean tooltipSell;
-    private long tooltipTextRevision = -1;
-    private List<ClientTooltipComponent> hoverTooltip = List.of();
+    private @Nullable ChartGeometry geometry;
     private @Nullable ChartSeriesLayout.Gap hoveredGap;
+    private @Nullable TooltipCache tooltipCache;
 
     public LineChartComponent(boolean volume, HoverState hover) {
         this.volume = volume;
@@ -97,25 +68,14 @@ public final class LineChartComponent extends UiNode {
         @Nullable String emptyMessage
     ) {
         Instant normalizedEnd = windowEnd.isAfter(windowStart) ? windowEnd : windowStart.plusSeconds(1);
-        if (Objects.equals(this.points, points)
-            && Objects.equals(this.windowStart, windowStart)
-            && Objects.equals(this.windowEnd, normalizedEnd)
-            && Objects.equals(this.expectedCadence, expectedCadence)
-            && this.showBuyOrders == showBuyOrders
-            && this.showSellOffers == showSellOffers
-            && this.volumeMetric == volumeMetric
-            && Objects.equals(this.emptyMessage, emptyMessage)) {
+        var next = new ChartInput(
+            points, windowStart, normalizedEnd, expectedCadence,
+            showBuyOrders, showSellOffers, volumeMetric, emptyMessage);
+        if (next.equals(this.input)) {
             return;
         }
-        this.points = points;
-        this.windowStart = windowStart;
-        this.windowEnd = normalizedEnd;
-        this.expectedCadence = expectedCadence;
-        this.showBuyOrders = showBuyOrders;
-        this.showSellOffers = showSellOffers;
-        this.volumeMetric = volumeMetric;
-        this.emptyMessage = emptyMessage;
-        this.layoutDirty = true;
+        this.input = next;
+        this.geometry = null;
         this.hover.clear(this);
         this.hoveredGap = null;
     }
@@ -123,14 +83,14 @@ public final class LineChartComponent extends UiNode {
     public void timeAxisVisible(boolean visible) {
         if (this.timeAxisVisible != visible) {
             this.timeAxisVisible = visible;
-            this.layoutDirty = true;
+            this.geometry = null;
         }
     }
 
     public void minLeftGutter(int gutter) {
         if (this.minLeftGutter != gutter) {
             this.minLeftGutter = gutter;
-            this.layoutDirty = true;
+            this.geometry = null;
         }
     }
 
@@ -144,30 +104,21 @@ public final class LineChartComponent extends UiNode {
         return Math.max(26, maxLabel + LABEL_GUTTER_GAP + TICK_MARK_LENGTH);
     }
 
-    public int leftGutter() {
-        return this.leftGutter;
-    }
-
     @Override
     public void update(float delta, int mouseX, int mouseY) {
-        if (this.layoutDirty
-            || this.cachedWidth != this.width
-            || this.cachedHeight != this.height
-            || this.cachedTextRevision != TextRenderRevision.current()) {
-            this.rebuildGeometry();
-        }
+        var geo = this.ensureGeometry();
 
-        if (this.isInsidePlot(mouseX, mouseY) && this.hasData) {
-            Instant cursorTime = this.timeAtLocalX(mouseX - this.x);
+        if (this.isInsidePlot(geo, mouseX, mouseY) && geo.hasData()) {
+            Instant cursorTime = this.timeAtLocalX(geo, mouseX - this.x);
             var picked = ChartSeriesLayout.pickVisible(
-                this.points, cursorTime, this.cachedMaxGapMillis, this.isolatedPixelToleranceMillis(),
+                this.input.points(), cursorTime, geo.maxGapMillis(), this.isolatedPixelToleranceMillis(geo),
                 this::hasVisibleValue);
             if (picked.isPresent()) {
                 this.hover.set(this, picked.orElseThrow());
                 this.hoveredGap = null;
             } else {
                 this.hover.clear(this);
-                this.hoveredGap = this.findHoveredGap(cursorTime);
+                this.hoveredGap = findHoveredGap(geo.gaps(), cursorTime);
             }
         } else {
             this.hover.clear(this);
@@ -181,19 +132,20 @@ public final class LineChartComponent extends UiNode {
             return;
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
+        var geo = this.ensureGeometry();
         var palette = UiTokens.colors();
         var font = Minecraft.getInstance().font;
-        int plotLeft = this.x + this.leftGutter;
+        int plotLeft = this.x + geo.leftGutter();
         int plotTop = this.y + TOP_MARGIN;
         int plotRight = this.x + this.width - RIGHT_MARGIN;
         int plotBottom = this.y + this.height - this.bottomMargin();
         int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
 
-        GuiCompat.drawRectBatch(graphics, this.chromeRects, this.x, this.y);
+        GuiCompat.drawRectBatch(graphics, geo.chromeRects(), this.x, this.y);
 
         this.text.begin();
-        for (int i = 0, size = this.yTicks.size(); i < size; i++) {
-            var tick = this.yTicks.get(i);
+        for (int i = 0, size = geo.yTicks().size(); i < size; i++) {
+            var tick = geo.yTicks().get(i);
             int lineY = this.y + tick.y();
             this.text.draw(graphics, font, tick.label(),
                 plotLeft - TICK_MARK_LENGTH - LABEL_GUTTER_GAP - tick.width(), lineY - 4,
@@ -201,8 +153,8 @@ public final class LineChartComponent extends UiNode {
         }
 
         if (this.timeAxisVisible) {
-            for (int i = 0, size = this.timeTicks.size(); i < size; i++) {
-                var tick = this.timeTicks.get(i);
+            for (int i = 0, size = geo.timeTicks().size(); i < size; i++) {
+                var tick = geo.timeTicks().get(i);
                 if (tick.label() != null) {
                     this.text.draw(graphics, font, tick.label(),
                         this.x + tick.labelX(), plotBottom + 4, palette.textMuted(), false);
@@ -210,10 +162,9 @@ public final class LineChartComponent extends UiNode {
             }
         }
 
-        // Label wide shared gaps near the top of the shaded zone.
         int gapLabelColor = UiTokens.withAlpha(palette.textMuted(), 0.85);
-        for (int i = 0, size = this.gaps.size(); i < size; i++) {
-            var gap = this.gaps.get(i);
+        for (int i = 0, size = geo.gaps().size(); i < size; i++) {
+            var gap = geo.gaps().get(i);
             if (gap.label() != null) {
                 int gx1 = Math.max(plotLeft + 2, this.x + gap.left());
                 int gx2 = Math.min(plotRight - 2, this.x + gap.right());
@@ -222,166 +173,188 @@ public final class LineChartComponent extends UiNode {
             }
         }
 
-        GuiCompat.drawLineSegments(graphics, this.segmentBatch, this.x, this.y);
-        GuiCompat.drawRectBatch(graphics, this.dotRects, this.x, this.y);
+        GuiCompat.drawLineSegments(graphics, geo.segmentBatch(), this.x, this.y);
+        GuiCompat.drawRectBatch(graphics, geo.dotRects(), this.x, this.y);
 
         var hoveredPoint = this.hover.point();
-        if (hoveredPoint != null && this.hasData && this.isWithinWindow(hoveredPoint.timestamp())) {
-            int crossX = this.x + this.localX(hoveredPoint.timestamp());
+        if (hoveredPoint != null && geo.hasData() && this.isWithinWindow(hoveredPoint.timestamp())) {
+            int crossX = this.x + this.localX(geo.leftGutter(), hoveredPoint.timestamp());
             graphics.fill(crossX, plotTop + 1, crossX + 1, plotBottom - 1,
                 UiTokens.withAlpha(palette.textSecondary(), 0.55));
-            this.drawHoverMarker(graphics, hoveredPoint, true, palette.buyOrder(), plotFill);
-            this.drawHoverMarker(graphics, hoveredPoint, false, palette.sellOffer(), plotFill);
+            this.drawHoverMarker(graphics, geo, hoveredPoint, true, palette.buyOrder(), plotFill);
+            this.drawHoverMarker(graphics, geo, hoveredPoint, false, palette.sellOffer(), plotFill);
         }
 
-        if (!this.hasData) {
-            String message = this.emptyMessage != null
-                ? this.emptyMessage
-                : (this.showBuyOrders || this.showSellOffers
-                    ? "No samples in this range"
-                    : "Select Buy orders or Sell offers");
-            long revision = TextRenderRevision.current();
-            if (!message.equals(this.cachedEmptyText) || this.cachedEmptyRevision != revision) {
-                this.cachedEmptyText = message;
-                this.cachedEmptyRevision = revision;
-                this.cachedEmptySequence = Component.literal(message).getVisualOrderText();
-                this.cachedEmptyWidth = font.width(this.cachedEmptySequence);
-            }
-            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - this.cachedEmptyWidth) / 2);
+        if (!geo.hasData() && geo.emptySequence() != null) {
+            int textX = plotLeft + Math.max(8, (plotRight - plotLeft - geo.emptyWidth()) / 2);
             int textY = plotTop + Math.max(8, (plotBottom - plotTop - 8) / 2);
-            this.text.draw(graphics, font, this.cachedEmptySequence, textX, textY, palette.textMuted(), false);
+            this.text.draw(graphics, font, geo.emptySequence(), textX, textY, palette.textMuted(), false);
         }
     }
 
     @Override
     public boolean shouldDrawTooltip(double mouseX, double mouseY) {
-        return this.hasData
+        var geo = this.geometry;
+        return geo != null
+            && geo.hasData()
             && (this.hover.point() != null || this.hoveredGap != null)
-            && this.isInsidePlot(mouseX, mouseY);
+            && this.isInsidePlot(geo, mouseX, mouseY);
     }
 
     @Override
     public void drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        var hoveredPoint = this.hover.point();
-        if (hoveredPoint != null) {
-            this.ensurePointTooltip(hoveredPoint);
-        } else if (this.hoveredGap != null) {
-            this.ensureGapTooltip(this.hoveredGap);
-        }
-        if (!this.hoverTooltip.isEmpty()) {
+        var lines = this.resolveHoverTooltip();
+        if (!lines.isEmpty()) {
             // The history tooltip needs its own positioner to stay on screen near the plot edges.
-            GuiCompat.drawTooltip(graphics, this.hoverTooltip, mouseX, mouseY, HistoryHoverTooltip.POSITIONER);
+            GuiCompat.drawTooltip(graphics, lines, mouseX, mouseY, HistoryHoverTooltip.POSITIONER);
         }
     }
 
     private void drawHoverMarker(
         GuiGraphicsExtractor graphics,
+        ChartGeometry geo,
         HistoryPoint point,
         boolean buyOrders,
         int color,
         int ringBg
     ) {
-        if (buyOrders ? !this.showBuyOrders : !this.showSellOffers) {
+        if (buyOrders ? !this.input.showBuyOrders() : !this.input.showSellOffers()) {
             return;
         }
         Double value = this.extractValue(point, buyOrders);
         if (value == null || !Double.isFinite(value)) {
             return;
         }
-        int cx = this.x + this.localX(point.timestamp());
-        int cy = this.y + this.localY(value);
+        int cx = this.x + this.localX(geo.leftGutter(), point.timestamp());
+        int cy = this.y + this.localY(geo.yAxis(), value);
         graphics.fill(cx - 2, cy - 2, cx + 3, cy + 3, ringBg);
         graphics.fill(cx - 1, cy - 1, cx + 2, cy + 2, color);
     }
 
-    private void rebuildGeometry() {
-        this.layoutDirty = false;
-        this.cachedWidth = this.width;
-        this.cachedHeight = this.height;
-        this.cachedTextRevision = TextRenderRevision.current();
-        this.cachedMaxGapMillis = ChartSeriesLayout.maxConnectedGapMillis(this.points, this.expectedCadence);
+    private ChartGeometry ensureGeometry() {
+        long revision = TextRenderRevision.current();
+        if (this.geometry != null
+            && this.geometry.width() == this.width
+            && this.geometry.height() == this.height
+            && this.geometry.textRevision() == revision) {
+            return this.geometry;
+        }
+        this.geometry = this.buildGeometry(revision);
+        return this.geometry;
+    }
 
+    private ChartGeometry buildGeometry(long textRevision) {
+        long maxGapMillis = ChartSeriesLayout.maxConnectedGapMillis(
+            this.input.points(), this.input.expectedCadence());
         var font = Minecraft.getInstance().font;
         var palette = UiTokens.colors();
 
-        this.yAxis = this.computeAxis(this.height);
+        var yAxis = this.computeAxis(this.height);
         int maxLabelWidth = 0;
-        for (var tick : this.yAxis.ticks()) {
+        for (var tick : yAxis.ticks()) {
             maxLabelWidth = Math.max(maxLabelWidth, font.width(tick.label()));
         }
-        this.leftGutter = Math.max(this.minLeftGutter,
+        int leftGutter = Math.max(this.minLeftGutter,
             Math.max(26, maxLabelWidth + LABEL_GUTTER_GAP + TICK_MARK_LENGTH));
 
-        int dataWidth = this.dataPlotWidth();
+        int dataWidth = this.dataPlotWidth(leftGutter);
         var lines = new ArrayList<Segment>();
         var singleDots = new ArrayList<Dot>();
         int pointCount = 0;
 
-        if (this.showBuyOrders) {
+        if (this.input.showBuyOrders()) {
             pointCount += this.buildSeries(
-                true, palette.buyOrder(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
+                true, palette.buyOrder(), maxGapMillis, leftGutter, yAxis, dataWidth, lines, singleDots);
         }
-        if (this.showSellOffers) {
+        if (this.input.showSellOffers()) {
             pointCount += this.buildSeries(
-                false, palette.sellOffer(), this.cachedMaxGapMillis, dataWidth, lines, singleDots);
+                false, palette.sellOffer(), maxGapMillis, leftGutter, yAxis, dataWidth, lines, singleDots);
         }
 
-        this.hasData = pointCount > 0;
-        int segCount = lines.size();
-        if (segCount == 0) {
-            this.segmentBatch = GuiCompat.LineSegmentBatch.EMPTY;
-        } else {
-            int[] sx1 = new int[segCount];
-            int[] sy1 = new int[segCount];
-            int[] sx2 = new int[segCount];
-            int[] sy2 = new int[segCount];
-            int[] scolor = new int[segCount];
-            for (int i = 0; i < segCount; i++) {
-                var seg = lines.get(i);
-                sx1[i] = seg.x1();
-                sy1[i] = seg.y1();
-                sx2[i] = seg.x2();
-                sy2[i] = seg.y2();
-                scolor[i] = seg.color();
-            }
-            this.segmentBatch = GuiCompat.LineSegmentBatch.build(
-                sx1, sy1, sx2, sy2, scolor, segCount, this.volume ? 1.0f : 1.75f);
-        }
-        if (singleDots.isEmpty()) {
-            this.dotRects = GuiCompat.RectBatch.EMPTY;
-        } else {
-            var dotBuilder = new GuiCompat.RectBatch.Builder(singleDots.size());
-            for (var dot : singleDots) {
-                dotBuilder.add(dot.x() - 1, dot.y() - 1, dot.x() + 2, dot.y() + 2, dot.color());
-            }
-            this.dotRects = dotBuilder.build();
-        }
+        boolean hasData = pointCount > 0;
+        GuiCompat.LineSegmentBatch segmentBatch = buildSegmentBatch(lines, this.volume ? 1.0f : 1.75f);
+        GuiCompat.RectBatch dotRects = buildDotBatch(singleDots);
 
-        var renderedY = new ArrayList<RenderedTick>(this.yAxis.ticks().size());
-        for (var tick : this.yAxis.ticks()) {
+        var renderedY = new ArrayList<RenderedTick>(yAxis.ticks().size());
+        for (var tick : yAxis.ticks()) {
             var seq = Component.literal(tick.label()).getVisualOrderText();
-            renderedY.add(new RenderedTick(this.localY(tick.value()), seq, font.width(seq)));
+            renderedY.add(new RenderedTick(this.localY(yAxis, tick.value()), seq, font.width(seq)));
         }
-        this.yTicks = List.copyOf(renderedY);
-        this.timeTicks = this.buildTimeTicks(font);
-        this.gaps = this.buildGaps(font);
-        this.chromeRects = this.buildChromeRects(palette);
+        var yTicks = List.copyOf(renderedY);
+        var timeTicks = this.buildTimeTicks(font, leftGutter);
+        var gaps = hasData ? this.buildGaps(font, leftGutter, maxGapMillis) : List.<RenderedGap>of();
+        var chromeRects = this.buildChromeRects(palette, leftGutter, yTicks, timeTicks, gaps);
+
+        FormattedCharSequence emptySequence = null;
+        int emptyWidth = 0;
+        if (!hasData) {
+            String message = this.input.emptyMessage() != null
+                ? this.input.emptyMessage()
+                : (this.input.showBuyOrders() || this.input.showSellOffers()
+                    ? "No samples in this range"
+                    : "Select Buy orders or Sell offers");
+            emptySequence = Component.literal(message).getVisualOrderText();
+            emptyWidth = font.width(emptySequence);
+        }
+
+        return new ChartGeometry(
+            this.width, this.height, textRevision, maxGapMillis, leftGutter,
+            yAxis, yTicks, timeTicks, chromeRects, segmentBatch, dotRects, gaps,
+            hasData, emptySequence, emptyWidth);
     }
 
-    private GuiCompat.RectBatch buildChromeRects(UiTokens.Colors palette) {
-        int plotLeft = this.leftGutter;
+    private static GuiCompat.LineSegmentBatch buildSegmentBatch(List<Segment> lines, float strokeWidth) {
+        int segCount = lines.size();
+        if (segCount == 0) {
+            return GuiCompat.LineSegmentBatch.EMPTY;
+        }
+        int[] sx1 = new int[segCount];
+        int[] sy1 = new int[segCount];
+        int[] sx2 = new int[segCount];
+        int[] sy2 = new int[segCount];
+        int[] scolor = new int[segCount];
+        for (int i = 0; i < segCount; i++) {
+            var seg = lines.get(i);
+            sx1[i] = seg.x1();
+            sy1[i] = seg.y1();
+            sx2[i] = seg.x2();
+            sy2[i] = seg.y2();
+            scolor[i] = seg.color();
+        }
+        return GuiCompat.LineSegmentBatch.build(sx1, sy1, sx2, sy2, scolor, segCount, strokeWidth);
+    }
+
+    private static GuiCompat.RectBatch buildDotBatch(List<Dot> singleDots) {
+        if (singleDots.isEmpty()) {
+            return GuiCompat.RectBatch.EMPTY;
+        }
+        var builder = new GuiCompat.RectBatch.Builder(singleDots.size());
+        for (var dot : singleDots) {
+            builder.add(dot.x() - 1, dot.y() - 1, dot.x() + 2, dot.y() + 2, dot.color());
+        }
+        return builder.build();
+    }
+
+    private GuiCompat.RectBatch buildChromeRects(
+        UiTokens.Colors palette,
+        int leftGutter,
+        List<RenderedTick> yTicks,
+        List<RenderedTimeTick> timeTicks,
+        List<RenderedGap> gaps
+    ) {
+        int plotLeft = leftGutter;
         int plotTop = TOP_MARGIN;
         int plotRight = this.width - RIGHT_MARGIN;
         int plotBottom = this.height - this.bottomMargin();
 
         var builder = new GuiCompat.RectBatch.Builder(
-            8 + this.gaps.size() + this.yTicks.size() * 2 + this.timeTicks.size() * 2);
+            8 + gaps.size() + yTicks.size() * 2 + timeTicks.size() * 2);
 
         int plotFill = UiPalette.blend(palette.surface(), palette.surfaceRaised(), 0.50);
         builder.add(plotLeft, plotTop, plotRight, plotBottom, plotFill);
 
         int gapFill = UiTokens.withAlpha(palette.surface(), 0.45);
-        for (var gap : this.gaps) {
+        for (var gap : gaps) {
             int gx1 = Math.max(plotLeft + 1, gap.left());
             int gx2 = Math.min(plotRight - 1, gap.right());
             if (gx2 > gx1) {
@@ -397,14 +370,14 @@ public final class LineChartComponent extends UiNode {
         builder.add(plotRight - 1, plotTop, plotRight, plotBottom, softEdge);
 
         int hGridColor = UiTokens.withAlpha(palette.border(), 0.28);
-        for (var tick : this.yTicks) {
+        for (var tick : yTicks) {
             int lineY = tick.y();
             builder.add(plotLeft + 1, lineY, plotRight - 1, lineY + 1, hGridColor);
             builder.add(plotLeft - TICK_MARK_LENGTH, lineY, plotLeft, lineY + 1, axisColor);
         }
 
         int vGridColor = UiTokens.withAlpha(palette.border(), 0.12);
-        for (var tick : this.timeTicks) {
+        for (var tick : timeTicks) {
             int lineX = tick.x();
             builder.add(lineX, plotTop + 1, lineX + 1, plotBottom - 1, vGridColor);
             if (this.timeAxisVisible && tick.label() != null) {
@@ -418,18 +391,18 @@ public final class LineChartComponent extends UiNode {
     private ChartScale.YAxis computeAxis(int componentHeight) {
         double min = Double.POSITIVE_INFINITY;
         double max = Double.NEGATIVE_INFINITY;
-        for (var point : this.points) {
+        for (var point : this.input.points()) {
             if (!this.isWithinWindow(point.timestamp())) {
                 continue;
             }
-            if (this.showBuyOrders) {
+            if (this.input.showBuyOrders()) {
                 Double value = this.extractValue(point, true);
                 if (value != null && Double.isFinite(value)) {
                     min = Math.min(min, value);
                     max = Math.max(max, value);
                 }
             }
-            if (this.showSellOffers) {
+            if (this.input.showSellOffers()) {
                 Double value = this.extractValue(point, false);
                 if (value != null && Double.isFinite(value)) {
                     min = Math.min(min, value);
@@ -446,46 +419,53 @@ public final class LineChartComponent extends UiNode {
         boolean buyOrders,
         int color,
         long maxGap,
+        int leftGutter,
+        ChartScale.YAxis yAxis,
         int dataWidth,
         List<Segment> lines,
         List<Dot> singleDots
     ) {
         var runs = ChartSeriesLayout.contiguousRuns(
-            this.points, this.windowStart, this.windowEnd, maxGap,
+            this.input.points(), this.input.windowStart(), this.input.windowEnd(), maxGap,
             point -> this.extractValue(point, buyOrders));
         int total = 0;
         for (var run : runs) {
             total += run.size();
-            var reduced = ChartSeriesLayout.downsampleRun(run, this.windowStart, this.windowEnd, dataWidth);
+            var reduced = ChartSeriesLayout.downsampleRun(
+                run, this.input.windowStart(), this.input.windowEnd(), dataWidth);
             if (reduced.size() == 1) {
                 var sample = reduced.getFirst();
-                singleDots.add(new Dot(this.localX(sample.time()), this.localY(sample.value()), color));
+                singleDots.add(new Dot(
+                    this.localX(leftGutter, sample.time()),
+                    this.localY(yAxis, sample.value()),
+                    color));
                 continue;
             }
             for (int index = 1; index < reduced.size(); index++) {
                 var prev = reduced.get(index - 1);
                 var curr = reduced.get(index);
                 lines.add(new Segment(
-                    this.localX(prev.time()), this.localY(prev.value()),
-                    this.localX(curr.time()), this.localY(curr.value()),
+                    this.localX(leftGutter, prev.time()), this.localY(yAxis, prev.value()),
+                    this.localX(leftGutter, curr.time()), this.localY(yAxis, curr.value()),
                     color));
             }
         }
         return total;
     }
 
-    private List<RenderedTimeTick> buildTimeTicks(Font font) {
-        int plotW = this.plotBoxWidth();
+    private List<RenderedTimeTick> buildTimeTicks(Font font, int leftGutter) {
+        int plotW = this.plotBoxWidth(leftGutter);
         int maxTicks = Math.clamp(plotW / 68, 2, 8);
-        var raw = ChartScale.timeTicks(this.windowStart, this.windowEnd, maxTicks, ZoneId.systemDefault());
+        var raw = ChartScale.timeTicks(
+            this.input.windowStart(), this.input.windowEnd(), maxTicks, ZoneId.systemDefault());
         var ticks = new ArrayList<RenderedTimeTick>(raw.size());
-        int plotLeft = this.leftGutter;
-        int plotRight = this.leftGutter + plotW;
+        int plotLeft = leftGutter;
+        int plotRight = leftGutter + plotW;
         int lastEnd = Integer.MIN_VALUE;
         for (var tick : raw) {
             var seq = Component.literal(tick.label()).getVisualOrderText();
             int labelWidth = font.width(seq);
-            int xPos = this.localX(tick.time());
+            int xPos = this.localX(leftGutter, tick.time());
             int centeredX = xPos - labelWidth / 2;
             boolean fitsCentered = centeredX >= plotLeft && centeredX + labelWidth <= plotRight
                 && centeredX >= lastEnd + 8;
@@ -500,12 +480,10 @@ public final class LineChartComponent extends UiNode {
         return List.copyOf(ticks);
     }
 
-    private List<RenderedGap> buildGaps(Font font) {
-        if (!this.hasData) {
-            return List.of();
-        }
+    private List<RenderedGap> buildGaps(Font font, int leftGutter, long maxGapMillis) {
         var rawGaps = ChartSeriesLayout.findSharedGaps(
-            this.points, this.windowStart, this.windowEnd, this.cachedMaxGapMillis, this::hasVisibleValue);
+            this.input.points(), this.input.windowStart(), this.input.windowEnd(),
+            maxGapMillis, this::hasVisibleValue);
         if (rawGaps.isEmpty()) {
             return List.of();
         }
@@ -513,16 +491,16 @@ public final class LineChartComponent extends UiNode {
         int labelWidth = font.width(label);
         var result = new ArrayList<RenderedGap>(rawGaps.size());
         for (var gap : rawGaps) {
-            int left = this.localX(gap.start());
-            int right = this.localX(gap.end());
+            int left = this.localX(leftGutter, gap.start());
+            int right = this.localX(leftGutter, gap.end());
             boolean showLabel = !this.volume && right - left >= labelWidth + 14;
             result.add(new RenderedGap(gap, left, right, showLabel ? label : null, labelWidth));
         }
         return List.copyOf(result);
     }
 
-    private @Nullable ChartSeriesLayout.Gap findHoveredGap(Instant cursorTime) {
-        for (var rendered : this.gaps) {
+    private static @Nullable ChartSeriesLayout.Gap findHoveredGap(List<RenderedGap> gaps, Instant cursorTime) {
+        for (var rendered : gaps) {
             var gap = rendered.gap();
             if (cursorTime.isAfter(gap.start()) && cursorTime.isBefore(gap.end())) {
                 return gap;
@@ -531,113 +509,110 @@ public final class LineChartComponent extends UiNode {
         return null;
     }
 
-    private void ensurePointTooltip(HistoryPoint point) {
+    private List<ClientTooltipComponent> resolveHoverTooltip() {
         long textRevision = TextRenderRevision.current();
-        if (Objects.equals(this.tooltipPoint, point)
-            && this.tooltipGap == null
-            && this.tooltipMetric == this.volumeMetric
-            && this.tooltipBuy == this.showBuyOrders
-            && this.tooltipSell == this.showSellOffers
-            && this.tooltipTextRevision == textRevision) {
-            return;
+        TooltipKey key;
+        var hoveredPoint = this.hover.point();
+        if (hoveredPoint != null) {
+            key = new TooltipKey.Point(
+                hoveredPoint, this.input.volumeMetric(),
+                this.input.showBuyOrders(), this.input.showSellOffers(), textRevision);
+        } else if (this.hoveredGap != null) {
+            key = new TooltipKey.Gap(this.hoveredGap, textRevision);
+        } else {
+            return List.of();
         }
-        this.tooltipPoint = point;
-        this.tooltipGap = null;
-        this.tooltipMetric = this.volumeMetric;
-        this.tooltipBuy = this.showBuyOrders;
-        this.tooltipSell = this.showSellOffers;
-        this.tooltipTextRevision = textRevision;
-        this.hoverTooltip = List.of(new HistoryHoverTooltip(
-            point, this.volumeMetric, this.showBuyOrders, this.showSellOffers, ZoneId.systemDefault()));
-    }
-
-    private void ensureGapTooltip(ChartSeriesLayout.Gap gap) {
-        long textRevision = TextRenderRevision.current();
-        if (Objects.equals(this.tooltipGap, gap)
-            && this.tooltipPoint == null
-            && this.tooltipTextRevision == textRevision) {
-            return;
+        if (this.tooltipCache != null && this.tooltipCache.key().equals(key)) {
+            return this.tooltipCache.lines();
         }
-        this.tooltipPoint = null;
-        this.tooltipGap = gap;
-        this.tooltipTextRevision = textRevision;
-        var zone = ZoneId.systemDefault();
-        var palette = UiTokens.colors();
-        var title = Component.literal("No samples in this interval").withStyle(UiStyles.color(palette.textPrimary()));
-        var span = Component.literal(
-            ChartScale.formatDetailTime(gap.start(), zone) + " to " + ChartScale.formatDetailTime(gap.end(), zone))
-            .withStyle(UiStyles.color(palette.textMuted()));
-        this.hoverTooltip = List.of(
-            ClientTooltipComponent.create(title.getVisualOrderText()),
-            ClientTooltipComponent.create(span.getVisualOrderText()));
+        List<ClientTooltipComponent> lines = switch (key) {
+            case TooltipKey.Point p -> List.of(new HistoryHoverTooltip(
+                p.point(), p.metric(), p.showBuy(), p.showSell(), ZoneId.systemDefault()));
+            case TooltipKey.Gap g -> {
+                var zone = ZoneId.systemDefault();
+                var palette = UiTokens.colors();
+                var title = Component.literal("No samples in this interval")
+                    .withStyle(UiStyles.color(palette.textPrimary()));
+                var span = Component.literal(
+                    ChartScale.formatDetailTime(g.gap().start(), zone)
+                        + " to " + ChartScale.formatDetailTime(g.gap().end(), zone))
+                    .withStyle(UiStyles.color(palette.textMuted()));
+                yield List.of(
+                    ClientTooltipComponent.create(title.getVisualOrderText()),
+                    ClientTooltipComponent.create(span.getVisualOrderText()));
+            }
+        };
+        this.tooltipCache = new TooltipCache(key, lines);
+        return lines;
     }
 
     private boolean hasVisibleValue(HistoryPoint point) {
         if (!this.isWithinWindow(point.timestamp())) {
             return false;
         }
-        return (this.showBuyOrders && this.extractValue(point, true) != null)
-            || (this.showSellOffers && this.extractValue(point, false) != null);
+        return (this.input.showBuyOrders() && this.extractValue(point, true) != null)
+            || (this.input.showSellOffers() && this.extractValue(point, false) != null);
     }
 
     private @Nullable Double extractValue(HistoryPoint point, boolean buyOrders) {
         if (!this.volume) {
             return buyOrders ? point.buyOrderPrice() : point.sellOfferPrice();
         }
-        Long count = this.volumeMetric.value(point, buyOrders);
+        Long count = this.input.volumeMetric().value(point, buyOrders);
         return count == null ? null : count.doubleValue();
     }
 
     private boolean isWithinWindow(Instant time) {
-        return !time.isBefore(this.windowStart) && !time.isAfter(this.windowEnd);
+        return !time.isBefore(this.input.windowStart()) && !time.isAfter(this.input.windowEnd());
     }
 
-    private boolean isInsidePlot(double mouseX, double mouseY) {
-        return this.host != null && !this.host.hasOverlays()
+    private boolean isInsidePlot(ChartGeometry geo, double mouseX, double mouseY) {
+        return this.host != null
             && this.host.root().childAt(mouseX, mouseY) == this
-            && mouseX >= this.x + this.leftGutter
+            && mouseX >= this.x + geo.leftGutter()
             && mouseX < this.x + this.width - RIGHT_MARGIN
             && mouseY >= this.y + TOP_MARGIN
             && mouseY < this.y + this.height - this.bottomMargin();
     }
 
-    private long isolatedPixelToleranceMillis() {
-        long span = Math.max(1L, this.windowEnd.toEpochMilli() - this.windowStart.toEpochMilli());
-        return Math.max(1_000L, span / Math.max(1, this.dataPlotWidth()) * 6L);
+    private long isolatedPixelToleranceMillis(ChartGeometry geo) {
+        long span = Math.max(1L, this.input.windowEnd().toEpochMilli() - this.input.windowStart().toEpochMilli());
+        return Math.max(1_000L, span / Math.max(1, this.dataPlotWidth(geo.leftGutter())) * 6L);
     }
 
     private int bottomMargin() {
         return this.timeAxisVisible ? TIME_AXIS_HEIGHT : BOTTOM_WITHOUT_AXIS;
     }
 
-    private int plotBoxWidth() {
-        return Math.max(1, this.width - this.leftGutter - RIGHT_MARGIN);
+    private int plotBoxWidth(int leftGutter) {
+        return Math.max(1, this.width - leftGutter - RIGHT_MARGIN);
     }
 
-    private int dataPlotWidth() {
-        return Math.max(1, this.plotBoxWidth() - PLOT_PAD_X * 2);
+    private int dataPlotWidth(int leftGutter) {
+        return Math.max(1, this.plotBoxWidth(leftGutter) - PLOT_PAD_X * 2);
     }
 
     private int dataPlotHeight() {
         return Math.max(1, this.height - TOP_MARGIN - this.bottomMargin() - PLOT_PAD_Y * 2);
     }
 
-    private int localX(Instant time) {
-        long startMs = this.windowStart.toEpochMilli();
-        long spanMs = Math.max(1L, this.windowEnd.toEpochMilli() - startMs);
+    private int localX(int leftGutter, Instant time) {
+        long startMs = this.input.windowStart().toEpochMilli();
+        long spanMs = Math.max(1L, this.input.windowEnd().toEpochMilli() - startMs);
         double fraction = Math.clamp((double) (time.toEpochMilli() - startMs) / spanMs, 0.0, 1.0);
-        return this.leftGutter + PLOT_PAD_X + (int) Math.round(fraction * this.dataPlotWidth());
+        return leftGutter + PLOT_PAD_X + (int) Math.round(fraction * this.dataPlotWidth(leftGutter));
     }
 
-    private int localY(double value) {
-        double normalized = this.yAxis.normalize(value);
+    private int localY(ChartScale.YAxis yAxis, double value) {
+        double normalized = yAxis.normalize(value);
         return TOP_MARGIN + PLOT_PAD_Y + (int) Math.round((1.0 - normalized) * this.dataPlotHeight());
     }
 
-    private Instant timeAtLocalX(double localX) {
-        double fraction = Math.clamp((localX - this.leftGutter - PLOT_PAD_X) / this.dataPlotWidth(), 0.0, 1.0);
-        long startMs = this.windowStart.toEpochMilli();
-        long spanMs = Math.max(1L, this.windowEnd.toEpochMilli() - startMs);
+    private Instant timeAtLocalX(ChartGeometry geo, double localX) {
+        double fraction = Math.clamp(
+            (localX - geo.leftGutter() - PLOT_PAD_X) / this.dataPlotWidth(geo.leftGutter()), 0.0, 1.0);
+        long startMs = this.input.windowStart().toEpochMilli();
+        long spanMs = Math.max(1L, this.input.windowEnd().toEpochMilli() - startMs);
         return Instant.ofEpochMilli(startMs + Math.round(fraction * spanMs));
     }
 
@@ -667,6 +642,49 @@ public final class LineChartComponent extends UiNode {
             this.point = null;
         }
     }
+
+    private record ChartInput(
+        List<HistoryPoint> points,
+        Instant windowStart,
+        Instant windowEnd,
+        @Nullable Duration expectedCadence,
+        boolean showBuyOrders,
+        boolean showSellOffers,
+        VolumeMetric volumeMetric,
+        @Nullable String emptyMessage
+    ) {}
+
+    private record ChartGeometry(
+        int width,
+        int height,
+        long textRevision,
+        long maxGapMillis,
+        int leftGutter,
+        ChartScale.YAxis yAxis,
+        List<RenderedTick> yTicks,
+        List<RenderedTimeTick> timeTicks,
+        GuiCompat.RectBatch chromeRects,
+        GuiCompat.LineSegmentBatch segmentBatch,
+        GuiCompat.RectBatch dotRects,
+        List<RenderedGap> gaps,
+        boolean hasData,
+        @Nullable FormattedCharSequence emptySequence,
+        int emptyWidth
+    ) {}
+
+    private sealed interface TooltipKey {
+        record Point(
+            HistoryPoint point,
+            VolumeMetric metric,
+            boolean showBuy,
+            boolean showSell,
+            long textRevision
+        ) implements TooltipKey {}
+
+        record Gap(ChartSeriesLayout.Gap gap, long textRevision) implements TooltipKey {}
+    }
+
+    private record TooltipCache(TooltipKey key, List<ClientTooltipComponent> lines) {}
 
     private record RenderedTick(int y, FormattedCharSequence label, int width) {}
 

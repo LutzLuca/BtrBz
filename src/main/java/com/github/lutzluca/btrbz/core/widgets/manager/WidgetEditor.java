@@ -127,8 +127,7 @@ public final class WidgetEditor {
         this.editableWidgets = List.copyOf(widgets);
         this.profileOverrides.clear();
         this.profileOverrides.putAll(profiles);
-        this.activeDrag = null;
-        this.dragGesture.cancel();
+        this.cancelDrag();
 
         if (initialSelection != null && this.containsWidget(initialSelection)) {
             this.selectedWidget = initialSelection;
@@ -163,8 +162,7 @@ public final class WidgetEditor {
         this.cachedHostOptions = null;
         this.lastResults = List.of();
         this.collapsed = false;
-        this.activeDrag = null;
-        this.dragGesture.cancel();
+        this.cancelDrag();
         this.inspector.reset();
         this.disposeStatusBar();
 
@@ -337,9 +335,6 @@ public final class WidgetEditor {
             return false;
         }
 
-        if (this.inspector.hasOverlays()) {
-            return this.inspector.keyPressed(event);
-        }
         if (InputCompat.isEscapeKey(event)) {
             this.close();
             return true;
@@ -367,6 +362,11 @@ public final class WidgetEditor {
             return true;
         }
         return this.modalInPlace;
+    }
+
+    private void cancelDrag() {
+        this.activeDrag = null;
+        this.dragGesture.cancel();
     }
 
     private void selectWidget(WidgetId id) {

@@ -1,7 +1,6 @@
 package com.github.lutzluca.btrbz.core.ui.kit;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
-import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -12,11 +11,10 @@ import net.minecraft.client.input.MouseButtonEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Single owner of layout, focus, Tab traversal, button-scoped mouse capture, overlays, and tooltips.
+ * Single owner of layout, focus, Tab traversal, button-scoped mouse capture, and tooltips.
  */
 public final class UiHost<R extends UiNode> {
     private final R root;
-    private final List<OverlayEntry> overlays = new ArrayList<>();
 
     private int x;
     private int y;
@@ -61,54 +59,6 @@ public final class UiHost<R extends UiNode> {
 
     public boolean isCapturingMouse() {
         return this.mouseCapture != null;
-    }
-
-    public boolean hasOverlays() {
-        return !this.overlays.isEmpty();
-    }
-
-    public void pushOverlay(UiNode content, boolean dimBackdrop, boolean dismissOnOutsideClick) {
-        this.pushOverlay(content, dimBackdrop, dismissOnOutsideClick, () -> {});
-    }
-
-    public void pushOverlay(
-        UiNode content,
-        boolean dimBackdrop,
-        boolean dismissOnOutsideClick,
-        Runnable onDismiss
-    ) {
-        Objects.requireNonNull(content, "content");
-        Objects.requireNonNull(onDismiss, "onDismiss");
-        var previousFocus = this.focused;
-        this.clearMouseCapture();
-        this.focus(null);
-        content.attach(null, this);
-        this.overlays.add(new OverlayEntry(content, dimBackdrop, dismissOnOutsideClick, onDismiss, previousFocus));
-        this.layoutDirty = true;
-    }
-
-    public boolean popOverlay() {
-        if (this.overlays.isEmpty()) {
-            return false;
-        }
-        var removed = this.overlays.removeLast();
-        this.clearMouseCapture();
-        removed.content().detach();
-        removed.onDismiss().run();
-        if (removed.previousFocus() != null && removed.previousFocus().isAttached()
-            && removed.previousFocus().visible()) {
-            this.focus(removed.previousFocus());
-        } else {
-            this.focus(null);
-        }
-        this.layoutDirty = true;
-        return true;
-    }
-
-    public void clearOverlays() {
-        while (!this.overlays.isEmpty()) {
-            this.popOverlay();
-        }
     }
 
     public void focus(@Nullable UiNode target) {
@@ -162,34 +112,14 @@ public final class UiHost<R extends UiNode> {
         this.layoutDirty = false;
         this.layoutPassId++;
         this.root.layout(this.x, this.y, this.width, this.height);
-        for (var overlay : this.overlays) {
-            overlay.content().layout(this.x, this.y, this.width, this.height);
-        }
     }
 
     public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         this.ensureLayout();
         float delta = this.computeDeltaTicks();
         this.root.update(delta, mouseX, mouseY);
-        for (var overlay : this.overlays) {
-            overlay.content().update(delta, mouseX, mouseY);
-        }
         this.ensureLayout();
-
-        int rootMouseX = this.overlays.isEmpty() ? mouseX : this.x - 10_000;
-        int rootMouseY = this.overlays.isEmpty() ? mouseY : this.y - 10_000;
-        this.root.draw(graphics, rootMouseX, rootMouseY, partialTick, delta);
-
-        for (int index = 0; index < this.overlays.size(); index++) {
-            var overlay = this.overlays.get(index);
-            if (overlay.dimBackdrop()) {
-                graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().scrim());
-            }
-            boolean topmost = index == this.overlays.size() - 1;
-            int ovMouseX = topmost ? mouseX : this.x - 10_000;
-            int ovMouseY = topmost ? mouseY : this.y - 10_000;
-            overlay.content().draw(graphics, ovMouseX, ovMouseY, partialTick, delta);
-        }
+        this.root.draw(graphics, mouseX, mouseY, partialTick, delta);
     }
 
     public void renderTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -200,8 +130,7 @@ public final class UiHost<R extends UiNode> {
             }
             return;
         }
-        var layer = this.activeLayer();
-        var target = layer.childAt(mouseX, mouseY);
+        var target = this.root.childAt(mouseX, mouseY);
         while (target != null) {
             double localX = target.rootToLocalX(mouseX);
             double localY = target.rootToLocalY(mouseY);
@@ -225,19 +154,6 @@ public final class UiHost<R extends UiNode> {
             return true;
         }
         this.ensureLayout();
-        if (!this.overlays.isEmpty()) {
-            var top = this.overlays.getLast();
-            var hit = top.content().childAt(event.x(), event.y());
-            if (hit == null || hit == top.content()) {
-                if (top.dismissOnOutsideClick()) {
-                    this.popOverlay();
-                }
-                return true;
-            }
-            this.dispatchMouseDown(hit, event, doubled);
-            return true;
-        }
-
         var hit = this.root.childAt(event.x(), event.y());
         return this.dispatchMouseDown(hit, event, doubled);
     }
@@ -301,8 +217,7 @@ public final class UiHost<R extends UiNode> {
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         this.ensureLayout();
-        var layer = this.activeLayer();
-        var candidate = layer.childAt(mouseX, mouseY);
+        var candidate = this.root.childAt(mouseX, mouseY);
         while (candidate != null) {
             double localX = candidate.rootToLocalX(mouseX);
             double localY = candidate.rootToLocalY(mouseY);
@@ -314,32 +229,24 @@ public final class UiHost<R extends UiNode> {
             }
             candidate = candidate.parent();
         }
-        return !this.overlays.isEmpty();
+        return false;
     }
 
     public boolean keyPressed(KeyEvent event) {
-        if (InputCompat.isEscapeKey(event) && !this.overlays.isEmpty()) {
-            this.popOverlay();
-            return true;
-        }
         if (InputCompat.isTabKey(event)) {
-            return cycleFocus(event.hasShiftDown(), this) || !this.overlays.isEmpty();
+            return cycleFocus(event.hasShiftDown(), this);
         }
         if (this.focused != null && this.focused.isAttached() && this.focused.visible()) {
-            if (this.focused.onKeyPress(event)) {
-                return true;
-            }
+            return this.focused.onKeyPress(event);
         }
-        return !this.overlays.isEmpty();
+        return false;
     }
 
     public boolean charTyped(CharacterEvent event) {
-        if (this.focused != null && this.focused.isAttached() && this.focused.visible()) {
-            if (this.focused.onCharTyped(event)) {
-                return true;
-            }
-        }
-        return !this.overlays.isEmpty();
+        return this.focused != null
+            && this.focused.isAttached()
+            && this.focused.visible()
+            && this.focused.onCharTyped(event);
     }
 
     /** Traverse the visible hosts of a single screen in order, wrapping only at the screen boundary. */
@@ -353,7 +260,7 @@ public final class UiHost<R extends UiNode> {
             if (host.focused != null) {
                 current = host.focused;
             }
-            collectFocusables(host.activeLayer(), focusables);
+            collectFocusables(host.root, focusables);
         }
         if (focusables.isEmpty()) {
             if (current != null) {
@@ -388,10 +295,6 @@ public final class UiHost<R extends UiNode> {
     public void dispose() {
         this.clearMouseCapture();
         this.focus(null);
-        for (var overlay : this.overlays) {
-            overlay.content().detach();
-        }
-        this.overlays.clear();
         this.root.detach();
     }
 
@@ -416,10 +319,6 @@ public final class UiHost<R extends UiNode> {
     private void clearMouseCapture() {
         this.mouseCapture = null;
         this.capturedButton = -1;
-    }
-
-    private UiNode activeLayer() {
-        return this.overlays.isEmpty() ? this.root : this.overlays.getLast().content();
     }
 
     private static void collectFocusables(UiNode node, List<UiNode> out) {
@@ -455,12 +354,4 @@ public final class UiHost<R extends UiNode> {
         this.lastFrameNanos = now;
         return Math.clamp(delta, 0f, 5f);
     }
-
-    private record OverlayEntry(
-        UiNode content,
-        boolean dimBackdrop,
-        boolean dismissOnOutsideClick,
-        Runnable onDismiss,
-        @Nullable UiNode previousFocus
-    ) {}
 }
