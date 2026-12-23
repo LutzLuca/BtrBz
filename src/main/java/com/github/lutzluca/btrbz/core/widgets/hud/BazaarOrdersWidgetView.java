@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
-final class BazaarOrdersWidgetView
+public final class BazaarOrdersWidgetView
     implements WidgetView<BazaarWidgetViewData.OrdersData, BazaarOrdersWidgetConfig, Void> {
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
 
@@ -99,7 +99,7 @@ final class BazaarOrdersWidgetView
         private void update(BazaarWidgetViewData.OrdersData data, BazaarOrdersWidgetConfig config) {
             this.count.text(Component.literal(
                 data.counts().total() + " active, " + data.filledOrderCount() + " filled"));
-            this.empty.text(Component.literal(BazaarHudWidget.emptyText(data)));
+            this.empty.text(Component.literal(emptyText(data)));
 
             int visible = Math.min(config.supportedVisibleOrders(), data.orders().size());
             var orderedRows = this.retainedRows.reconcile(
@@ -169,7 +169,7 @@ final class BazaarOrdersWidgetView
         private void update(BazaarWidgetViewData.OrdersData data, int contentWidth) {
             this.active.text(Component.literal(data.counts().total() + " active"));
 
-            var entries = BazaarHudWidget.visibleStatusEntries(data);
+            var entries = visibleStatusEntries(data);
             int columnWidth = Math.max(1, (contentWidth - WidgetLayoutTokens.HEADER_GAP) / 2);
 
             for (int index = 0; index < entries.size(); index++) {
@@ -206,7 +206,7 @@ final class BazaarOrdersWidgetView
             this.root.child(this.count);
         }
 
-        private void update(BazaarHudWidget.StatusEntry entry, int width) {
+        private void update(StatusEntry entry, int width) {
             this.root.horizontalSizing(UiSizing.fixed(width));
             this.label.text(Component.literal(entry.label()).withStyle(ChatFormatting.BOLD));
             this.count.text(Component.literal(entry.count() + "x").withStyle(UiStyles.quantity()));
@@ -272,4 +272,27 @@ final class BazaarOrdersWidgetView
             this.count.text(Component.literal(Long.toString(value)).withStyle(UiStyles.quantity()));
         }
     }
+
+    public static String emptyText(BazaarWidgetViewData.OrdersData data) {
+        return data.filledOrderCount() == 0 ? "No active or filled orders" : "No active orders";
+    }
+
+    public static List<StatusEntry> visibleStatusEntries(BazaarWidgetViewData.OrdersData data) {
+        var counts = data.counts();
+        var entries = new ArrayList<StatusEntry>();
+        addStatusEntry(entries, "Undercut", counts.undercut(), UiStyles.palette().undercut());
+        addStatusEntry(entries, "Matched", counts.matched(), UiStyles.palette().matched());
+        addStatusEntry(entries, "Best", counts.top(), UiStyles.palette().best());
+        addStatusEntry(entries, "Filled", data.filledOrderCount(), UiStyles.palette().filled());
+        addStatusEntry(entries, "Unknown", counts.unknown(), UiStyles.palette().unknown());
+        return List.copyOf(entries);
+    }
+
+    private static void addStatusEntry(List<StatusEntry> entries, String label, int count, int color) {
+        if (count > 0) {
+            entries.add(new StatusEntry(label, count, color));
+        }
+    }
+
+    public record StatusEntry(String label, int count, int color) {}
 }

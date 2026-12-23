@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -20,24 +21,26 @@ import org.jetbrains.annotations.Nullable;
 public final class BazaarOrderRowComponent extends UiNode {
     private static final int MINIMUM_LEFT_WIDTH = 24;
 
+    private final UiKeyedList<String, BazaarRow, BazaarOrderRowComponent> list;
     private BazaarRow row;
     private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
     private boolean hoverable;
     private boolean reserveScrollbarSpace;
-    private boolean hoverSuppressed;
 
     private @Nullable BazaarRow.Appearance lastAppearance;
     private @Nullable DrawLayout drawLayout;
     private int drawLayoutWidth = -1;
     private long drawLayoutRevision = -1;
 
-    BazaarOrderRowComponent(
+    public BazaarOrderRowComponent(
+        UiKeyedList<String, BazaarRow, BazaarOrderRowComponent> list,
         BazaarRow row,
         boolean hoverable,
         int height,
         boolean reserveScrollbarSpace
     ) {
+        this.list = list;
         this.row = row;
         this.hoverable = hoverable;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
@@ -50,7 +53,7 @@ public final class BazaarOrderRowComponent extends UiNode {
         }
     }
 
-    void update(BazaarRow row, boolean hoverable, int height, boolean reserveScrollbarSpace) {
+    public void update(BazaarRow row, boolean hoverable, int height, boolean reserveScrollbarSpace) {
         var appearance = row.appearance();
         boolean changed = !appearance.equals(this.lastAppearance)
             || this.reserveScrollbarSpace != reserveScrollbarSpace;
@@ -83,13 +86,13 @@ public final class BazaarOrderRowComponent extends UiNode {
         return false;
     }
 
-    void suppressHover(boolean suppress) {
-        this.hoverSuppressed = suppress;
+    private boolean hoverAllowed() {
+        return !this.list.scrollbarCaptured();
     }
 
     @Override
     public boolean shouldDrawTooltip(double mouseX, double mouseY) {
-        return !this.hoverSuppressed && super.shouldDrawTooltip(mouseX, mouseY);
+        return this.hoverAllowed() && super.shouldDrawTooltip(mouseX, mouseY);
     }
 
     @Override
@@ -101,7 +104,7 @@ public final class BazaarOrderRowComponent extends UiNode {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, this.row.backgroundColor());
         }
 
-        boolean hovered = this.hoverable && !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY);
+        boolean hovered = this.hoverable && this.hoverAllowed() && this.isInBoundingBox(mouseX, mouseY);
 
         if (hovered) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiStyles.palette().rowHover());

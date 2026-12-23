@@ -3,13 +3,14 @@ package com.github.lutzluca.btrbz.core.widgets.presets;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
+import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderListComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderRowComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -20,15 +21,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 
 final class OrderPresetsWidgetView
-    implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, OrderPresetsAction> {
+    implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, Action> {
     private static final int ROW_HEIGHT = 15;
     private static final int HEADER_HEIGHT = 13;
 
     private final UiFlow root = BazaarUi.panel(1);
     private final UiFlow header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(HEADER_HEIGHT));
-    private final BazaarOrderListComponent list = new BazaarOrderListComponent(true, ROW_HEIGHT, ROW_HEIGHT);
+    private final UiKeyedList<String, BazaarOrderRowComponent.BazaarRow, BazaarOrderRowComponent> list;
 
     OrderPresetsWidgetView() {
+        this.list = new UiKeyedList<>(ROW_HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
 
         this.header.verticalAlignment(UiAlign.Vertical.CENTER);
@@ -50,7 +52,7 @@ final class OrderPresetsWidgetView
         OrderPresetsWidgetData.Snapshot data,
         OrderPresetsWidgetConfig config,
         WidgetSession session,
-        Consumer<OrderPresetsAction> actions
+        Consumer<Action> actions
     ) {
         this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
@@ -70,7 +72,7 @@ final class OrderPresetsWidgetView
                 : List.of();
 
             Consumer<Boolean> click = preset.available()
-                ? _ -> actions.accept(new OrderPresetsAction.Apply(preset.preset()))
+                ? _ -> actions.accept(new Action.Apply(preset.preset()))
                 : null;
 
             var labelStyle = presetStyle(preset);
@@ -90,8 +92,15 @@ final class OrderPresetsWidgetView
 
         int height = WidgetLayoutTokens.listViewportHeight(
             ROW_HEIGHT, Math.min(config.visibleRows, Math.max(1, rows.size())));
+        boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(ROW_HEIGHT, rows.size(), height);
 
-        this.list.update(rows, true, ROW_HEIGHT, height);
+        this.list.reconcile(
+            rows,
+            BazaarOrderRowComponent.BazaarRow::id,
+            (row, _) -> new BazaarOrderRowComponent(this.list, row, true, ROW_HEIGHT, reserveScrollbarSpace),
+            (row, item, _) -> row.update(item, true, ROW_HEIGHT, reserveScrollbarSpace),
+            height,
+            true);
     }
 
     private static Style presetStyle(OrderPresetsWidgetData.Preset preset) {

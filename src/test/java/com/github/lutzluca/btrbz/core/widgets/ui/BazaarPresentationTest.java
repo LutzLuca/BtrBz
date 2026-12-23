@@ -3,9 +3,10 @@ package com.github.lutzluca.btrbz.core.widgets.ui;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipData;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
-import com.github.lutzluca.btrbz.core.widgets.hud.BazaarHudWidget;
-import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidget;
+import com.github.lutzluca.btrbz.core.widgets.hud.BazaarOrdersWidgetView;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetView;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetConfig;
 import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Assertions;
@@ -33,11 +34,11 @@ class BazaarPresentationTest {
             order("best", BazaarWidgetViewData.OrderStatus.Top),
             order("undercut", BazaarWidgetViewData.OrderStatus.Undercut)));
 
-        var entries = BazaarHudWidget.visibleStatusEntries(data);
+        var entries = BazaarOrdersWidgetView.visibleStatusEntries(data);
         Assertions.assertEquals(List.of("Undercut", "Best"),
-            entries.stream().map(BazaarHudWidget.StatusEntry::label).toList());
+            entries.stream().map(BazaarOrdersWidgetView.StatusEntry::label).toList());
         Assertions.assertEquals(List.of(UiStyles.palette().undercut(), UiStyles.palette().best()),
-            entries.stream().map(BazaarHudWidget.StatusEntry::color).toList());
+            entries.stream().map(BazaarOrdersWidgetView.StatusEntry::color).toList());
     }
 
     @Test
@@ -47,16 +48,16 @@ class BazaarPresentationTest {
 
         Assertions.assertEquals(
             List.of("Filled", "Unknown"),
-            BazaarHudWidget.visibleStatusEntries(data).stream()
-                .map(BazaarHudWidget.StatusEntry::label)
+            BazaarOrdersWidgetView.visibleStatusEntries(data).stream()
+                .map(BazaarOrdersWidgetView.StatusEntry::label)
                 .toList());
     }
 
     @Test
     void detailedHudDistinguishesFullyEmptyFromFilledHistory() {
-        Assertions.assertEquals("No active or filled orders", BazaarHudWidget.emptyText(
+        Assertions.assertEquals("No active or filled orders", BazaarOrdersWidgetView.emptyText(
             new BazaarWidgetViewData.OrdersData(List.of(), 0)));
-        Assertions.assertEquals("No active orders", BazaarHudWidget.emptyText(
+        Assertions.assertEquals("No active orders", BazaarOrdersWidgetView.emptyText(
             new BazaarWidgetViewData.OrdersData(List.of(), 2)));
     }
 
@@ -66,10 +67,40 @@ class BazaarPresentationTest {
         var fresh = order("fresh", BazaarWidgetViewData.OrderStatus.Top, 2);
         var manual = new ArrayList<>(List.of(old, fresh));
 
-        Assertions.assertEquals(List.of(fresh, old), TrackedOrdersWidget.sortedOrders(
+        Assertions.assertEquals(List.of(fresh, old), TrackedOrdersWidgetView.sortedOrders(
             manual, TrackedOrdersWidgetConfig.TrackedSort.Newest));
         Assertions.assertEquals(List.of(old, fresh), manual,
             "the newest view leaves the unsorted manual list unchanged");
+    }
+
+    @Test
+    void scrolledOrderRowsKeepTooltipsActiveInContentCoordinates() {
+        int rowHeight = 15;
+        int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, 3);
+        var list = new UiKeyedList<String, BazaarOrderRowComponent.BazaarRow, BazaarOrderRowComponent>(
+            viewportHeight, WidgetLayoutTokens.LIST_GAP, true);
+        var rows = new ArrayList<BazaarOrderRowComponent.BazaarRow>();
+        for (int i = 0; i < 6; i++) {
+            rows.add(new BazaarOrderRowComponent.BazaarRow(
+                "row-" + i, Component.literal("Preset " + i), "", "", 0, 0,
+                List.of(Component.literal("Tip " + i)), _ -> {}));
+        }
+
+        list.reconcile(
+            rows,
+            BazaarOrderRowComponent.BazaarRow::id,
+            (row, _) -> new BazaarOrderRowComponent(list, row, true, rowHeight, true),
+            (row, item, _) -> row.update(item, true, rowHeight, true),
+            viewportHeight,
+            true);
+        list.layout(10, 20, 100, viewportHeight);
+        list.scrollToOffset(40, true);
+
+        var lastRow = list.rows().getLast();
+        int contentMouseX = lastRow.x() + 5;
+        int contentMouseY = lastRow.y() + 5;
+        Assertions.assertTrue(contentMouseY > list.y() + list.height());
+        Assertions.assertTrue(lastRow.shouldDrawTooltip(contentMouseX, contentMouseY));
     }
 
     private static BazaarWidgetViewData.Order order(String id, BazaarWidgetViewData.OrderStatus status) {

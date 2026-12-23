@@ -16,7 +16,7 @@ class BookmarkAdditionTrackerTest {
         @Test
         @DisplayName("ignores the initial snapshot")
         void ignoresInitialSnapshot() {
-            var tracker = new BookmarkAdditionTracker();
+            var tracker = new BookmarksWidgetView.AdditionTracker();
 
             assertFalse(tracker.update(List.of("A", "B")));
         }
@@ -24,7 +24,7 @@ class BookmarkAdditionTrackerTest {
         @Test
         @DisplayName("detects a newly added product")
         void detectsAddition() {
-            var tracker = new BookmarkAdditionTracker();
+            var tracker = new BookmarksWidgetView.AdditionTracker();
             tracker.update(List.of("A", "B"));
 
             assertTrue(tracker.update(List.of("A", "B", "C")));
@@ -33,7 +33,7 @@ class BookmarkAdditionTrackerTest {
         @Test
         @DisplayName("ignores removal and reordering")
         void ignoresRemovalAndReordering() {
-            var tracker = new BookmarkAdditionTracker();
+            var tracker = new BookmarksWidgetView.AdditionTracker();
             tracker.update(List.of("A", "B", "C"));
 
             assertFalse(tracker.update(List.of("C", "A")));

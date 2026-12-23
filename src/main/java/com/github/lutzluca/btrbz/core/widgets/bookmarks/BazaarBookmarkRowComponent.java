@@ -10,6 +10,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.List;
@@ -37,7 +38,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
     private boolean interactive;
     private boolean reorderable;
     private boolean reserveScrollbarSpace;
-    private Consumer<BookmarksAction> actions;
+    private Consumer<Action> actions;
 
     private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
     private @Nullable FormattedCharSequence drawName;
@@ -50,7 +51,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         BookmarksWidgetConfig options,
         boolean interactive,
         boolean reserveScrollbarSpace,
-        Consumer<BookmarksAction> actions
+        Consumer<Action> actions
     ) {
         this.list = list;
         this.item = new UiItem(bookmark.itemStack(), ICON_SIZE);
@@ -66,7 +67,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         BookmarksWidgetConfig options,
         boolean interactive,
         boolean reserveScrollbarSpace,
-        Consumer<BookmarksAction> actions
+        Consumer<Action> actions
     ) {
         this.bookmark = bookmark;
         this.productName = UiStyles.productName(bookmark.nativeName(), false);
@@ -109,12 +110,12 @@ final class BazaarBookmarkRowComponent extends UiNode {
                 // Bubble to UiKeyedList to distinguish click from hold/drag reorder.
                 return false;
             }
-            this.actions.accept(new BookmarksAction.Open(this.bookmark.productId()));
+            this.actions.accept(new Action.Open(this.bookmark.productId()));
             return true;
         }
 
         if (InputCompat.isSecondaryClick(click) && click.hasControlDown()) {
-            this.actions.accept(new BookmarksAction.Remove(this.bookmark.productId()));
+            this.actions.accept(new Action.Remove(this.bookmark.productId()));
             return true;
         }
 

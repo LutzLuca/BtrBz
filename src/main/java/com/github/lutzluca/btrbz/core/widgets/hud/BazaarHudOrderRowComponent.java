@@ -3,22 +3,18 @@ package com.github.lutzluca.btrbz.core.widgets.hud;
 import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
-import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import java.util.List;
 import java.util.Objects;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /** Two-line HUD row with categorical state above order identity and market position. */
@@ -38,7 +34,7 @@ final class BazaarHudOrderRowComponent extends UiNode {
     private @Nullable UiItem item;
     private List<UiNode> itemView = List.of();
     private @Nullable LayoutKey lastLayoutKey;
-    private @Nullable DrawLayout drawLayout;
+    private @Nullable BazaarOrderText.RowLayout drawLayout;
     private int drawLayoutWidth = -1;
     private long drawLayoutRevision = -1;
 
@@ -108,82 +104,33 @@ final class BazaarHudOrderRowComponent extends UiNode {
             this.itemComponent().draw(graphics, mouseX, mouseY, partialTick, delta);
         }
 
+        var font = Minecraft.getInstance().font;
         long revision = TextRenderRevision.current();
 
         if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
-            this.drawLayout = this.computeDrawLayout();
+            int textLeft = LEFT_PADDING + (this.item == null ? 0 : ICON_SIZE + WidgetLayoutTokens.ORDER_TEXT_GAP);
+            int right = this.width - RIGHT_PADDING;
+            this.drawLayout = BazaarOrderText.computeRowLayout(
+                font,
+                textLeft,
+                right,
+                this.productName,
+                this.order.side(),
+                this.order.status(),
+                this.identity,
+                this.marketCandidates);
             this.drawLayoutWidth = this.width;
             this.drawLayoutRevision = revision;
         }
 
-        var layout = this.drawLayout;
-        var font = Minecraft.getInstance().font;
-        int firstY = this.y + 1;
-        int secondY = this.y + 11;
-
-        this.retainedText.begin();
-
-        this.retainedText.draw(graphics, font, layout.productName(),
-            this.x + layout.productX(), firstY, UiTokens.colors().textPrimary(), false);
-        this.retainedText.draw(graphics, font, layout.status(),
-            this.x + layout.statusX(), firstY, UiStyles.argb(this.order.status().role()), false);
-        this.retainedText.draw(graphics, font, layout.side(),
-            this.x + layout.sideX(), firstY, UiStyles.argb(this.order.side().role()), false);
-
-        if (layout.identity() != null) {
-            this.retainedText.draw(graphics, font, layout.identity(),
-                this.x + layout.identityX(), secondY, UiTokens.colors().textSecondary(), false);
-        }
-
-        if (layout.market() != null) {
-            this.retainedText.draw(graphics, font, layout.market(),
-                this.x + layout.marketX(), secondY, UiTokens.colors().textSecondary(), false);
-        }
-    }
-
-    private DrawLayout computeDrawLayout() {
-        var font = Minecraft.getInstance().font;
-        int x = LEFT_PADDING;
-        if (this.item != null) {
-            x += ICON_SIZE + WidgetLayoutTokens.ORDER_TEXT_GAP;
-        }
-
-        var side = Component.literal(this.order.side().label());
-        var status = Component.literal(this.order.status().label()).withStyle(ChatFormatting.BOLD);
-        int right = this.width - RIGHT_PADDING;
-        int sideX = right - font.width(side);
-        int statusX = sideX - WidgetLayoutTokens.ORDER_TEXT_GAP - font.width(status);
-
-        Component identity = this.identity;
-        var marketText = UiText.firstFittingText(
-            this.marketCandidates,
-            Math.max(0, right - x - font.width(identity) - WidgetLayoutTokens.ORDER_TEXT_GAP));
-        int marketX = marketText.getString().isBlank() ? right : right - font.width(marketText);
-
-        return new DrawLayout(
-            UiText.ellipsize(this.productName, Math.max(
-                0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - x)),
-            x,
-            status.getVisualOrderText(), statusX,
-            side.getVisualOrderText(), sideX,
-            identity.getString().isBlank()
-                ? null : UiText.ellipsize(identity, Math.max(
-                    0, marketX - WidgetLayoutTokens.ORDER_TEXT_GAP - x)),
-            x,
-            marketText.getString().isBlank() ? null : marketText.getVisualOrderText(), marketX);
+        this.drawLayout.draw(
+            this.retainedText, graphics, font, this.x, this.y + 1, this.y + 11,
+            this.order.side(), this.order.status());
     }
 
     private UiItem itemComponent() {
         return Objects.requireNonNull(this.item, "item");
     }
-
-    private record DrawLayout(
-        FormattedCharSequence productName, int productX,
-        FormattedCharSequence status, int statusX,
-        FormattedCharSequence side, int sideX,
-        @Nullable FormattedCharSequence identity, int identityX,
-        @Nullable FormattedCharSequence market, int marketX
-    ) {}
 
     private record LayoutKey(
         Component productName,

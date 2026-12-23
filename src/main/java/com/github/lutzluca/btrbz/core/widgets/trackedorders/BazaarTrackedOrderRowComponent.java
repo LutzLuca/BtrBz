@@ -3,13 +3,12 @@ package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
+import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
-import com.github.lutzluca.btrbz.core.ui.kit.UiMath;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
@@ -18,11 +17,9 @@ import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import java.util.List;
 import java.util.Objects;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /** Full-name tracked-order row with an optional, layout-stable live fill bar. */
@@ -36,6 +33,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
     private static final int COMPACT_PROGRESS_HEIGHT = 1;
 
     private final UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list;
+    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
     private @Nullable UiItem item;
 
     private BazaarWidgetViewData.Order order;
@@ -50,19 +48,9 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
     private boolean lastReserveScrollbarSpace;
     private boolean initialized;
 
-    private @Nullable DrawLayout drawLayout;
+    private @Nullable BazaarOrderText.RowLayout drawLayout;
     private int drawLayoutWidth = -1;
     private long drawLayoutRevision = -1;
-
-    private record DrawLayout(
-        Component side, int sideX,
-        Component status, int statusX,
-        FormattedCharSequence productText,
-        @Nullable FormattedCharSequence identityText,
-        @Nullable Component marketText, int marketX
-    ) {}
-
-    private final TextCompat.RetainedRow retainedText = new TextCompat.RetainedRow();
 
     BazaarTrackedOrderRowComponent(
         UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list,
@@ -191,131 +179,39 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
             this.itemComponent().draw(graphics, mouseX, mouseY, partialTick, delta);
         }
 
-        if (this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact) {
-            this.drawCompact(graphics);
-        } else {
-            this.drawStandard(graphics);
-        }
-
+        this.drawText(graphics, this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact);
         this.drawProgress(graphics);
     }
 
-    private void drawStandard(GuiGraphicsExtractor graphics) {
+    private void drawText(GuiGraphicsExtractor graphics, boolean compact) {
+        var font = Minecraft.getInstance().font;
         long revision = TextRenderRevision.current();
 
         if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
-            this.drawLayout = this.computeStandardLayout();
+            int iconSize = compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE;
+            int textLeft = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING
+                + (this.item == null ? 0 : iconSize + TEXT_GAP);
+            int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
+            this.drawLayout = BazaarOrderText.computeRowLayout(
+                font,
+                textLeft,
+                right,
+                this.productName,
+                this.order.side(),
+                this.order.status(),
+                compact ? null : BazaarOrderText.orderIdentity(this.order),
+                compact ? List.of() : BazaarOrderText.marketPositionCandidates(this.order, true, true));
             this.drawLayoutWidth = this.width;
             this.drawLayoutRevision = revision;
         }
 
-        var layout = this.drawLayout;
-        var font = Minecraft.getInstance().font;
-
-        int x = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        if (this.item != null) {
-            x += STANDARD_ICON_SIZE + TEXT_GAP;
-        }
-
-        this.retainedText.begin();
-
-        int firstY = this.y + 2;
-        this.retainedText.draw(graphics, font, layout.productText(),
-            x, firstY, UiTokens.colors().textPrimary(), false);
-        this.retainedText.draw(graphics, font, layout.status().getVisualOrderText(),
-            this.x + layout.statusX(), firstY, UiStyles.argb(this.order.status().role()), false);
-        this.retainedText.draw(graphics, font, layout.side().getVisualOrderText(),
-            this.x + layout.sideX(), firstY, UiStyles.argb(this.order.side().role()), false);
-
+        int firstY = compact
+            ? this.y + Math.max(0, (this.height - COMPACT_PROGRESS_HEIGHT - font.lineHeight) / 2)
+            : this.y + 2;
         int secondY = firstY + font.lineHeight + WidgetLayoutTokens.LINE_GAP;
-
-        if (layout.identityText() != null) {
-            this.retainedText.draw(graphics, font, layout.identityText(),
-                x, secondY, UiTokens.colors().textSecondary(), false);
-        }
-
-        if (layout.marketText() != null) {
-            this.retainedText.draw(graphics, font, layout.marketText().getVisualOrderText(),
-                this.x + layout.marketX(), secondY, UiTokens.colors().textSecondary(), false);
-        }
-    }
-
-    private DrawLayout computeStandardLayout() {
-        var font = Minecraft.getInstance().font;
-        int x = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        if (this.item != null) {
-            x += STANDARD_ICON_SIZE + TEXT_GAP;
-        }
-
-        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
-
-        var side = Component.literal(this.order.side().label());
-        int sideX = right - font.width(side);
-        var status = Component.literal(this.order.status().label()).withStyle(ChatFormatting.BOLD);
-        int statusX = sideX - TEXT_GAP - font.width(status);
-
-        var productText = UiText.ellipsize(this.productName, Math.max(0, statusX - TEXT_GAP - x));
-
-        var identity = BazaarOrderText.orderIdentity(this.order);
-        var market = UiText.firstFittingText(
-            BazaarOrderText.marketPositionCandidates(this.order, true, true),
-            Math.max(0, right - x - font.width(identity) - TEXT_GAP));
-        int marketX = market.getString().isBlank() ? right : right - font.width(market);
-
-        var identityText = UiText.ellipsize(identity, Math.max(0, marketX - TEXT_GAP - x));
-
-        return new DrawLayout(
-            side, sideX, status, statusX, productText,
-            identityText,
-            market.getString().isBlank() ? null : market,
-            marketX);
-    }
-
-    private void drawCompact(GuiGraphicsExtractor graphics) {
-        long revision = TextRenderRevision.current();
-
-        if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
-            this.drawLayout = this.computeCompactLayout();
-            this.drawLayoutWidth = this.width;
-            this.drawLayoutRevision = revision;
-        }
-
-        var layout = this.drawLayout;
-        var font = Minecraft.getInstance().font;
-
-        int textY = this.y + Math.max(0, (this.height - COMPACT_PROGRESS_HEIGHT - font.lineHeight) / 2);
-        int x = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        if (this.item != null) {
-            x += COMPACT_ICON_SIZE + TEXT_GAP;
-        }
-
-        this.retainedText.begin();
-
-        this.retainedText.draw(graphics, font, layout.productText(),
-            x, textY, UiTokens.colors().textPrimary(), false);
-        this.retainedText.draw(graphics, font, layout.status().getVisualOrderText(),
-            this.x + layout.statusX(), textY, UiStyles.argb(this.order.status().role()), false);
-        this.retainedText.draw(graphics, font, layout.side().getVisualOrderText(),
-            this.x + layout.sideX(), textY, UiStyles.argb(this.order.side().role()), false);
-    }
-
-    private DrawLayout computeCompactLayout() {
-        var font = Minecraft.getInstance().font;
-        int x = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
-        if (this.item != null) {
-            x += COMPACT_ICON_SIZE + TEXT_GAP;
-        }
-
-        int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
-
-        var side = Component.literal(this.order.side().label());
-        int sideX = right - font.width(side);
-        var status = Component.literal(this.order.status().label()).withStyle(ChatFormatting.BOLD);
-        int statusX = sideX - TEXT_GAP - font.width(status);
-
-        var productText = UiText.ellipsize(this.productName, Math.max(0, statusX - TEXT_GAP - x));
-
-        return new DrawLayout(side, sideX, status, statusX, productText, null, null, 0);
+        this.drawLayout.draw(
+            this.retainedText, graphics, font, this.x, firstY, secondY,
+            this.order.side(), this.order.status());
     }
 
     private void drawProgress(GuiGraphicsExtractor graphics) {
@@ -338,10 +234,6 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
     static int progressFillWidth(int availableWidth, double fraction) {
         return UiMath.portion(availableWidth, fraction);
-    }
-
-    TrackedOrderId orderId() {
-        return this.order.id();
     }
 
     private UiItem itemComponent() {

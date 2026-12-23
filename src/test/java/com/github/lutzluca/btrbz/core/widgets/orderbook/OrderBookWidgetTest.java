@@ -21,19 +21,19 @@ class OrderBookWidgetTest {
         var options = options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant);
         var book = book(Optional.of(BazaarWidgetViewData.OrderSide.Sell));
 
-        assertFalse(OrderBookWidget.showsEmbeddedSide(
+        assertFalse(EmbeddedOrderBookWidgetView.showsEmbeddedSide(
             options, book, BazaarWidgetViewData.OrderSide.Buy));
-        assertTrue(OrderBookWidget.showsEmbeddedSide(
+        assertTrue(EmbeddedOrderBookWidgetView.showsEmbeddedSide(
             options, book, BazaarWidgetViewData.OrderSide.Sell));
     }
 
     @Test
     void configuredSidesRemainVisibleWithoutRestrictionOrWorkflowSide() {
-        assertTrue(OrderBookWidget.showsEmbeddedSide(
+        assertTrue(EmbeddedOrderBookWidgetView.showsEmbeddedSide(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both),
             book(Optional.of(BazaarWidgetViewData.OrderSide.Sell)),
             BazaarWidgetViewData.OrderSide.Buy));
-        assertTrue(OrderBookWidget.showsEmbeddedSide(
+        assertTrue(EmbeddedOrderBookWidgetView.showsEmbeddedSide(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant),
             book(Optional.empty()), BazaarWidgetViewData.OrderSide.Buy));
     }
@@ -42,13 +42,13 @@ class OrderBookWidgetTest {
     void embeddedContentWidthUsesConfiguredTotalWidthForOneOrTwoSides() {
         var sellWorkflow = book(Optional.of(BazaarWidgetViewData.OrderSide.Sell));
 
-        assertEquals(220, OrderBookWidget.embeddedContentWidth(
+        assertEquals(220, EmbeddedOrderBookWidgetView.embeddedContentWidth(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant), sellWorkflow));
-        assertEquals(1, OrderBookWidget.embeddedVisibleSideCount(
+        assertEquals(1, EmbeddedOrderBookWidgetView.embeddedVisibleSideCount(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Relevant), sellWorkflow));
-        assertEquals(220, OrderBookWidget.embeddedContentWidth(
+        assertEquals(220, EmbeddedOrderBookWidgetView.embeddedContentWidth(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both), sellWorkflow));
-        assertEquals(2, OrderBookWidget.embeddedVisibleSideCount(
+        assertEquals(2, EmbeddedOrderBookWidgetView.embeddedVisibleSideCount(
             options(OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both), sellWorkflow));
     }
 
