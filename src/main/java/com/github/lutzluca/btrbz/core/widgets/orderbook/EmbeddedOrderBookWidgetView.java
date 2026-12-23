@@ -94,7 +94,7 @@ final class EmbeddedOrderBookWidgetView
             headerChildren.add(this.item);
         }
         headerChildren.add(this.itemName);
-        if (OrderBookWidget.embeddedVisibleSideCount(config, data) == 1) {
+        if (embeddedVisibleSideCount(config, data) == 1) {
             var side = data.appropriateSide().orElseThrow();
             this.sideTitle.text(Component.literal(title(side)).withStyle(UiStyles.color(side.role())));
             headerChildren.add(this.sideTitle);
@@ -104,13 +104,13 @@ final class EmbeddedOrderBookWidgetView
 
     @Override
     public void updateLayout(UiSize availableSpace) {
-        boolean showBuy = OrderBookWidget.showsEmbeddedSide(this.config, this.data, OrderSide.Buy);
-        boolean showSell = OrderBookWidget.showsEmbeddedSide(this.config, this.data, OrderSide.Sell);
+        boolean showBuy = showsEmbeddedSide(this.config, this.data, OrderSide.Buy);
+        boolean showSell = showsEmbeddedSide(this.config, this.data, OrderSide.Sell);
         boolean single = !showBuy || !showSell;
         var font = Minecraft.getInstance().font;
         var measured = OrderBookColumns.measure(showBuy ? this.book.buy() : List.of(),
             showSell ? this.book.sell() : List.of(), font::width);
-        int preferredContentWidth = OrderBookWidget.embeddedContentWidth(this.config, this.data);
+        int preferredContentWidth = embeddedContentWidth(this.config, this.data);
         int minimumWidth = OrderBookColumns.numeric(1, measured, this.config.showOrderCount, INSET, COLUMN_GAP).width();
         boolean stacked = !single && minimumWidth * 2 + SIDE_GAP > availableSpace.width();
         int preferredWidth = single || stacked
@@ -186,5 +186,36 @@ final class EmbeddedOrderBookWidgetView
         tooltip.add(Component.literal("Ctrl-click: copy ").withStyle(UiStyles.label())
             .append(Component.literal(entry.priceText()).withStyle(UiStyles.money())));
         return tooltip;
+    }
+
+    static boolean showsEmbeddedSide(
+        OrderBookPriceWidgetConfig options,
+        OrderBookWidgetData.Snapshot book,
+        OrderSide side
+    ) {
+        return options.sideDisplay == OrderBookPriceWidgetConfig.EmbeddedSideDisplay.Both
+            || book.appropriateSide().isEmpty()
+            || book.appropriateSide().filter(side::equals).isPresent();
+    }
+
+    static int embeddedContentWidth(
+        OrderBookPriceWidgetConfig options,
+        OrderBookWidgetData.Snapshot book
+    ) {
+        return Math.max(1, options.contentWidth);
+    }
+
+    static int embeddedVisibleSideCount(
+        OrderBookPriceWidgetConfig options,
+        OrderBookWidgetData.Snapshot book
+    ) {
+        int visibleSides = 0;
+        if (showsEmbeddedSide(options, book, OrderSide.Buy)) {
+            visibleSides++;
+        }
+        if (showsEmbeddedSide(options, book, OrderSide.Sell)) {
+            visibleSides++;
+        }
+        return visibleSides;
     }
 }

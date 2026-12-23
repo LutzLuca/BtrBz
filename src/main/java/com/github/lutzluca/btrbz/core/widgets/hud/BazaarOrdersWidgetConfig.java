@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 
 public final class BazaarOrdersWidgetConfig {
+    public static final int MINIMUM_CONTENT_WIDTH = 180;
     public static final int MIN_VISIBLE_ORDERS = 1;
     public static final int MAX_VISIBLE_ORDERS = 10;
 

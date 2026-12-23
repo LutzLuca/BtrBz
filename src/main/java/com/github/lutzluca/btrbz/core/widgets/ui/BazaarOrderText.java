@@ -1,13 +1,20 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.core.ui.UiText;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
 
-/** Shared order identity and market-position grammar for Bazaar order widgets. */
+/** Shared order identity, market-position grammar, and 1/2-line order row text layout. */
 public final class BazaarOrderText {
     private BazaarOrderText() {}
 
@@ -33,6 +40,88 @@ public final class BazaarOrderText {
             case Matched -> queueCandidates(market, showQueue);
             case Undercut -> undercutCandidates(market, showQueue, showUndercutGap);
         };
+    }
+
+    public static RowLayout computeRowLayout(
+        Font font,
+        int textLeft,
+        int right,
+        Component productName,
+        BazaarWidgetViewData.OrderSide orderSide,
+        BazaarWidgetViewData.OrderStatus orderStatus,
+        @Nullable Component identity,
+        List<Component> marketCandidates
+    ) {
+        var side = Component.literal(orderSide.label());
+        var status = Component.literal(orderStatus.label()).withStyle(ChatFormatting.BOLD);
+        int sideX = right - font.width(side);
+        int statusX = sideX - WidgetLayoutTokens.ORDER_TEXT_GAP - font.width(status);
+
+        var productText = UiText.ellipsize(
+            productName,
+            Math.max(0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft));
+
+        FormattedCharSequence identityText = null;
+        FormattedCharSequence marketText = null;
+        int marketX = right;
+        if (identity != null) {
+            var market = UiText.firstFittingText(
+                marketCandidates,
+                Math.max(0, right - textLeft - font.width(identity) - WidgetLayoutTokens.ORDER_TEXT_GAP));
+            boolean hasMarket = !market.getString().isBlank();
+            marketX = hasMarket ? right - font.width(market) : right;
+            if (!identity.getString().isBlank()) {
+                identityText = UiText.ellipsize(
+                    identity,
+                    Math.max(0, marketX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft));
+            }
+            if (hasMarket) {
+                marketText = market.getVisualOrderText();
+            }
+        }
+
+        return new RowLayout(
+            productText, textLeft,
+            status.getVisualOrderText(), statusX,
+            side.getVisualOrderText(), sideX,
+            identityText,
+            marketText, marketX);
+    }
+
+    public record RowLayout(
+        FormattedCharSequence productName, int productX,
+        FormattedCharSequence status, int statusX,
+        FormattedCharSequence side, int sideX,
+        @Nullable FormattedCharSequence identity,
+        @Nullable FormattedCharSequence market, int marketX
+    ) {
+        public void draw(
+            TextCompat.RetainedRow retainedText,
+            GuiGraphicsExtractor graphics,
+            Font font,
+            int rowX,
+            int firstY,
+            int secondY,
+            BazaarWidgetViewData.OrderSide orderSide,
+            BazaarWidgetViewData.OrderStatus orderStatus
+        ) {
+            retainedText.begin();
+            retainedText.draw(graphics, font, this.productName,
+                rowX + this.productX, firstY, UiTokens.colors().textPrimary(), false);
+            retainedText.draw(graphics, font, this.status,
+                rowX + this.statusX, firstY, UiStyles.argb(orderStatus.role()), false);
+            retainedText.draw(graphics, font, this.side,
+                rowX + this.sideX, firstY, UiStyles.argb(orderSide.role()), false);
+
+            if (this.identity != null) {
+                retainedText.draw(graphics, font, this.identity,
+                    rowX + this.productX, secondY, UiTokens.colors().textSecondary(), false);
+            }
+            if (this.market != null) {
+                retainedText.draw(graphics, font, this.market,
+                    rowX + this.marketX, secondY, UiTokens.colors().textSecondary(), false);
+            }
+        }
     }
 
     private static List<Component> undercutCandidates(

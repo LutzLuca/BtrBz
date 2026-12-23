@@ -1,6 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.data;
 
-import com.github.lutzluca.btrbz.core.widgets.hud.BazaarHudOptions;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -14,9 +14,12 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipData;
 class BazaarWidgetViewDataTest {
     @Test
     void enchantedAbbreviationIsOptionalAndSpecific() {
-        Assertions.assertEquals("Ench. Diamond", BazaarHudOptions.productName("Enchanted Diamond", true));
-        Assertions.assertEquals("Enchanted Diamond", BazaarHudOptions.productName("Enchanted Diamond", false));
-        Assertions.assertEquals("Booster Cookie", BazaarHudOptions.productName("Booster Cookie", true));
+        Assertions.assertEquals("Ench. Diamond",
+            UiStyles.productName(Component.literal("Enchanted Diamond"), true).getString());
+        Assertions.assertEquals("Enchanted Diamond",
+            UiStyles.productName(Component.literal("Enchanted Diamond"), false).getString());
+        Assertions.assertEquals("Booster Cookie",
+            UiStyles.productName(Component.literal("Booster Cookie"), true).getString());
     }
 
     @Test

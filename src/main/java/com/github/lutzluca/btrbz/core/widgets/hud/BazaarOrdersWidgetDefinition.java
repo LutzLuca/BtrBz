@@ -40,7 +40,7 @@ public final class BazaarOrdersWidgetDefinition {
             .preview(() -> new WidgetPreview<>(OrdersWidgetData.preview(), WidgetPreviewSessions.hud(), "default"))
             .viewFactory(() -> new BazaarOrdersWidgetView(toggleKeyLabel))
             .settingsPanel(BazaarOrdersWidgetSettings::create)
-            .minSize(WidgetLayoutTokens.panelWidth(BazaarHudOptions.MINIMUM_CONTENT_WIDTH), 28)
+            .minSize(WidgetLayoutTokens.panelWidth(BazaarOrdersWidgetConfig.MINIMUM_CONTENT_WIDTH), 28)
             .build();
     }
 

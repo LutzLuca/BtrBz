@@ -19,9 +19,9 @@ class BazaarBookmarkLayoutTest {
         void reservesTrailingSpaceOnlyForOverflowingLists() {
             int fiveRows = WidgetLayoutTokens.listViewportHeight(BazaarBookmarkRowComponent.HEIGHT, 5);
 
-            assertFalse(BazaarBookmarkListComponent.reserveScrollbarSpace(5, fiveRows));
-            assertFalse(BazaarBookmarkListComponent.reserveScrollbarSpace(2, fiveRows));
-            assertTrue(BazaarBookmarkListComponent.reserveScrollbarSpace(6, fiveRows));
+            assertFalse(WidgetLayoutTokens.requiresScrollbar(BazaarBookmarkRowComponent.HEIGHT, 5, fiveRows));
+            assertFalse(WidgetLayoutTokens.requiresScrollbar(BazaarBookmarkRowComponent.HEIGHT, 2, fiveRows));
+            assertTrue(WidgetLayoutTokens.requiresScrollbar(BazaarBookmarkRowComponent.HEIGHT, 6, fiveRows));
         }
 
         @Test

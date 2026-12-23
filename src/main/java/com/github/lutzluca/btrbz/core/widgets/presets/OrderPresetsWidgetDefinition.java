@@ -18,7 +18,7 @@ public final class OrderPresetsWidgetDefinition {
 
     private OrderPresetsWidgetDefinition() {}
 
-    public static WidgetDefinition<Snapshot, OrderPresetsWidgetConfig, OrderPresetsAction> create(
+    public static WidgetDefinition<Snapshot, OrderPresetsWidgetConfig, Action> create(
         OrderPresetsComponent component,
         Supplier<OrderPresetsWidgetConfig> configSupplier
     ) {
@@ -28,8 +28,7 @@ public final class OrderPresetsWidgetDefinition {
         var data = new MemoizedWidgetDataSource<>(
             new OrderPresetsWidgetData(component, config));
 
-        return WidgetDefinition.<Snapshot, OrderPresetsWidgetConfig, OrderPresetsAction>builder(
-            ID, "Presets")
+        return WidgetDefinition.<Snapshot, OrderPresetsWidgetConfig, Action>builder(ID, "Presets")
             .description("Offers reusable quantity presets when choosing how many items to buy or sell.")
             .config(config)
             .supports(OrderPresetsWidgetDefinition::supportsSession)
@@ -38,7 +37,14 @@ public final class OrderPresetsWidgetDefinition {
             .preview(() -> new WidgetPreview<>(OrderPresetsWidgetData.preview(),
                 WidgetPreviewSessions.container(BazaarMenuType.BuyOrderSetupVolume), "default"))
             .viewFactory(OrderPresetsWidgetView::new)
-            .actionHandler(new OrderPresetsActionHandler(component))
+            .actionHandler((action, current) -> {
+                if (!canApply(current, component.inTransaction())) {
+                    return;
+                }
+                switch (action) {
+                    case Action.Apply apply -> component.apply(apply.preset());
+                }
+            })
             .settingsPanel(OrderPresetsWidgetSettings::create)
             .placementProfile("default", "Container")
             .placementProfile("sign", "Sign")
@@ -49,5 +55,16 @@ public final class OrderPresetsWidgetDefinition {
     public static boolean supportsSession(WidgetSession session) {
         return session.inBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
             || session.inSign() && session.previousBazaarMenu(BazaarMenuType.BuyOrderSetupVolume);
+    }
+
+    static boolean canApply(WidgetSession current, boolean inTransaction) {
+        return current.inBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
+            || current.inSign()
+                && current.previousBazaarMenu(BazaarMenuType.BuyOrderSetupVolume)
+                && inTransaction;
+    }
+
+    public sealed interface Action permits Action.Apply {
+        record Apply(OrderPreset preset) implements Action {}
     }
 }
