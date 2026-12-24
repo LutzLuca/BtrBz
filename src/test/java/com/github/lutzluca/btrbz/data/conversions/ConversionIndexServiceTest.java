@@ -122,13 +122,40 @@ class ConversionIndexServiceTest {
             Assertions.assertSame(initial, service.currentIndex());
             Assertions.assertEquals(revisionBefore, service.changes().revision());
             Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertFalse(events.getLast().manual());
+            Assertions.assertFalse(events.getLast().changed());
+            Assertions.assertEquals("", events.getLast().message());
+
+            service.applyRemoteRefresh(
+                new ConversionIndexService.RemoteRefreshResult(initial, false, Optional.empty()),
+                true);
+            Assertions.assertSame(initial, service.currentIndex());
+            Assertions.assertEquals(revisionBefore, service.changes().revision());
+            Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertTrue(events.getLast().manual());
+            Assertions.assertFalse(events.getLast().changed());
+            Assertions.assertEquals("", events.getLast().message());
+
+            var updated = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "updated",
+                "commit-1",
+                Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))));
+            service.applyRemoteRefresh(
+                new ConversionIndexService.RemoteRefreshResult(updated, true, Optional.empty()),
+                true);
+            Assertions.assertSame(updated, service.currentIndex());
+            Assertions.assertTrue(service.changes().revision() > revisionBefore);
+            Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertTrue(events.getLast().manual());
+            Assertions.assertTrue(events.getLast().changed());
             Assertions.assertEquals("", events.getLast().message());
 
             var partial = new ConversionIndex(
                 ConversionIndex.SCHEMA_VERSION,
                 RemoteNeuConversionIndexBuilder.BUILDER_VERSION,
                 "partial",
-                "commit-1",
+                "commit-2",
                 Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))),
                 Set.of("MISSING_ONE", "MISSING_TWO"),
                 Set.of());
@@ -138,6 +165,7 @@ class ConversionIndexServiceTest {
             Assertions.assertSame(partial, service.currentIndex());
             Assertions.assertTrue(service.changes().revision() > revisionBefore);
             Assertions.assertEquals(ConversionEvent.Kind.RefreshSuccess, events.getLast().kind());
+            Assertions.assertTrue(events.getLast().changed());
             Assertions.assertTrue(events.getLast().message().contains("2 missing products"));
         }
 

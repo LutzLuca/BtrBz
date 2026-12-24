@@ -30,6 +30,7 @@ public final class WidgetStateStore {
     private final IntSupplier themeBackground;
     private final DoubleSupplier automaticScale;
     private final @Nullable Map<WidgetId, WidgetFrameConfig> isolatedFrames;
+    private final Map<PlacementPreviewKey, WidgetPlacement> placementPreviews = new HashMap<>();
     private final Map<WidgetId, CacheToken> frameChanges = new HashMap<>();
     @Getter
     @Accessors(fluent = true)
@@ -179,9 +180,30 @@ public final class WidgetStateStore {
     }
 
     public WidgetPlacement placement(WidgetDefinition<?, ?, ?> definition, String profile) {
+        var preview = this.placementPreviews.get(new PlacementPreviewKey(definition.getId(), profile));
+        if (preview != null) {
+            return preview;
+        }
         var frame = this.frameFor(definition);
         return frame.placements.getOrDefault(profile, frame.placements.getOrDefault(
             "default", definition.defaultFrame().placements.get("default")));
+    }
+
+    public void setPlacementPreview(
+        WidgetDefinition<?, ?, ?> definition,
+        String profile,
+        WidgetPlacement placement
+    ) {
+        this.placementPreviews.put(
+            new PlacementPreviewKey(definition.getId(), profile),
+            Objects.requireNonNull(placement, "placement"));
+        this.invalidate(definition, "widget placement preview changed");
+    }
+
+    public void clearPlacementPreview(WidgetDefinition<?, ?, ?> definition, String profile) {
+        if (this.placementPreviews.remove(new PlacementPreviewKey(definition.getId(), profile)) != null) {
+            this.invalidate(definition, "widget placement preview cleared");
+        }
     }
 
     public boolean isActive(WidgetDefinition<?, ?, ?> definition) {
@@ -198,6 +220,7 @@ public final class WidgetStateStore {
         String profile,
         WidgetPlacement placement
     ) {
+        this.placementPreviews.remove(new PlacementPreviewKey(definition.getId(), profile));
         this.frameFor(definition).placements.put(profile, placement);
         this.invalidate(definition, "widget placement changed");
     }
@@ -253,6 +276,7 @@ public final class WidgetStateStore {
     }
 
     public void resetFrame(WidgetDefinition<?, ?, ?> definition) {
+        this.placementPreviews.keySet().removeIf(key -> key.widgetId().equals(definition.getId()));
         var source = definition.defaultFrame();
         var target = this.frameFor(definition);
 
@@ -303,4 +327,6 @@ public final class WidgetStateStore {
     private WidgetsConfig config() {
         return this.configSupplier.get();
     }
+
+    private record PlacementPreviewKey(WidgetId widgetId, String profile) {}
 }

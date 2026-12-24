@@ -45,11 +45,15 @@ public final class ScreenTracker {
     private final CacheToken inventoryChanges = CacheToken.named("screen.inventory");
 
     @Getter
+    @Accessors(fluent = true)
+    private final CacheToken ordersScreenChanges = CacheToken.named("screen.orders");
+
+    @Getter
     private volatile @NotNull ScreenInfo currInfo = new ScreenInfo(null);
     @Getter
     private volatile @NotNull ScreenInfo prevInfo = new ScreenInfo(null);
 
-    private ScreenTracker() {
+    ScreenTracker() {
         this.setupInventoryWatcher();
     }
 
@@ -120,12 +124,16 @@ public final class ScreenTracker {
     public void onSlotUpdate(ClientboundContainerSetSlotPacket packet) {
         boolean updated = this.inventoryWatcher.onSlotUpdate(packet);
         if (updated && this.isContainerActive(packet.getContainerId())) {
-            this.inventoryChanges.invalidate("screen inventory slot updated");
+            this.onInventorySlotUpdated(
+                menuType(this.inventoryOwnerInfo),
+                menuType(this.currInfo));
         }
     }
 
     /** Forget ownership without invoking close handlers, which can send commands or submit input. */
     public void discard() {
+        boolean wasOrders = menuType(this.currInfo) == BazaarMenuType.Orders
+            || menuType(this.inventoryOwnerInfo) == BazaarMenuType.Orders;
         this.awaitingContainerOpen = true;
         this.inventoryOwnerInfo = null;
         this.inventoryWatcher.discard();
@@ -135,6 +143,9 @@ public final class ScreenTracker {
         this.dispatchedScreenTransitionVersion = this.screenTransitionVersion;
         this.screenTransitions.invalidate("screen ownership discarded");
         this.inventoryChanges.invalidate("inventory ownership discarded");
+        if (wasOrders) {
+            this.ordersScreenChanges.invalidate("orders screen ownership discarded");
+        }
     }
 
     private void notifyMenuContent(ScreenInfo info, Inventory inventory) {
@@ -170,7 +181,7 @@ public final class ScreenTracker {
             if (screenInfo.state != null && screenInfo.state.finish(inventory)) {
                 this.notifyMenuContent(screenInfo, inventory);
             }
-            this.inventoryChanges.invalidate("screen inventory loaded");
+            this.onInventoryLoaded(menuType(screenInfo));
             log.trace("Inventory loaded: '{}'", inventory.title);
 
             for (var entry : this.screenLoadListenerEntries) {
@@ -229,7 +240,32 @@ public final class ScreenTracker {
             ? this.inventoryOwnerInfo
             : new ScreenInfo(screen, this.prevInfo.getMenuType().orElse(null));
         this.screenTransitionVersion++;
+        this.onScreenTransitioned(menuType(this.prevInfo), menuType(this.currInfo));
+    }
+
+    void onScreenTransitioned(@Nullable BazaarMenuType previous, @Nullable BazaarMenuType current) {
         this.screenTransitions.invalidate("screen transitioned");
+        if (previous == BazaarMenuType.Orders || current == BazaarMenuType.Orders) {
+            this.ordersScreenChanges.invalidate("orders screen transitioned");
+        }
+    }
+
+    void onInventorySlotUpdated(@Nullable BazaarMenuType owner, @Nullable BazaarMenuType current) {
+        this.inventoryChanges.invalidate("screen inventory slot updated");
+        if (owner == BazaarMenuType.Orders || current == BazaarMenuType.Orders) {
+            this.ordersScreenChanges.invalidate("orders screen inventory slot updated");
+        }
+    }
+
+    void onInventoryLoaded(@Nullable BazaarMenuType owner) {
+        this.inventoryChanges.invalidate("screen inventory loaded");
+        if (owner == BazaarMenuType.Orders) {
+            this.ordersScreenChanges.invalidate("orders screen inventory loaded");
+        }
+    }
+
+    private static @Nullable BazaarMenuType menuType(@Nullable ScreenInfo info) {
+        return info == null ? null : info.getMenuType().orElse(null);
     }
 
     private void closeInventoryForTransition(@Nullable Screen nextScreen) {

@@ -15,6 +15,7 @@ public final class WidgetPlacementDrag {
     private final int scaledWidth;
     private final int scaledHeight;
     private final int button;
+    private boolean previewed;
 
     public WidgetPlacementDrag(
         WidgetDefinition<?, ?, ?> definition,
@@ -78,10 +79,30 @@ public final class WidgetPlacementDrag {
             this.scaledHeight);
     }
 
-    public void apply(WidgetStateStore stateStore, double mouseX, double mouseY) {
+    /** Updates a transient in-memory preview without mutating persisted widget config. */
+    public void preview(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.previewed = true;
+        stateStore.setPlacementPreview(
+            this.definition,
+            this.placementProfile,
+            this.computePlacement(mouseX, mouseY));
+    }
+
+    /** Persists the final dragged placement into widget config and clears any active preview. */
+    public void commit(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.previewed = false;
         stateStore.setPlacement(
             this.definition,
             this.placementProfile,
             this.computePlacement(mouseX, mouseY));
+    }
+
+    /** Discards the transient preview so the untouched pre-drag placement takes effect again. */
+    public void cancel(WidgetStateStore stateStore) {
+        if (!this.previewed) {
+            return;
+        }
+        this.previewed = false;
+        stateStore.clearPlacementPreview(this.definition, this.placementProfile);
     }
 }

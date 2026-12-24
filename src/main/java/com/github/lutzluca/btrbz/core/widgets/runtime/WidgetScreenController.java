@@ -134,6 +134,10 @@ public final class WidgetScreenController {
             return true;
         }
         if (!runtimeActive) {
+            if (this.host != null) {
+                this.host.cancelPlacementDrag();
+                return this.host.mouseReleased(event);
+            }
             return false;
         }
         var canvas = currentCanvas();
@@ -152,7 +156,7 @@ public final class WidgetScreenController {
             return true;
         }
         if (!runtimeActive) {
-            return false;
+            return this.host != null && this.host.cancelPlacementDrag();
         }
         var canvas = currentCanvas();
         return this.ensureLauncher().mouseDragged(event, canvas)

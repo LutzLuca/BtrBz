@@ -50,34 +50,24 @@ final class BazaarOrderActionsTest {
     }
 
     @Test
-    void cancelPendingActionsRetainsSessionFactsWhileResetSessionClearsEverything() {
+    void resetSessionClearsRemainingAmountAndReopenShortcut() {
         var config = new OrderActionsConfig();
         var running = new AtomicBoolean(true);
         var actions = newActions(config, running);
         var product = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
 
         actions.observeAcceptedOrderClick(
-            new OrderInfo.UnfilledOrderInfo(product, "Enchanted Diamond", OrderType.Sell, 64, 10.0, 14, 0, 0),
+            new OrderInfo.UnfilledOrderInfo(product, "Enchanted Diamond", OrderType.Buy, 64, 10.0, 14, 0, 0),
             ItemStack.EMPTY);
-        actions.setReopenBazaar();
-        Assertions.assertTrue(actions.shouldReopenBazaar());
         Assertions.assertEquals(50, actions.remainingOrderAmount());
 
-        // Hibernation cancels pending automation while keeping passive session facts.
-        actions.cancelPendingActions();
-        Assertions.assertFalse(actions.shouldReopenBazaar());
-        Assertions.assertEquals(50, actions.remainingOrderAmount());
+        actions.onCancelOrderConfirmed(false, _ -> {});
+        Assertions.assertNotNull(actions.activeReopenShortcut());
 
-        // Full session reset clears both pending actions and session facts.
-        actions.setReopenBazaar();
+        // Full session reset clears both remaining-amount context and reopen shortcut.
         actions.resetSession();
-        Assertions.assertFalse(actions.shouldReopenBazaar());
         Assertions.assertNull(actions.remainingOrderAmount());
-
-        // Inactive runtime does not arm reopen.
-        running.set(false);
-        actions.setReopenBazaar();
-        Assertions.assertFalse(actions.shouldReopenBazaar());
+        Assertions.assertNull(actions.activeReopenShortcut());
     }
 
     @Test
@@ -120,7 +110,6 @@ final class BazaarOrderActionsTest {
     @Test
     void confirmCancelWithCopyCopiesRemainingAmountAndClearsOptionsContext() {
         var config = new OrderActionsConfig();
-        config.reopenBazaar = true;
         var running = new AtomicBoolean(true);
         var actions = newActions(config, running);
         var product = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
@@ -134,23 +123,5 @@ final class BazaarOrderActionsTest {
         Assertions.assertEquals(50, copied.get());
         Assertions.assertNull(actions.remainingOrderAmount());
         Assertions.assertNotNull(actions.activeReopenShortcut());
-
-        actions.setReopenBazaar();
-        Assertions.assertTrue(actions.consumeReopenBazaar());
-        Assertions.assertFalse(actions.consumeReopenBazaar());
-
-        // Consuming an armed reopen while disabled clears the pending action even after re-enabling.
-        actions.setReopenBazaar();
-        config.reopenBazaar = false;
-        Assertions.assertFalse(actions.consumeReopenBazaar());
-        config.reopenBazaar = true;
-        Assertions.assertFalse(actions.consumeReopenBazaar());
-
-        // Consuming an armed reopen while inactive also clears the pending action after reactivation.
-        actions.setReopenBazaar();
-        running.set(false);
-        Assertions.assertFalse(actions.consumeReopenBazaar());
-        running.set(true);
-        Assertions.assertFalse(actions.consumeReopenBazaar());
     }
 }

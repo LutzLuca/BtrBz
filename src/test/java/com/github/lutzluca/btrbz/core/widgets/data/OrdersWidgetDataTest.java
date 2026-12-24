@@ -21,6 +21,7 @@ import net.minecraft.network.chat.Component;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.cache.MemoizedWidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Assertions;
@@ -35,12 +36,11 @@ class OrdersWidgetDataTest {
         var market = new BazaarData();
         var manager = new TrackedOrderManager(market);
         var provider = new OrderTooltipProvider(market, new OrderHighlightManager());
-        var screen = CacheToken.named("test.screen");
-        var inventory = CacheToken.named("test.inventory");
+        var ordersScreen = CacheToken.named("test.orders");
         var themed = new MemoizedWidgetDataSource<>(new OrdersWidgetData(
-            market, manager, provider, screen, inventory));
+            market, manager, provider, ordersScreen));
         var unthemed = new MemoizedWidgetDataSource<>(new OrdersWidgetData(
-            market, manager, null, screen, inventory));
+            market, manager, null, ordersScreen));
         var session = new WidgetSession(1, true, false,
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), 0);
         var originalThemed = themed.snapshot(session);
@@ -81,9 +81,26 @@ class OrdersWidgetDataTest {
             new FilledOrderInfo("Second", OrderType.Sell, 1, 20.0, 1, 20, 1)));
         var data = new OrdersWidgetData(
             market, manager, null,
-            CacheToken.named("test.screen"), CacheToken.named("test.inventory"));
+            CacheToken.named("test.orders"));
 
         assertEquals(2, data.computeSnapshot().filledOrderCount());
+    }
+
+    @Test
+    void ignoresGlobalScreenAndInventoryInvalidationsOutsideOrdersToken() {
+        var market = new BazaarData();
+        var manager = new TrackedOrderManager(market);
+        var memoized = new MemoizedWidgetDataSource<>(new OrdersWidgetData(market, manager, null));
+        var session = new WidgetSession(1, true, false,
+            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), 0);
+
+        var initial = memoized.snapshot(session);
+        ScreenTracker.get().screenTransitions().invalidate("unrelated screen");
+        ScreenTracker.get().inventoryChanges().invalidate("unrelated npc menu slot");
+        Assertions.assertSame(initial, memoized.snapshot(session));
+
+        ScreenTracker.get().ordersScreenChanges().invalidate("orders menu updated");
+        Assertions.assertNotSame(initial, memoized.snapshot(session));
     }
 
     @Nested

@@ -22,12 +22,14 @@ import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
+import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -46,12 +48,14 @@ public final class WidgetEditor {
     private final WidgetStateStore stateStore;
     private final boolean modalInPlace;
     private final Runnable onClosed;
+    private final BooleanSupplier windowActive;
     private final WidgetInspectorPanel inspector;
 
     private final UiDragGesture dragGesture = new UiDragGesture(2.0);
     private final Map<WidgetId, String> profileOverrides = new LinkedHashMap<>();
     private final Set<WidgetId> canvasVisibleWidgets = new HashSet<>();
     private final Set<Integer> swallowedReleaseButtons = new HashSet<>();
+    private final Set<Integer> cancelledDragButtons = new HashSet<>();
 
     private boolean resetArmed;
     private boolean open;
@@ -77,10 +81,21 @@ public final class WidgetEditor {
         boolean modalInPlace,
         Runnable onClosed
     ) {
+        this(registry, stateStore, modalInPlace, onClosed, GameUtils::isWindowActive);
+    }
+
+    WidgetEditor(
+        WidgetRegistry registry,
+        WidgetStateStore stateStore,
+        boolean modalInPlace,
+        Runnable onClosed,
+        BooleanSupplier windowActive
+    ) {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
         this.modalInPlace = modalInPlace;
         this.onClosed = Objects.requireNonNull(onClosed, "onClosed");
+        this.windowActive = Objects.requireNonNull(windowActive, "windowActive");
         this.inspector = new WidgetInspectorPanel(this.stateStore, new InspectorCallbacks());
     }
 
@@ -88,8 +103,46 @@ public final class WidgetEditor {
         return this.open;
     }
 
+    public boolean isDragging() {
+        return this.activeDrag != null || this.inspector.isDraggingHeader();
+    }
+
+    public boolean cancelActiveDrag() {
+        if (this.activeDrag != null) {
+            var drag = this.activeDrag;
+            this.activeDrag = null;
+            this.dragGesture.cancel();
+            drag.cancel(this.stateStore);
+            this.cancelledDragButtons.add(drag.button());
+            this.swallowedReleaseButtons.add(drag.button());
+            return true;
+        }
+
+        int headerButton = this.inspector.cancelHeaderDrag();
+        if (headerButton >= 0) {
+            this.cancelledDragButtons.add(headerButton);
+            this.swallowedReleaseButtons.add(headerButton);
+            return true;
+        }
+
+        return false;
+    }
+
+    public void onFocusLost() {
+        this.cancelActiveDrag();
+    }
+
     public @Nullable WidgetId selectedWidget() {
         return this.selectedWidget;
+    }
+
+    WidgetInspectorPanel inspector() {
+        return this.inspector;
+    }
+
+    void updateCanvasState(WidgetCanvas canvas, List<WidgetRenderResult> results) {
+        this.lastCanvas = canvas;
+        this.lastResults = List.copyOf(results);
     }
 
     @Nullable
@@ -127,7 +180,9 @@ public final class WidgetEditor {
         this.editableWidgets = List.copyOf(widgets);
         this.profileOverrides.clear();
         this.profileOverrides.putAll(profiles);
-        this.cancelDrag();
+        this.rollbackAndClearDrag();
+        this.inspector.cancelHeaderDrag();
+        this.cancelledDragButtons.clear();
 
         if (initialSelection != null && this.containsWidget(initialSelection)) {
             this.selectedWidget = initialSelection;
@@ -149,6 +204,7 @@ public final class WidgetEditor {
 
     public void dispose() {
         this.swallowedReleaseButtons.clear();
+        this.cancelledDragButtons.clear();
         this.finishSession();
     }
 
@@ -162,7 +218,8 @@ public final class WidgetEditor {
         this.cachedHostOptions = null;
         this.lastResults = List.of();
         this.collapsed = false;
-        this.cancelDrag();
+        this.rollbackAndClearDrag();
+        this.cancelledDragButtons.clear();
         this.inspector.reset();
         this.disposeStatusBar();
 
@@ -193,8 +250,10 @@ public final class WidgetEditor {
         if (!this.open) {
             return;
         }
-        this.lastCanvas = canvas;
-        this.lastResults = List.copyOf(results);
+        if (this.isDragging() && !this.windowActive.getAsBoolean()) {
+            this.cancelActiveDrag();
+        }
+        this.updateCanvasState(canvas, results);
 
         if (this.modalInPlace) {
             this.ensureStatusBar();
@@ -223,6 +282,16 @@ public final class WidgetEditor {
             return false;
         }
 
+        if (this.isDragging()) {
+            if (!this.windowActive.getAsBoolean()) {
+                this.cancelActiveDrag();
+            } else {
+                this.swallowedReleaseButtons.add(event.button());
+                return true;
+            }
+        }
+
+        this.cancelledDragButtons.remove(event.button());
         // A button action can close the editor before the matching release arrives.
         this.swallowedReleaseButtons.add(event.button());
         if (this.statusBarHost != null && this.statusBarBounds.contains(event.x(), event.y())) {
@@ -259,10 +328,18 @@ public final class WidgetEditor {
             return false;
         }
 
+        if (this.isDragging() && !this.windowActive.getAsBoolean()) {
+            this.cancelActiveDrag();
+            return true;
+        }
+
+        if (this.cancelledDragButtons.contains(event.button())) {
+            return true;
+        }
+
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             if (this.dragGesture.update(event.x(), event.y())) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y());
-                this.markDirty();
+                this.activeDrag.preview(this.stateStore, event.x(), event.y());
             }
             return true;
         }
@@ -280,16 +357,28 @@ public final class WidgetEditor {
     }
 
     public boolean mouseReleased(MouseButtonEvent event) {
+        boolean cancelledDrag = this.cancelledDragButtons.remove(event.button());
         boolean pressedWhileOpen = this.swallowedReleaseButtons.remove(event.button());
         if (!this.open) {
-            return pressedWhileOpen;
+            return cancelledDrag || pressedWhileOpen;
+        }
+
+        if (cancelledDrag) {
+            return true;
         }
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
+            if (!this.windowActive.getAsBoolean()) {
+                this.cancelActiveDrag();
+                this.cancelledDragButtons.remove(event.button());
+                return true;
+            }
             boolean moved = this.dragGesture.end();
             if (moved) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y());
+                this.activeDrag.commit(this.stateStore, event.x(), event.y());
                 this.markDirty();
+            } else {
+                this.activeDrag.cancel(this.stateStore);
             }
             this.activeDrag = null;
             return true;
@@ -336,6 +425,9 @@ public final class WidgetEditor {
         }
 
         if (InputCompat.isEscapeKey(event)) {
+            if (this.cancelActiveDrag()) {
+                return true;
+            }
             this.close();
             return true;
         }
@@ -364,9 +456,13 @@ public final class WidgetEditor {
         return this.modalInPlace;
     }
 
-    private void cancelDrag() {
+    private void rollbackAndClearDrag() {
+        var drag = this.activeDrag;
         this.activeDrag = null;
         this.dragGesture.cancel();
+        if (drag != null) {
+            drag.cancel(this.stateStore);
+        }
     }
 
     private void selectWidget(WidgetId id) {

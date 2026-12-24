@@ -243,10 +243,9 @@ public class BtrBz implements ClientModInitializer {
             () -> Minecraft.getInstance().keyboardHandler.getClipboard(),
             () -> {
                 var presets = configStore.config().widgets.orderPresets;
-                return presets.frame.enabled && presets.clipboard
-                    && (ScreenTracker.inBazaar()
-                        || (this.activation.isActive()
-                            && GameUtils.screen() instanceof SignEditScreen));
+                return presets.frame.enabled
+                    && presets.clipboard
+                    && this.inClipboardPresetContext(ScreenTracker.get().getCurrInfo());
             });
         this.purseTracker = new PurseTracker(
             GameUtils::getPurse,
@@ -255,8 +254,10 @@ public class BtrBz implements ClientModInitializer {
                     || (this.activation.isActive()
                         && GameUtils.screen() instanceof SignEditScreen)));
         ScreenTracker.registerOnSwitch(info -> {
-            if (info.inBazaar() || GameUtils.screen() instanceof SignEditScreen) {
+            if (this.inClipboardPresetContext(info)) {
                 this.clipboardTracker.pollIfRunning();
+            }
+            if (info.inBazaar() || GameUtils.screen() instanceof SignEditScreen) {
                 this.purseTracker.pollIfRunning();
             }
         });
@@ -449,9 +450,6 @@ public class BtrBz implements ClientModInitializer {
                     }
                     addOutstanding.accept(parsed);
                 });
-            if (this.runtime.isRunning()) {
-                this.orderActions.setReopenBazaar();
-            }
         });
 
         this.bazaarData.addListener(this.alertManager::onBazaarUpdate);
@@ -636,7 +634,6 @@ public class BtrBz implements ClientModInitializer {
     private void suspendMarketFeatures() {
         this.toastNotifications.invalidate();
         SoundUtil.invalidatePending();
-        this.orderActions.cancelPendingActions();
         this.orderPresets.cancelPendingPreset();
         this.flipHelper.cancelPendingFlip();
         this.widgetRuntime.disposeRuntimeWidgets();
@@ -691,6 +688,47 @@ public class BtrBz implements ClientModInitializer {
         Notifier.notifyPlayer(message);
     }
 
+    private boolean inClipboardPresetContext(ScreenTracker.ScreenInfo current) {
+        return isClipboardPresetContext(
+            this.runtime != null && this.runtime.isActive(),
+            current.inMenu(BazaarMenuType.BuyOrderSetupVolume),
+            current.getScreen() instanceof SignEditScreen || GameUtils.screen() instanceof SignEditScreen,
+            this.orderPresets != null && this.orderPresets.inTransaction(),
+            ScreenTracker.get().getPrevInfo().inMenu(BazaarMenuType.BuyOrderSetupVolume));
+    }
+
+    static boolean isClipboardPresetContext(
+        boolean active,
+        boolean inBuyOrderSetupVolume,
+        boolean inSignScreen,
+        boolean inPresetTransaction,
+        boolean previousBuyOrderSetupVolume
+    ) {
+        if (!active) {
+            return false;
+        }
+        if (inBuyOrderSetupVolume) {
+            return true;
+        }
+        return inSignScreen && (inPresetTransaction || previousBuyOrderSetupVolume);
+    }
+
+    static Optional<ConversionNotice> manualRefreshSuccessNotice(ConversionEvent event) {
+        if (event.kind() != ConversionEvent.Kind.RefreshSuccess || !event.manual()) {
+            return Optional.empty();
+        }
+        if (!event.message().isBlank()) {
+            return Optional.of(new ConversionNotice(event.message(), Level.Warn));
+        }
+        return Optional.of(new ConversionNotice(
+            event.changed()
+                ? "Updated Bazaar conversion index"
+                : "Bazaar conversion index is already up to date",
+            Level.Info));
+    }
+
+    record ConversionNotice(String message, Level level) {}
+
     private void handleConversionEvent(ConversionEvent event) {
         if (!event.manual() && !BtrBz.isRunning()) {
             return;
@@ -705,15 +743,8 @@ public class BtrBz implements ClientModInitializer {
                     MessageQueue.sendOrQueue("Bazaar conversion refresh is already running", Level.Info);
                 }
             }
-            case RefreshSuccess -> {
-                if (event.manual()) {
-                    if (event.message().isBlank()) {
-                        MessageQueue.sendOrQueue("Updated Bazaar conversion index", Level.Info);
-                    } else {
-                        MessageQueue.sendOrQueue(event.message(), Level.Warn);
-                    }
-                }
-            }
+            case RefreshSuccess -> manualRefreshSuccessNotice(event)
+                .ifPresent(notice -> MessageQueue.sendOrQueue(notice.message(), notice.level()));
             case PersistFailure -> {
                 if (event.manual()) {
                     MessageQueue.sendOrQueue("Updated Bazaar conversions, but failed to cache them locally",

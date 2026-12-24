@@ -19,6 +19,7 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -155,6 +158,111 @@ final class WidgetHostTest {
         Assertions.assertNotEquals(containerResult.bounds(), signResult.bounds());
     }
 
+    @Test
+    void rightClickCancelsRuntimeAltDragRestoresPlacementAndConsumesRelease() {
+        var harness = new Harness(true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var options = WidgetHostOptions.runtime(true);
+        var initialPlacement = WidgetPlacement.topLeft(0.1, 0.2);
+        harness.stateStore.setPlacement(harness.definition, "default", initialPlacement);
+
+        var result = harness.host.prepareFrame(canvas, options, null).getFirst();
+        double startX = result.bounds().x() + 10;
+        double startY = result.bounds().y() + 10;
+
+        var altLeftDown = new MouseButtonEvent(
+            startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(altLeftDown, false));
+
+        var dragged = new MouseButtonEvent(
+            startX + 120, startY + 80,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseDragged(dragged, 120, 80));
+        Assertions.assertNotEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        // An unrelated config flush mid-drag cannot serialize the transient drag preview.
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+
+        // Right-click cancels active Alt-drag and restores pre-drag placement without saving.
+        var rightClick = new MouseButtonEvent(
+            startX + 120, startY + 80,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(rightClick, false));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        // Subsequent drag and mouse releases are consumed so neither button clicks through.
+        Assertions.assertTrue(harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 150, startY + 100, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)),
+            30, 20));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertTrue(harness.host.mouseReleased(rightClick));
+        Assertions.assertTrue(harness.host.mouseReleased(
+            new MouseButtonEvent(startX + 150, startY + 100,
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        // Stray releases after cleanup are no longer consumed.
+        Assertions.assertFalse(harness.host.mouseReleased(
+            new MouseButtonEvent(startX + 150, startY + 100,
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))));
+    }
+
+    @Test
+    void focusLossAndDisposeRollbackRuntimeAltDragWithoutSaving() {
+        var harness = new Harness(true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var options = WidgetHostOptions.runtime(true);
+        var initialPlacement = WidgetPlacement.topLeft(0.15, 0.25);
+        harness.stateStore.setPlacement(harness.definition, "default", initialPlacement);
+
+        var result = harness.host.prepareFrame(canvas, options, null).getFirst();
+        double startX = result.bounds().x() + 10;
+        double startY = result.bounds().y() + 10;
+
+        // Window loses focus mid-drag: next frame restores pre-drag placement and consumes eventual left release.
+        var altLeftDown = new MouseButtonEvent(
+            startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(altLeftDown, false));
+        Assertions.assertTrue(harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 90, startY + 60,
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT)),
+            90, 60));
+        Assertions.assertNotEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+
+        harness.windowActive.set(false);
+        harness.host.prepareFrame(canvas, options, null);
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        harness.windowActive.set(true);
+        Assertions.assertTrue(harness.host.mouseReleased(
+            new MouseButtonEvent(startX + 90, startY + 60, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        // Host dispose mid-drag (e.g. resource reload or suspension) restores pre-drag placement without saving
+        // and still consumes the eventual left-mouse release exactly once.
+        harness.host.prepareFrame(canvas, options, null);
+        Assertions.assertTrue(harness.host.mouseClicked(altLeftDown, false));
+        Assertions.assertTrue(harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 70, startY + 50,
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT)),
+            70, 50));
+        Assertions.assertNotEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+
+        harness.host.dispose();
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        var releaseAfterDispose = new MouseButtonEvent(
+            startX + 70, startY + 50, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(harness.host.mouseReleased(releaseAfterDispose));
+        Assertions.assertFalse(harness.host.mouseReleased(releaseAfterDispose));
+    }
+
     private static WidgetSession session(long id, long contextRevision, boolean sign) {
         return new WidgetSession(
             id, false, sign,
@@ -169,6 +277,8 @@ final class WidgetHostTest {
         private final AtomicInteger updateCalls = new AtomicInteger();
         private final AtomicInteger layoutCalls = new AtomicInteger();
         private final AtomicInteger closeCalls = new AtomicInteger();
+        private final AtomicInteger saveCalls = new AtomicInteger();
+        private final AtomicBoolean windowActive = new AtomicBoolean(true);
         private final AtomicReference<Consumer<String>> lastActions = new AtomicReference<>();
         private final List<String> handledActions = new ArrayList<>();
         private final AtomicReference<WidgetSession> session = new AtomicReference<>(session(1, 1, false));
@@ -178,6 +288,10 @@ final class WidgetHostTest {
         private final WidgetHost host;
 
         private Harness() {
+            this(false);
+        }
+
+        private Harness(boolean placementDragging) {
             var activation = new Activation(() -> true, () -> true, _ -> {});
             this.runtime = new FeatureRuntime(
                 activation,
@@ -185,8 +299,11 @@ final class WidgetHostTest {
                 () -> {}, () -> {}, () -> {}, () -> {});
             this.runtime.activate();
 
+            var widgetsConfig = new WidgetsConfig();
+            widgetsConfig.runtimeDragging = placementDragging;
             var frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0, 0));
-            this.stateStore = new WidgetStateStore(WidgetsConfig::new, () -> {}, () -> 0xAA000000, () -> 1.0);
+            this.stateStore = new WidgetStateStore(
+                () -> widgetsConfig, this.saveCalls::incrementAndGet, () -> 0xAA000000, () -> 1.0);
             var handle = new WidgetConfigHandle<>(
                 this.id,
                 () -> frame,
@@ -251,8 +368,9 @@ final class WidgetHostTest {
                 this.stateStore,
                 _ -> this.session.get(),
                 new HashMap<>(),
-                false,
-                this.runtime);
+                placementDragging,
+                this.runtime,
+                this.windowActive::get);
         }
     }
 }

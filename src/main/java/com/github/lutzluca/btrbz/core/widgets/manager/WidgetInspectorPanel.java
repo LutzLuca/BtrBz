@@ -50,6 +50,9 @@ final class WidgetInspectorPanel {
     private double scrollOffset;
     private WidgetBounds bounds = new WidgetBounds(0, 0, 1, 1);
     private @Nullable Position position;
+    private @Nullable Position preDragPosition;
+    private boolean draggingHeader;
+    private int headerDragButton = -1;
     private final Map<String, UiNode> focusTargets = new HashMap<>();
 
     WidgetInspectorPanel(WidgetStateStore stateStore, Callbacks callbacks) {
@@ -70,6 +73,45 @@ final class WidgetInspectorPanel {
         return this.host != null && this.host.isCapturingMouse();
     }
 
+    boolean isDraggingHeader() {
+        return this.draggingHeader;
+    }
+
+    WidgetBounds bounds() {
+        return this.bounds;
+    }
+
+    @Nullable
+    Position position() {
+        return this.position;
+    }
+
+    void mountHeaderForTest(WidgetBounds testBounds) {
+        this.dispose();
+        var root = UiFlow.vertical(UiSizing.fill(100), UiSizing.fill(100));
+        var header = new InspectorHeader();
+        header.verticalSizing(UiSizing.fixed(20));
+        root.child(header);
+        this.bounds = testBounds;
+        this.host = new UiHost<>(root, testBounds.x(), testBounds.y(), testBounds.width(), testBounds.height());
+        this.host.ensureLayout();
+    }
+
+    int cancelHeaderDrag() {
+        if (!this.draggingHeader) {
+            return -1;
+        }
+        int button = this.headerDragButton;
+        this.position = this.preDragPosition;
+        this.draggingHeader = false;
+        this.headerDragButton = -1;
+        this.preDragPosition = null;
+        if (this.host != null) {
+            this.host.cancelMouseCapture();
+        }
+        return button;
+    }
+
     void clearFocus() {
         if (this.host != null) {
             this.host.focus(null);
@@ -78,11 +120,17 @@ final class WidgetInspectorPanel {
 
     void reset() {
         this.position = null;
+        this.preDragPosition = null;
+        this.draggingHeader = false;
+        this.headerDragButton = -1;
         this.scrollOffset = 0;
         this.dispose();
     }
 
     void dispose() {
+        this.draggingHeader = false;
+        this.headerDragButton = -1;
+        this.preDragPosition = null;
         if (this.host != null) {
             this.host.dispose();
             this.host = null;
@@ -151,15 +199,7 @@ final class WidgetInspectorPanel {
         this.restoreFocus(focus);
     }
 
-    void render(
-        GuiGraphicsExtractor graphics,
-        int mouseX,
-        int mouseY,
-        float partialTick,
-        WidgetCanvas canvas,
-        int topInset,
-        boolean modalInPlace
-    ) {
+    void layout(WidgetCanvas canvas, int topInset, boolean modalInPlace) {
         if (this.host == null) {
             return;
         }
@@ -176,6 +216,21 @@ final class WidgetInspectorPanel {
 
         this.bounds = new WidgetBounds(x, y, width, height);
         this.host.moveAndResize(x, y, width, height);
+    }
+
+    void render(
+        GuiGraphicsExtractor graphics,
+        int mouseX,
+        int mouseY,
+        float partialTick,
+        WidgetCanvas canvas,
+        int topInset,
+        boolean modalInPlace
+    ) {
+        if (this.host == null) {
+            return;
+        }
+        this.layout(canvas, topInset, modalInPlace);
         this.host.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -487,7 +542,19 @@ final class WidgetInspectorPanel {
         void onStateChanged(boolean rebuildInspector);
     }
 
-    private record Position(int x, int y) {}
+    record Position(int x, int y) {}
+
+    private void beginHeaderDrag(int button) {
+        this.preDragPosition = this.position;
+        this.draggingHeader = true;
+        this.headerDragButton = button;
+    }
+
+    private void endHeaderDrag() {
+        this.draggingHeader = false;
+        this.headerDragButton = -1;
+        this.preDragPosition = null;
+    }
 
     private final class InspectorHeader extends UiFlow {
         private double grabX;
@@ -504,11 +571,15 @@ final class WidgetInspectorPanel {
             }
             this.grabX = event.x() - WidgetInspectorPanel.this.bounds.x();
             this.grabY = event.y() - WidgetInspectorPanel.this.bounds.y();
+            WidgetInspectorPanel.this.beginHeaderDrag(event.button());
             return true;
         }
 
         @Override
         public boolean onMouseDrag(MouseButtonEvent event, double deltaX, double deltaY) {
+            if (!WidgetInspectorPanel.this.draggingHeader) {
+                return false;
+            }
             WidgetInspectorPanel.this.position = new Position(
                 (int) Math.round(event.x() - this.grabX),
                 (int) Math.round(event.y() - this.grabY));
@@ -517,6 +588,7 @@ final class WidgetInspectorPanel {
 
         @Override
         public boolean onMouseUp(MouseButtonEvent event) {
+            WidgetInspectorPanel.this.endHeaderDrag();
             return true;
         }
     }
