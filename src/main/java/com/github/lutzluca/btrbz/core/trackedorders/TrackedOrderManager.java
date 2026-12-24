@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -49,7 +50,8 @@ public class TrackedOrderManager {
     static final Duration FRESHNESS_FALLBACK_TIMEOUT = Duration.ofSeconds(30);
     static final Duration CANCEL_HINT_TTL = Duration.ofSeconds(10);
     private static final int COMPACT_FILL_THRESHOLD = 1_000;
-    private static final double COMPACT_FILL_TOLERANCE_RATIO = 0.002;
+    private static final double SINGLE_COMPACT_FILL_TOLERANCE_RATIO = 0.001;
+    private static final double DOUBLE_COMPACT_FILL_TOLERANCE_RATIO = 0.002;
 
     private final BazaarData bazaarData;
     private final Supplier<OrderManagerConfig> config;
@@ -319,28 +321,31 @@ public class TrackedOrderManager {
             }
         }
 
-        // When every order still occupies its exact previous slot with compatible fills (no shift),
-        // keep the same-slot mapping so an order whose fill just increased does not swap with a sibling.
-        if (countUnchanged && allCompatibleSameSlot(existing, incoming)) {
-            for (var tracked : existing) {
-                int sameSlotIdx = findCompatibleSameSlotMatch(tracked, incoming);
-                matchedUpdates.put(tracked.id(), incoming.remove(sameSlotIdx));
-            }
+        // When the cluster size is unchanged and every order has a distinct known slot whose
+        // relative slot order stays fill-compatible, keep that mapping so a newly filling order
+        // (even after an unrelated slot shift) does not swap identities with a 0-fill sibling.
+        if (countUnchanged && applyCompatibleRelativeSlotOrder(existing, incoming, matchedUpdates)) {
             return;
         }
 
         existing.sort(this.reconciliationOrder());
-
-        for (var tracked : existing) {
-            int matchIdx = findBestIncomingMatch(tracked, incoming);
+        int[] matchForExisting = computeMaximumMatching(existing, incoming);
+        boolean[] incomingMatched = new boolean[incoming.size()];
+        for (int i = 0; i < existing.size(); i++) {
+            int matchIdx = matchForExisting[i];
             if (matchIdx < 0) {
-                toRemove.add(tracked);
+                toRemove.add(existing.get(i));
                 continue;
             }
-            matchedUpdates.put(tracked.id(), incoming.remove(matchIdx));
+            incomingMatched[matchIdx] = true;
+            matchedUpdates.put(existing.get(i).id(), incoming.get(matchIdx));
         }
 
-        toAdd.addAll(incoming);
+        for (int j = 0; j < incoming.size(); j++) {
+            if (!incomingMatched[j]) {
+                toAdd.add(incoming.get(j));
+            }
+        }
     }
 
     private int countFillCompatibleMatches(
@@ -349,12 +354,10 @@ public class TrackedOrderManager {
     ) {
         var sortedExisting = new ArrayList<>(existing);
         sortedExisting.sort(this.reconciliationOrder());
-        var remainingIncoming = new ArrayList<>(incoming);
+        int[] matching = computeMaximumMatching(sortedExisting, incoming);
         int matches = 0;
-        for (var tracked : sortedExisting) {
-            int matchIdx = findBestIncomingMatch(tracked, remainingIncoming);
-            if (matchIdx >= 0) {
-                remainingIncoming.remove(matchIdx);
+        for (int idx : matching) {
+            if (idx >= 0) {
                 matches++;
             }
         }
@@ -423,65 +426,108 @@ public class TrackedOrderManager {
         return clusters;
     }
 
-    private static boolean allCompatibleSameSlot(
+    private static boolean applyCompatibleRelativeSlotOrder(
         List<TrackedOrder> existing,
-        List<UnfilledOrderInfo> incoming
+        List<UnfilledOrderInfo> incoming,
+        Map<TrackedOrderId, UnfilledOrderInfo> matchedUpdates
     ) {
         if (existing.isEmpty() || existing.size() != incoming.size()) {
             return false;
         }
-        Set<Integer> claimed = new HashSet<>();
-        for (var tracked : existing) {
-            int idx = findCompatibleSameSlotMatch(tracked, incoming);
-            if (idx < 0 || !claimed.add(idx)) {
+        var existingBySlot = new ArrayList<>(existing);
+        existingBySlot.sort(Comparator.comparingInt(order -> order.slot));
+        int previousSlot = -1;
+        for (int i = 0; i < existingBySlot.size(); i++) {
+            var tracked = existingBySlot.get(i);
+            if (tracked.slot < 0 || tracked.slot == previousSlot) {
                 return false;
             }
+            previousSlot = tracked.slot;
+            var candidate = incoming.get(i);
+            if (!tracked.matches(candidate) || !isFillCompatible(tracked, candidate)) {
+                return false;
+            }
+        }
+        for (int i = 0; i < existingBySlot.size(); i++) {
+            matchedUpdates.put(existingBySlot.get(i).id(), incoming.get(i));
         }
         return true;
     }
 
-    private static int findCompatibleSameSlotMatch(TrackedOrder tracked, List<UnfilledOrderInfo> candidates) {
-        if (tracked.slot < 0) {
-            return -1;
+    private static int[] computeMaximumMatching(
+        List<TrackedOrder> sortedExisting,
+        List<UnfilledOrderInfo> incoming
+    ) {
+        int[] matchForIncoming = new int[incoming.size()];
+        Arrays.fill(matchForIncoming, -1);
+        List<int[]> preferredCandidates = new ArrayList<>(sortedExisting.size());
+        for (var tracked : sortedExisting) {
+            preferredCandidates.add(compatibleIncomingIndicesByPreference(tracked, incoming));
         }
-        for (int i = 0; i < candidates.size(); i++) {
-            var candidate = candidates.get(i);
-            if (candidate.slotIdx() == tracked.slot
-                && tracked.matches(candidate)
-                && isFillCompatible(tracked, candidate)) {
-                return i;
+
+        for (int u = 0; u < sortedExisting.size(); u++) {
+            boolean[] visited = new boolean[incoming.size()];
+            augmentMatch(u, preferredCandidates, matchForIncoming, visited);
+        }
+
+        int[] matchForExisting = new int[sortedExisting.size()];
+        Arrays.fill(matchForExisting, -1);
+        for (int v = 0; v < matchForIncoming.length; v++) {
+            if (matchForIncoming[v] >= 0) {
+                matchForExisting[matchForIncoming[v]] = v;
             }
         }
-        return -1;
+        return matchForExisting;
     }
 
-    private static int findBestIncomingMatch(
+    private static boolean augmentMatch(
+        int u,
+        List<int[]> preferredCandidates,
+        int[] matchForIncoming,
+        boolean[] visited
+    ) {
+        int[] candidates = preferredCandidates.get(u);
+        for (int v : candidates) {
+            if (!visited[v] && matchForIncoming[v] < 0) {
+                visited[v] = true;
+                matchForIncoming[v] = u;
+                return true;
+            }
+        }
+        for (int v : candidates) {
+            if (visited[v]) {
+                continue;
+            }
+            visited[v] = true;
+            if (augmentMatch(matchForIncoming[v], preferredCandidates, matchForIncoming, visited)) {
+                matchForIncoming[v] = u;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int[] compatibleIncomingIndicesByPreference(
         TrackedOrder tracked,
         List<UnfilledOrderInfo> candidates
     ) {
-        int bestIdx = -1;
-        int bestDelta = Integer.MAX_VALUE;
-        int bestSlot = Integer.MAX_VALUE;
-
+        var compatible = new ArrayList<Integer>();
         for (int i = 0; i < candidates.size(); i++) {
             var candidate = candidates.get(i);
-            if (!tracked.matches(candidate) || !isFillCompatible(tracked, candidate)) {
-                continue;
-            }
-            int delta = Math.max(0, candidate.filledAmountSnapshot() - tracked.fillAmountSnapshot);
-            int slot = candidate.slotIdx();
-
-            boolean better = bestIdx < 0
-                || delta < bestDelta
-                || (delta == bestDelta && slot < bestSlot);
-            if (better) {
-                bestIdx = i;
-                bestDelta = delta;
-                bestSlot = slot;
+            if (tracked.matches(candidate) && isFillCompatible(tracked, candidate)) {
+                compatible.add(i);
             }
         }
-
-        return bestIdx;
+        compatible.sort(Comparator
+            .comparingInt((Integer idx) -> Math.max(
+                0,
+                candidates.get(idx).filledAmountSnapshot() - tracked.fillAmountSnapshot))
+            .thenComparingInt(idx -> candidates.get(idx).slotIdx()));
+        int[] result = new int[compatible.size()];
+        for (int i = 0; i < compatible.size(); i++) {
+            result[i] = compatible.get(i);
+        }
+        return result;
     }
 
     private static boolean isFillCompatible(TrackedOrder tracked, UnfilledOrderInfo incoming) {
@@ -493,11 +539,16 @@ public class TrackedOrderManager {
         if (incomingFill <= 0) {
             return false;
         }
-        if (previousFill < COMPACT_FILL_THRESHOLD) {
-            return incomingFill >= previousFill;
+        if (previousFill >= COMPACT_FILL_THRESHOLD) {
+            int tolerance = Math.max(1, (int) Math.ceil(tracked.volume * DOUBLE_COMPACT_FILL_TOLERANCE_RATIO));
+            return incomingFill + tolerance >= previousFill;
         }
-        int tolerance = Math.max(1, (int) Math.ceil(tracked.volume * COMPACT_FILL_TOLERANCE_RATIO));
-        return incomingFill + tolerance >= previousFill;
+        if (incomingFill >= previousFill) {
+            return true;
+        }
+        int singleTolerance = Math.max(1, (int) Math.ceil(tracked.volume * SINGLE_COMPACT_FILL_TOLERANCE_RATIO));
+        return incomingFill + singleTolerance >= COMPACT_FILL_THRESHOLD
+            && incomingFill + singleTolerance >= previousFill;
     }
 
     private void removeTrackedOrder(TrackedOrder order) {
@@ -566,19 +617,46 @@ public class TrackedOrderManager {
             this.previousBucketStates.put(evaluation.matchKey(), currState);
 
             OrderStatus nextOrderStatus = currState.toOrderStatus();
+            var existingMembers = new ArrayList<TrackedOrder>();
+            var newlyEvaluated = new ArrayList<TrackedOrder>();
             for (var order : evaluation.orders()) {
+                if (order.status instanceof OrderStatus.Unknown) {
+                    newlyEvaluated.add(order);
+                } else {
+                    existingMembers.add(order);
+                }
                 if (isStatusDifferent(order.status, nextOrderStatus)) {
                     order.status = nextOrderStatus;
                     statusChanged = true;
                 }
             }
 
-            if (!prevState.sameSemanticState(currState) && this.shouldNotify(prevState, currState, cfg)) {
-                pendingNotifications.add(new PendingNotification(
-                    evaluation.displayKey(),
-                    evaluation.orders(),
-                    prevState,
-                    currState));
+            if (cfg.groupOrders) {
+                if (!prevState.sameSemanticState(currState) && this.shouldNotify(prevState, currState, cfg)) {
+                    pendingNotifications.add(new PendingNotification(
+                        evaluation.displayKey(),
+                        evaluation.orders(),
+                        prevState,
+                        currState));
+                }
+            } else {
+                if (!existingMembers.isEmpty()
+                    && !prevState.sameSemanticState(currState)
+                    && this.shouldNotify(prevState, currState, cfg)) {
+                    pendingNotifications.add(new PendingNotification(
+                        evaluation.displayKey(),
+                        existingMembers,
+                        prevState,
+                        currState));
+                }
+                if (!newlyEvaluated.isEmpty()
+                    && this.shouldNotify(BucketState.Unknown.INSTANCE, currState, cfg)) {
+                    pendingNotifications.add(new PendingNotification(
+                        evaluation.displayKey(),
+                        newlyEvaluated,
+                        BucketState.Unknown.INSTANCE,
+                        currState));
+                }
             }
         }
 

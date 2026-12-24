@@ -417,6 +417,101 @@ class TrackedOrderManagerTest {
             assertEquals(20, second.slot);
             assertEquals(21, third.slot);
         }
+
+        @Test
+        void leftShiftWithNewPartialFillPreservesRelativeSlotIdentities() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var first = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 21));
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+
+            // Earlier unrelated order disappears while first starts filling: [20:0, 21:0] -> [19:93, 20:0].
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 93, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
+
+            assertEquals(19, first.slot);
+            assertEquals(93, first.fillAmountSnapshot);
+            assertEquals(20, second.slot);
+            assertEquals(0, second.fillAmountSnapshot);
+        }
+
+        @Test
+        void compactFillRoundingAcrossThousandBoundaryPreservesOrderIdentity() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Flawed Topaz", "FLAWED_TOPAZ_GEM", null);
+            var tracked = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 65_000, 380.0, 999, 0, 19));
+            manager.addTrackedOrder(tracked);
+
+            // Crossing 999 -> 1k/65k (1.5%) yields 975 via compact percentage rounding; must keep same order.
+            manager.syncOrders(List.of(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 65_000, 380.0, 975, 0, 19)));
+            assertEquals(List.of(tracked.id()), manager.creationOrder());
+            assertEquals(975, tracked.fillAmountSnapshot);
+
+            // Exact 999 -> 900 at volume 65,000 exceeds single-snapshot 0.1% bound (65) and must be rejected.
+            var highExact = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 65_000, 382.0, 999, 0, 21));
+            manager.addTrackedOrder(highExact);
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 65_000, 380.0, 975, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 65_000, 382.0, 900, 0, 21)));
+            assertFalse(manager.creationOrder().contains(highExact.id()));
+
+            // Exact fills well below 1,000 must still reject decreases (e.g., 93 -> 50 cannot be compact rounding).
+            var smallFill = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Flawed Topaz", OrderType.Buy, 51_200, 381.0, 93, 0, 20));
+            manager.addTrackedOrder(smallFill);
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 65_000, 380.0, 975, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 65_000, 382.0, 900, 0, 21),
+                new OrderInfo.UnfilledOrderInfo(product, "Flawed Topaz", OrderType.Buy, 51_200, 381.0, 50, 0, 20)));
+            assertFalse(manager.creationOrder().contains(smallFill.id()));
+        }
+
+        @Test
+        void maximumMatchingPreservesAllLiveOrdersAndHonorsCancelHint() {
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(
+                new BazaarData(),
+                OrderManagerConfig::new,
+                clock,
+                (_, _, _, _, _, _) -> {});
+            var nameOnly = ProductIdentity.fromName("Gemstone");
+            var id1 = ProductIdentity.fromRuntime("Gemstone", "GEMSTONE_A", null);
+            var id2 = ProductIdentity.fromRuntime("Gemstone", "GEMSTONE_B", null);
+
+            // A (name-only, fill=100) sorts before B (id1, fill=50) and matches both incoming IDs.
+            // Greedy matching would let A take id1@19, stranding B and rejecting the cancel hint for H.
+            var first = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                nameOnly, "Gemstone", OrderType.Buy, 1_000, 100.0, 100, 0, 19));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                id1, "Gemstone", OrderType.Buy, 1_000, 100.0, 50, 0, 20));
+            var hintedInfo = new OrderInfo.UnfilledOrderInfo(
+                nameOnly, "Gemstone", OrderType.Buy, 1_000, 100.0, 0, 0, 21);
+            var hinted = new TrackedOrder(hintedInfo);
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+            manager.addTrackedOrder(hinted);
+
+            manager.observeOrderClick(hintedInfo);
+            manager.observeCancelOrderClick();
+
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(id1, "Gemstone", OrderType.Buy, 1_000, 100.0, 100, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(id2, "Gemstone", OrderType.Buy, 1_000, 100.0, 100, 0, 20)));
+
+            assertEquals(List.of(first.id(), second.id()), manager.creationOrder());
+            assertEquals(id2, first.product);
+            assertEquals(20, first.slot);
+            assertEquals(id1, second.product);
+            assertEquals(19, second.slot);
+        }
     }
 
     @Nested
@@ -788,6 +883,87 @@ class TrackedOrderManagerTest {
                 Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p4), clock.instant().plusSeconds(60)));
             assertEquals(1, events.size());
             assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Matched));
+        }
+
+        @Test
+        void ungroupedNewMemberJoiningAlreadyUndercutBucketNotifiesOnlyNewMember() {
+            var cfg = new OrderManagerConfig();
+            cfg.groupOrders = false;
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+
+            var market = product("ENCHANTED_DIAMOND");
+            setSummaries(market, List.of(
+                summary(market, 11.0, 5, 1),
+                summary(market, 10.0, 2, 2)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND", market), clock.instant()));
+            assertEquals(1, events.size());
+            assertEquals(1, events.getFirst().orderCount());
+            assertInstanceOf(BucketState.Undercut.class, events.getFirst().curr());
+
+            // A second order joins the already-Undercut bucket -> only the new member notifies when ungrouped.
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", market), clock.instant().plusSeconds(20)));
+            assertEquals(2, events.size());
+            assertEquals(1, events.get(1).orderCount());
+            assertInstanceOf(BucketState.Unknown.class, events.get(1).prev());
+            assertInstanceOf(BucketState.Undercut.class, events.get(1).curr());
+
+            // Subsequent unchanged polls do not re-notify either member.
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", market), clock.instant().plusSeconds(40)));
+            assertEquals(2, events.size());
+
+            // When groupOrders=true, a third order joining an unchanged Undercut bucket stays quiet.
+            cfg.groupOrders = true;
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", market), clock.instant().plusSeconds(60)));
+            assertEquals(2, events.size());
+        }
+
+        @Test
+        void ungroupedNewMemberJoiningDuringUndercutToTopDoesNotGetFalseRegainAlert() {
+            var cfg = new OrderManagerConfig();
+            cfg.groupOrders = false;
+            cfg.onlyOnPriorityRegain = true;
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T21:00:00Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+
+            // Order 1 starts Undercut.
+            var undercutMarket = product("ENCHANTED_DIAMOND");
+            setSummaries(undercutMarket, List.of(
+                summary(undercutMarket, 11.0, 5, 1),
+                summary(undercutMarket, 10.0, 1, 1)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", undercutMarket), clock.instant()));
+            assertEquals(1, events.size());
+
+            // Order 2 joins in Unknown right as the undercutter disappears -> Undercut -> Top.
+            // Only Order 1 (existing member) should receive the regain alert; Order 2 stays quiet.
+            manager.addTrackedOrder(trackedOrder(identity, 10.0));
+            var topMarket = product("ENCHANTED_DIAMOND");
+            setSummaries(topMarket, List.of(summary(topMarket, 10.0, 2, 2)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTED_DIAMOND", topMarket), clock.instant().plusSeconds(20)));
+            assertEquals(2, events.size());
+            assertEquals(1, events.get(1).orderCount());
+            assertInstanceOf(BucketState.Undercut.class, events.get(1).prev());
+            assertInstanceOf(BucketState.Top.class, events.get(1).curr());
+            assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Top));
         }
 
         @Test
