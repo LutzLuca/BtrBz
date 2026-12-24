@@ -29,8 +29,6 @@ public class OrderManagerConfig {
     public boolean showQueueInfo = true;
     public QueueDisplayMode queueDisplayMode = QueueDisplayMode.Both;
 
-    // Not yet fully tested, ghost order interactions with grouped status transitions
-    // (e.g. Matched → SelfMatched) are still unreliable. Disabled by default until resolved.
     public boolean groupOrders = false;
     public boolean includePricePerUnit = false;
 
@@ -278,15 +276,10 @@ public class OrderManagerConfig {
     private Option.Builder<Boolean> createGroupOrdersOption() {
         return Option
             .<Boolean>createBuilder()
-            .name(Component.literal("Group Orders (Experimental)"))
+            .name(Component.literal("Group Orders"))
             .binding(false, () -> this.groupOrders, val -> this.groupOrders = val)
             .description(ConfigUi.createPreviewDescription(value -> ConfigUi.createDescription(
-                () -> ConfigUi.paragraphs(
-                    ConfigUi.text(
-                        "Combine your orders for the same product, side, and price into one notification."),
-                    ConfigUi.note(
-                        "Grouped notifications may be unreliable when orders switch between competing "
-                            + "with your own orders and other players' orders.")),
+                "Combine your orders for the same product, side, and price into one notification.",
                 value ? ConfigImages.NotificationGrouped : ConfigImages.OrderNotification)))
             .controller(ConfigUi::createBooleanController);
     }
@@ -297,8 +290,8 @@ public class OrderManagerConfig {
             .name(Component.literal("Warn When Your Orders Compete"))
             .binding(true, () -> this.notifySelfUndercut, val -> this.notifySelfUndercut = val)
             .description(OptionDescription.of(Component.literal(
-                "Send a separate notification when one of your own orders undercuts another order for the "
-                    + "same product.")))
+                "Notify when one of your own orders holds the best price ahead of another of your orders "
+                    + "for the same product.")))
             .controller(ConfigUi::createBooleanController);
     }
 

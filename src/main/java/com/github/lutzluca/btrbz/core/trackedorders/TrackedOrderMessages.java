@@ -32,12 +32,18 @@ public final class TrackedOrderMessages {
     }
 
     static Component topStatus(boolean regained) {
-        return regained
-            ? Component.literal("has ").withStyle(UiStyles.label())
-                .append(Component.literal("REGAINED BEST Order!")
-                    .withStyle(UiStyles.color(UiColor.Best)))
-            : Component.literal("is the ").withStyle(UiStyles.label())
-                .append(Component.literal("BEST Order!").withStyle(UiStyles.color(UiColor.Best)));
+        return topStatus(regained, false);
+    }
+
+    static Component topStatus(boolean regained, boolean plural) {
+        if (regained) {
+            return Component.literal(plural ? "have " : "has ").withStyle(UiStyles.label())
+                .append(Component.literal(plural ? "REGAINED BEST Orders!" : "REGAINED BEST Order!")
+                    .withStyle(UiStyles.color(UiColor.Best)));
+        }
+        return Component.literal(plural ? "are the " : "is the ").withStyle(UiStyles.label())
+            .append(Component.literal(plural ? "BEST Orders!" : "BEST Order!")
+                .withStyle(UiStyles.color(UiColor.Best)));
     }
 
     static Component matchedStatus(boolean plural) {
@@ -52,9 +58,11 @@ public final class TrackedOrderMessages {
             .append(Component.literal(Utils.formatDecimal(amount, 1, true) + " coins!").withStyle(UiStyles.money()));
     }
 
-    static Component selfMatchedStatus() {
-        return Component.literal("were ").withStyle(UiStyles.label())
-            .append(Component.literal("SELF-MATCHED!").withStyle(UiStyles.color(UiColor.Matched)));
+    static Component selfUndercutStatus(double bestOwnPrice, boolean plural) {
+        return Component.literal(plural ? "are " : "is ").withStyle(UiStyles.label())
+            .append(Component.literal("BEHIND YOUR OWN ORDER ").withStyle(UiStyles.color(UiColor.Undercut)))
+            .append(Component.literal("at ").withStyle(UiStyles.label()))
+            .append(UiStyles.coins(bestOwnPrice));
     }
 
     static MutableComponent single(
@@ -140,25 +148,6 @@ public final class TrackedOrderMessages {
                 .withHoverEvent(new ShowText(Component.literal("Opens the Bazaar order screen"))));
         }
         msg.append(link);
-    }
-
-    static MutableComponent selfUndercut(
-        OrderType type,
-        Component productName,
-        double bestPrice,
-        double secondBestPrice
-    ) {
-        return Notifier.prefix()
-            .append(Component.literal("Your ").withStyle(UiStyles.label()))
-            .append(orderTypeComponent(type, false))
-            .append(Component.literal(" for ").withStyle(UiStyles.label()))
-            .append(productName)
-            .append(Component.literal(" was ").withStyle(UiStyles.label()))
-            .append(Component.literal("SELF-UNDERCUT").withStyle(UiStyles.color(UiColor.Undercut)))
-            .append(Component.literal(" from ").withStyle(UiStyles.label()))
-            .append(UiStyles.coins(bestPrice))
-            .append(Component.literal(" to ").withStyle(UiStyles.label()))
-            .append(UiStyles.coins(secondBestPrice));
     }
 
     private static MutableComponent quantityComponent(int count) {

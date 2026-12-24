@@ -196,7 +196,21 @@ public class BtrBz implements ClientModInitializer {
         instance.orderProtectionManager.observeAcceptedConfirmation(context);
 
         var view = context.view();
-        if (!view.getCurrInfo().inMenu(BazaarMenuType.Orders) || view.playerInventorySlot()) {
+        if (view.playerInventorySlot()) {
+            return;
+        }
+
+        if (view.getCurrInfo().inMenu(BazaarMenuType.OrderOptions)
+            && view.getPrevInfo().inMenu(BazaarMenuType.Orders)) {
+            int slotIdx = view.slotIdx();
+            if ((slotIdx == BazaarOrderActions.CANCEL_ORDER_SLOT || slotIdx == BazaarOrderActions.CANCEL_OFFER_SLOT)
+                && "Cancel Order".equals(view.getRawStack().getHoverName().getString())) {
+                instance.orderManager.observeCancelOrderClick();
+            }
+            return;
+        }
+
+        if (!view.getCurrInfo().inMenu(BazaarMenuType.Orders)) {
             return;
         }
 
@@ -204,10 +218,14 @@ public class BtrBz implements ClientModInitializer {
         OrderInfoParser.parseOrderInfo(raw, view.slotIdx(), instance.bazaarData)
             .ifPresentOrElse(
                 info -> {
+                    instance.orderManager.observeOrderClick(info);
                     instance.orderActions.observeAcceptedOrderClick(info, raw);
                     instance.flipHelper.observeAcceptedOrderClick(info);
                 },
-                () -> instance.flipHelper.observeOrderClickParseFailure());
+                () -> {
+                    instance.orderManager.clearActiveOrderSelection();
+                    instance.flipHelper.observeOrderClickParseFailure();
+                });
     }
 
     public static OrderHighlightManager highlightManager() {
@@ -518,6 +536,10 @@ public class BtrBz implements ClientModInitializer {
 
         clientResources.addListenerOrdering(
             ResourceReloaderKeys.AFTER_VANILLA, textRevisionId);
+
+        ScreenTracker.registerOnClose(
+            info -> info.inMenu(BazaarMenuType.OrderOptions),
+            _ -> this.orderManager.clearActiveOrderSelection());
 
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.Orders),
