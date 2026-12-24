@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.18.0-alpha] - 2026-12-24
+
+### Added
+
+- Added drag cancellation and rollback for widget placements and the inspector header (pressing `Esc` in the widget editor, or right-clicking or losing focus during runtime `Alt`-drag, restores the previous position without saving incomplete drags)
+
+### Changed
+
+- Graduated Group Orders out of experimental, combining same-price order notifications cleanly with pluralized status messages and reporting `Best` when you hold the sole top price across multiple orders
+- Unified tracked-order evaluation per product, side, and price level so lower own orders show a single `BEHIND YOUR OWN ORDER` notice instead of external undercut alerts, and newly placed or flipped orders wait for a fresh market snapshot before evaluating
+- Manual conversion index refreshes now report when the index is already up to date
+- **Perf:** Scoped tracked-orders widget invalidation to the Manage Orders menu and paused clipboard preset polling outside active preset contexts
+
+### Fixed
+
+- Fixed Bazaar order setup messages failing to track orders when other chat mods abbreviate coin totals
+- Fixed duplicate tracked orders swapping identities or rotating during Manage Orders syncs, slot shifts, partial fills, and cancellations
+- Fixed widget undercut price gaps contradicting hovered tooltip values during lagging market snapshots
+- Fixed newly discovered orders losing their Manage Orders slot order across interleaved products
+
+### Removed
+
+- Removed the "Return to Bazaar After Placing an Order" (`reopenBazaar`) setting and automatic post-order `/bz` reopening
+- Removed the bundled `io.vavr` runtime dependency
+
+### Internal
+
+- Simplified Coflnet HTTP scheduling, widget registration and list components, UI host and screen state, and feature ownership in `BtrBz`
+- Made the test suite deterministic and added Error Prone, JSpecify NullAway, and ArchUnit checks
+
 ## [0.17.0-alpha] - 2026-12-22
 
 ### Breaking
