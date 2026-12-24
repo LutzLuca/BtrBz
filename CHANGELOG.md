@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.18.1-alpha] - 2026-12-24
+
+### Added
+
+- Restored "Return to Bazaar After Placing an Order" under Order Workflow → After Placing an Order. This setting is off by default. Enable it to run `/bz` after placing a buy order or sell offer.
+
 ## [0.18.0-alpha] - 2026-12-24
 
 ### Added
