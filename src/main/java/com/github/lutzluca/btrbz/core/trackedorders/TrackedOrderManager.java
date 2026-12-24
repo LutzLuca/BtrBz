@@ -312,8 +312,8 @@ public class TrackedOrderManager {
             if (hintIndex >= 0) {
                 var withoutHint = new ArrayList<>(existing);
                 withoutHint.remove(hintIndex);
-                if (this.countFillCompatibleMatches(withoutHint, incoming, false) >= this
-                    .countFillCompatibleMatches(existing, incoming, false)) {
+                if (this.countFillCompatibleMatches(withoutHint, incoming) >= this
+                    .countFillCompatibleMatches(existing, incoming)) {
                     toRemove.add(existing.remove(hintIndex));
                 }
             }
@@ -332,7 +332,7 @@ public class TrackedOrderManager {
         existing.sort(this.reconciliationOrder());
 
         for (var tracked : existing) {
-            int matchIdx = findBestIncomingMatch(tracked, incoming, countUnchanged);
+            int matchIdx = findBestIncomingMatch(tracked, incoming);
             if (matchIdx < 0) {
                 toRemove.add(tracked);
                 continue;
@@ -345,15 +345,14 @@ public class TrackedOrderManager {
 
     private int countFillCompatibleMatches(
         List<TrackedOrder> existing,
-        List<UnfilledOrderInfo> incoming,
-        boolean countUnchanged
+        List<UnfilledOrderInfo> incoming
     ) {
         var sortedExisting = new ArrayList<>(existing);
         sortedExisting.sort(this.reconciliationOrder());
         var remainingIncoming = new ArrayList<>(incoming);
         int matches = 0;
         for (var tracked : sortedExisting) {
-            int matchIdx = findBestIncomingMatch(tracked, remainingIncoming, countUnchanged);
+            int matchIdx = findBestIncomingMatch(tracked, remainingIncoming);
             if (matchIdx >= 0) {
                 remainingIncoming.remove(matchIdx);
                 matches++;
@@ -458,12 +457,10 @@ public class TrackedOrderManager {
 
     private static int findBestIncomingMatch(
         TrackedOrder tracked,
-        List<UnfilledOrderInfo> candidates,
-        boolean countUnchanged
+        List<UnfilledOrderInfo> candidates
     ) {
         int bestIdx = -1;
         int bestDelta = Integer.MAX_VALUE;
-        boolean bestSameSlot = false;
         int bestSlot = Integer.MAX_VALUE;
 
         for (int i = 0; i < candidates.size(); i++) {
@@ -472,17 +469,14 @@ public class TrackedOrderManager {
                 continue;
             }
             int delta = Math.max(0, candidate.filledAmountSnapshot() - tracked.fillAmountSnapshot);
-            boolean sameSlot = countUnchanged && tracked.slot >= 0 && candidate.slotIdx() == tracked.slot;
             int slot = candidate.slotIdx();
 
             boolean better = bestIdx < 0
                 || delta < bestDelta
-                || (delta == bestDelta && sameSlot && !bestSameSlot)
-                || (delta == bestDelta && sameSlot == bestSameSlot && slot < bestSlot);
+                || (delta == bestDelta && slot < bestSlot);
             if (better) {
                 bestIdx = i;
                 bestDelta = delta;
-                bestSameSlot = sameSlot;
                 bestSlot = slot;
             }
         }
@@ -556,7 +550,10 @@ public class TrackedOrderManager {
             }
         }
 
-        List<BucketEvaluation> evaluations = this.statusEvaluator.evaluateBuckets(readyOrders, snapshot);
+        List<BucketEvaluation> evaluations = this.statusEvaluator.evaluateBuckets(
+            readyOrders,
+            snapshot,
+            this.previousBucketStates);
         this.pruneBucketStates();
         var cfg = this.config.get();
         var pendingNotifications = new ArrayList<PendingNotification>();

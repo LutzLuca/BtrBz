@@ -378,6 +378,45 @@ class TrackedOrderManagerTest {
             assertEquals(withId, manager.getTrackedOrders().getFirst().product);
             assertEquals(4, manager.getTrackedOrders().getFirst().fillAmountSnapshot);
         }
+
+        @Test
+        void leftShiftOfIdenticalZeroFillOrdersPreservesSlotOrderWithoutRotating() {
+            var manager = new TrackedOrderManager(new BazaarData());
+            var product = ProductIdentity.fromRuntime("Enchanted Diamond Block", "ENCHANTED_DIAMOND_BLOCK", null);
+            var first = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 21));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 22));
+            var third = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 23));
+            manager.addTrackedOrder(first);
+            manager.addTrackedOrder(second);
+            manager.addTrackedOrder(third);
+
+            // Claiming an earlier filled order shifts [21, 22, 23] left to [20, 21, 22].
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 20),
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 21),
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 22)));
+            assertEquals(20, first.slot);
+            assertEquals(21, second.slot);
+            assertEquals(22, third.slot);
+
+            // A second consecutive left shift [20, 21, 22] -> [19, 20, 21] also preserves order.
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 20),
+                new OrderInfo.UnfilledOrderInfo(
+                    product, "Enchanted Diamond Block", OrderType.Buy, 4, 202_153.0, 0, 0, 21)));
+            assertEquals(19, first.slot);
+            assertEquals(20, second.slot);
+            assertEquals(21, third.slot);
+        }
     }
 
     @Nested
@@ -464,7 +503,7 @@ class TrackedOrderManagerTest {
                 "TROUBLED_BUBBLE",
                 ChatFormatting.GOLD + "Troubled Bubble"));
 
-            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot, Map.of());
 
             assertEquals(1, evaluations.size());
             assertInstanceOf(BucketState.Top.class, evaluations.getFirst().state());
@@ -485,7 +524,7 @@ class TrackedOrderManagerTest {
                 null,
                 ChatFormatting.GOLD + "Troubled Bubble"));
 
-            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot, Map.of());
 
             assertEquals(1, evaluations.size());
             assertInstanceOf(BucketState.Unknown.class, evaluations.getFirst().state());
@@ -506,7 +545,7 @@ class TrackedOrderManagerTest {
                 null));
             order.status = new OrderStatus.Undercut(1.0);
 
-            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot, Map.of());
 
             assertEquals(1, evaluations.size());
             var current = assertInstanceOf(OrderStatus.Undercut.class, evaluations.getFirst().state().toOrderStatus());
@@ -519,7 +558,7 @@ class TrackedOrderManagerTest {
             var marketProduct = product("TROUBLED_BUBBLE");
             setSummaries(
                 marketProduct,
-                List.of(summary(marketProduct, 10.0, 0, 2)),
+                List.of(summary(marketProduct, 10.0, 10, 2)),
                 List.of());
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
@@ -528,12 +567,51 @@ class TrackedOrderManagerTest {
                 "TROUBLED_BUBBLE",
                 null));
 
-            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot);
+            var evaluations = evaluator.evaluateBuckets(List.of(order), snapshot, Map.of());
 
             assertEquals(1, evaluations.size());
             var matched = assertInstanceOf(BucketState.Matched.class, evaluations.getFirst().state());
             assertEquals(1, matched.externalOrders());
-            assertEquals(0, matched.externalItems());
+            assertEquals(9, matched.externalItems());
+        }
+
+        @Test
+        void ignoresZeroItemGhostOrdersWhenNotMatchedAndClampsActiveExternalOrders() {
+            var identity = ProductIdentity.fromRuntime("Combo IV", "ENCHANTMENT_ULTIMATE_COMBO_4", null);
+            var first = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Combo IV", OrderType.Buy, 4, 200.3, 2, 0, 20));
+            var second = new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Combo IV", OrderType.Buy, 4, 200.3, 0, 0, 21));
+            var bucketKey = TrackedOrderGrouping.GroupMatchKey.from(first);
+            var evaluator = new TrackedOrderStatusEvaluator();
+
+            // From Top (or Unknown): 2 local orders (6 remaining), orders=4 amount=6 (2 tombstones) -> stays Top.
+            var ghostOnlyProduct = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(
+                ghostOnlyProduct,
+                List.of(summary(ghostOnlyProduct, 200.3, 6, 4)),
+                List.of());
+            var ghostOnlyEval = evaluator.evaluateBuckets(
+                List.of(first, second),
+                snapshot(Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", ghostOnlyProduct)),
+                Map.of(bucketKey, BucketState.Top.INSTANCE));
+            assertEquals(1, ghostOnlyEval.size());
+            assertInstanceOf(BucketState.Top.class, ghostOnlyEval.getFirst().state());
+
+            // 1 real external item alongside ghost tombstones (orders=5, amount=7) -> clamps externalOrders to 1.
+            var mixedProduct = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(
+                mixedProduct,
+                List.of(summary(mixedProduct, 200.3, 7, 5)),
+                List.of());
+            var mixedEval = evaluator.evaluateBuckets(
+                List.of(first, second),
+                snapshot(Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", mixedProduct)),
+                Map.of(bucketKey, BucketState.Top.INSTANCE));
+            assertEquals(1, mixedEval.size());
+            var matched = assertInstanceOf(BucketState.Matched.class, mixedEval.getFirst().state());
+            assertEquals(1, matched.externalOrders());
+            assertEquals(1, matched.externalItems());
         }
 
         @Test
@@ -549,7 +627,7 @@ class TrackedOrderManagerTest {
             var first = trackedOrder(identity, 10.0);
             var second = trackedOrder(identity, 10.0);
 
-            var evaluations = evaluator.evaluateBuckets(List.of(first, second), snapshot);
+            var evaluations = evaluator.evaluateBuckets(List.of(first, second), snapshot, Map.of());
 
             assertEquals(1, evaluations.size());
             assertInstanceOf(BucketState.Top.class, evaluations.getFirst().state());
@@ -647,7 +725,7 @@ class TrackedOrderManagerTest {
             assertEquals(10_000, matched.externalItems());
             assertEquals(2, events.getFirst().orderCount());
 
-            // Stranger cancels -> Matched -> Top (regained best!).
+            // Stranger leaves cleanly -> Matched -> Top (regained best!).
             var p3 = product("FLAWED_TOPAZ_GEM");
             setSummaries(p3, List.of(summary(p3, 380.0, 102_400, 2)), List.of());
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
@@ -656,6 +734,60 @@ class TrackedOrderManagerTest {
             assertInstanceOf(BucketState.Matched.class, events.get(1).prev());
             assertInstanceOf(BucketState.Top.class, events.get(1).curr());
             assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Top));
+        }
+
+        @Test
+        void stalePartialFillWhileMatchedPreservesMatchedInsteadOfFalseRegain() {
+            var cfg = new OrderManagerConfig();
+            var events = new ArrayList<RecordedNotification>();
+            var data = new BazaarData();
+            var clock = new MutableClock(Instant.parse("2026-12-23T23:42:00Z"));
+            var manager = new TrackedOrderManager(data, () -> cfg, clock,
+                (key, orders, prev, curr, _, _) -> events.add(new RecordedNotification(
+                    key.pricePerUnit(), orders.size(), prev, curr)));
+            var identity = ProductIdentity.fromRuntime("Combo IV", "ENCHANTMENT_ULTIMATE_COMBO_4", null);
+            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 19)));
+            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 20)));
+            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
+                identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 21)));
+
+            // Initially Top (3 own orders, 12 items).
+            var p1 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(p1, List.of(summary(p1, 200.2, 12, 3)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p1), clock.instant()));
+            assertTrue(events.isEmpty());
+
+            // Stranger matches with 1x (orders=4, amount=13) -> Top -> Matched(1, 1).
+            var p2 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(p2, List.of(summary(p2, 200.2, 13, 4)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p2), clock.instant().plusSeconds(20)));
+            assertEquals(1, events.size());
+            assertInstanceOf(BucketState.Matched.class, events.getFirst().curr());
+
+            // Own order partially fills by 1 without menu sync (stale localRemaining=12, market=12, orders=4).
+            // Must stay Matched instead of falsely emitting REGAINED BEST.
+            var p3 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(p3, List.of(summary(p3, 200.2, 12, 4)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p3), clock.instant().plusSeconds(40)));
+            assertEquals(1, events.size());
+            assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Matched));
+
+            // After opening Manage Orders (fill=1 synced -> localRemaining=11), stays Matched with no ping-pong.
+            manager.syncOrders(List.of(
+                new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 1, 0, 19),
+                new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 20),
+                new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 21)));
+            var p4 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
+            setSummaries(p4, List.of(summary(p4, 200.2, 12, 4)), List.of());
+            manager.onBazaarUpdate(MarketSnapshot.fromProducts(
+                Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p4), clock.instant().plusSeconds(60)));
+            assertEquals(1, events.size());
+            assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Matched));
         }
 
         @Test
