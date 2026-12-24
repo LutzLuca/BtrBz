@@ -456,6 +456,7 @@ public class BtrBz implements ClientModInitializer {
         };
 
         this.orderProtectionManager.onSetOrder((stack, pendingOrderData) -> {
+            this.orderActions.observeAcceptedConfirmation();
             pendingOrderData.ifPresentOrElse(
                 data -> addOutstanding.accept(data.orderInfo()),
                 () -> {
@@ -656,6 +657,7 @@ public class BtrBz implements ClientModInitializer {
     private void suspendMarketFeatures() {
         this.toastNotifications.invalidate();
         SoundUtil.invalidatePending();
+        this.orderActions.cancelPendingReopen();
         this.orderPresets.cancelPendingPreset();
         this.flipHelper.cancelPendingFlip();
         this.widgetRuntime.disposeRuntimeWidgets();

@@ -50,8 +50,46 @@ final class BazaarOrderActionsTest {
     }
 
     @Test
-    void resetSessionClearsRemainingAmountAndReopenShortcut() {
+    void returnToBazaarRequiresOptInAndAnAcceptedConfirmationForEachClose() {
         var config = new OrderActionsConfig();
+        var actions = newActions(config, new AtomicBoolean(true));
+
+        actions.observeAcceptedConfirmation();
+        Assertions.assertFalse(actions.consumePendingReopen());
+
+        config.enabled = false; // Cancelled order actions are independent.
+        config.reopenBazaar = true;
+        Assertions.assertFalse(actions.consumePendingReopen());
+        actions.observeAcceptedConfirmation();
+        Assertions.assertTrue(actions.consumePendingReopen());
+        Assertions.assertFalse(actions.consumePendingReopen());
+    }
+
+    @Test
+    void disabledOrInactiveReopensCannotCarryOverToAnotherConfirmation() {
+        var config = new OrderActionsConfig();
+        config.reopenBazaar = true;
+        var running = new AtomicBoolean(true);
+        var actions = newActions(config, running);
+
+        actions.observeAcceptedConfirmation();
+        config.reopenBazaar = false;
+        Assertions.assertFalse(actions.consumePendingReopen());
+        config.reopenBazaar = true;
+        Assertions.assertFalse(actions.consumePendingReopen());
+
+        actions.observeAcceptedConfirmation();
+        running.set(false);
+        Assertions.assertFalse(actions.consumePendingReopen());
+        actions.observeAcceptedConfirmation();
+        running.set(true);
+        Assertions.assertFalse(actions.consumePendingReopen());
+    }
+
+    @Test
+    void suspensionCancelsOnlyPendingReopenAndResetClearsAllSessionState() {
+        var config = new OrderActionsConfig();
+        config.reopenBazaar = true;
         var running = new AtomicBoolean(true);
         var actions = newActions(config, running);
         var product = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
@@ -64,8 +102,15 @@ final class BazaarOrderActionsTest {
         actions.onCancelOrderConfirmed(false, _ -> {});
         Assertions.assertNotNull(actions.activeReopenShortcut());
 
-        // Full session reset clears both remaining-amount context and reopen shortcut.
+        actions.observeAcceptedConfirmation();
+        actions.cancelPendingReopen();
+        Assertions.assertFalse(actions.consumePendingReopen());
+        Assertions.assertEquals(50, actions.remainingOrderAmount());
+        Assertions.assertNotNull(actions.activeReopenShortcut());
+
+        actions.observeAcceptedConfirmation();
         actions.resetSession();
+        Assertions.assertFalse(actions.consumePendingReopen());
         Assertions.assertNull(actions.remainingOrderAmount());
         Assertions.assertNull(actions.activeReopenShortcut());
     }
