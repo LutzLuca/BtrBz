@@ -19,7 +19,7 @@ BtrBz is a Fabric client mod for Hypixel SkyBlock's Bazaar. Track your orders in
 - Keep reached targets in a persistent alert inbox, with optional return summaries and reminders
 - Bookmark products with active-order indicators and save reusable amount presets
 - Flip filled buy orders into sell offers with a suggested price from the Flip Helper
-- Reopen a cancelled buy order's product page, copy its remaining amount, or return to the Bazaar after placing an order
+- Reopen a cancelled buy order's product page or copy its remaining amount
 - Open product pages on Skyblock.bz, Coflnet, or Skyblock.Finance
 - Guard against aggressive undercuts and prices that would trigger an instant trade, with an option to override the block
 - See an overview of your order value and track estimated daily transaction value against a personal limit

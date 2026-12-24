@@ -10,19 +10,17 @@ public final class WidgetPlacementDrag {
     private final WidgetDefinition<?, ?, ?> definition;
     private final String placementProfile;
     private final WidgetCanvas anchorCanvas;
-    private final WidgetPlacement initialPlacement;
     private final double pointerOffsetX;
     private final double pointerOffsetY;
     private final int scaledWidth;
     private final int scaledHeight;
     private final int button;
-    private boolean applied;
+    private boolean previewed;
 
     public WidgetPlacementDrag(
         WidgetDefinition<?, ?, ?> definition,
         String placementProfile,
         WidgetCanvas anchorCanvas,
-        WidgetPlacement initialPlacement,
         double pointerOffsetX,
         double pointerOffsetY,
         int scaledWidth,
@@ -32,7 +30,6 @@ public final class WidgetPlacementDrag {
         this.definition = Objects.requireNonNull(definition, "definition");
         this.placementProfile = Objects.requireNonNull(placementProfile, "placementProfile");
         this.anchorCanvas = Objects.requireNonNull(anchorCanvas, "anchorCanvas");
-        this.initialPlacement = Objects.requireNonNull(initialPlacement, "initialPlacement");
         this.pointerOffsetX = pointerOffsetX;
         this.pointerOffsetY = pointerOffsetY;
         this.scaledWidth = Math.max(1, scaledWidth);
@@ -41,20 +38,16 @@ public final class WidgetPlacementDrag {
     }
 
     public static WidgetPlacementDrag begin(
-        WidgetStateStore stateStore,
         WidgetRenderResult result,
         WidgetCanvas anchorCanvas,
         double pointerX,
         double pointerY,
         int button
     ) {
-        Objects.requireNonNull(stateStore, "stateStore");
-        var initialPlacement = stateStore.placement(result.definition(), result.placementProfile());
         return new WidgetPlacementDrag(
             result.definition(),
             result.placementProfile(),
             anchorCanvas,
-            initialPlacement,
             pointerX - result.bounds().x(),
             pointerY - result.bounds().y(),
             result.bounds().width(),
@@ -68,10 +61,6 @@ public final class WidgetPlacementDrag {
 
     public String placementProfile() {
         return this.placementProfile;
-    }
-
-    public WidgetPlacement initialPlacement() {
-        return this.initialPlacement;
     }
 
     public int button() {
@@ -90,22 +79,30 @@ public final class WidgetPlacementDrag {
             this.scaledHeight);
     }
 
-    public void apply(WidgetStateStore stateStore, double mouseX, double mouseY) {
-        this.applied = true;
+    /** Updates a transient in-memory preview without mutating persisted widget config. */
+    public void preview(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.previewed = true;
+        stateStore.setPlacementPreview(
+            this.definition,
+            this.placementProfile,
+            this.computePlacement(mouseX, mouseY));
+    }
+
+    /** Persists the final dragged placement into widget config and clears any active preview. */
+    public void commit(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.previewed = false;
         stateStore.setPlacement(
             this.definition,
             this.placementProfile,
             this.computePlacement(mouseX, mouseY));
     }
 
-    public void restore(WidgetStateStore stateStore) {
-        if (!this.applied) {
+    /** Discards the transient preview so the untouched pre-drag placement takes effect again. */
+    public void cancel(WidgetStateStore stateStore) {
+        if (!this.previewed) {
             return;
         }
-        this.applied = false;
-        stateStore.setPlacement(
-            this.definition,
-            this.placementProfile,
-            this.initialPlacement);
+        this.previewed = false;
+        stateStore.clearPlacementPreview(this.definition, this.placementProfile);
     }
 }

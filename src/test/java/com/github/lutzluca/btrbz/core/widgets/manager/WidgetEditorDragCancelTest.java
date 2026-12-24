@@ -50,6 +50,8 @@ final class WidgetEditorDragCancelTest {
         var dragEvent = leftMouse(initialBounds.x() + 120, initialBounds.y() + 90);
         Assertions.assertTrue(editor.mouseDragged(dragEvent, 110, 80));
         Assertions.assertNotEquals(initialPlacement, stateStore.placement(widget, "default"));
+        // Persisted widget frame stays untouched while the drag is still in preview.
+        Assertions.assertEquals(initialPlacement, widget.frame().placements.get("default"));
 
         // First Esc cancels the drag, restores pre-drag placement, and keeps the editor open.
         Assertions.assertTrue(editor.keyPressed(escapeKey()));
@@ -123,6 +125,57 @@ final class WidgetEditorDragCancelTest {
         Assertions.assertEquals(1, saves.get());
         Assertions.assertEquals(firstMoved, stateStore.placement(first, "default"));
         Assertions.assertEquals(secondInitial, stateStore.placement(second, "default"));
+    }
+
+    @Test
+    void escapeDuringDragPreservesIndependentKeyboardSettingEditMadeDuringDrag() {
+        var saves = new AtomicInteger();
+        var closedCount = new AtomicInteger();
+        var widget = TestWidgetDefinitions.stub("btrbz:first");
+        var registry = WidgetRegistry.of(widget);
+        var widgetsConfig = new WidgetsConfig();
+        var stateStore = new WidgetStateStore(
+            () -> widgetsConfig, saves::incrementAndGet, () -> 0xAA000000, () -> 1.0);
+        var initialPlacement = WidgetPlacement.topLeft(0.1, 0.2);
+        stateStore.setPlacement(widget, "default", initialPlacement);
+        double initialGlobalScale = stateStore.globalFineTuneScale();
+
+        var editor = new WidgetEditor(registry, stateStore, false, closedCount::incrementAndGet, () -> true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var initialBounds = initialPlacement.resolve(canvas.width(), canvas.height(), 80, 40);
+        editor.open(List.of(widget), Map.of(widget.getId(), "default"), widget.getId());
+        editor.updateCanvasState(
+            canvas,
+            List.of(new WidgetRenderResult(widget, "default", initialBounds, 80, 40, 1.0)));
+
+        // Start a drag in a clean session, then make an independent keyboard edit while dragging.
+        Assertions.assertTrue(editor.mouseClicked(leftMouse(initialBounds.x() + 10, initialBounds.y() + 10), false));
+        Assertions.assertTrue(editor.mouseDragged(leftMouse(initialBounds.x() + 120, initialBounds.y() + 90), 110, 80));
+        Assertions.assertNotEquals(initialPlacement, stateStore.placement(widget, "default"));
+
+        var inspectorHost = editor.inspector().host();
+        var globalScaleSlider = editor.inspector().focusTarget("global.scale");
+        Assertions.assertNotNull(inspectorHost);
+        Assertions.assertNotNull(globalScaleSlider);
+        inspectorHost.focus(globalScaleSlider, true);
+        Assertions.assertTrue(editor.keyPressed(new KeyEvent(InputConstants.KEY_RIGHT, 0, 0)));
+        Assertions.assertTrue(stateStore.globalFineTuneScale() > initialGlobalScale);
+        double updatedGlobalScale = stateStore.globalFineTuneScale();
+
+        // Cancelling the drag rolls back placement without clearing the independent edit's dirty state.
+        Assertions.assertTrue(editor.keyPressed(escapeKey()));
+        Assertions.assertTrue(editor.isOpen());
+        Assertions.assertEquals(initialPlacement, stateStore.placement(widget, "default"));
+        Assertions.assertEquals(initialPlacement, widget.frame().placements.get("default"));
+        Assertions.assertTrue(editor.mouseReleased(leftMouse(initialBounds.x() + 120, initialBounds.y() + 90)));
+
+        // Second Esc closes and saves the global scale edit while keeping placement rolled back.
+        Assertions.assertTrue(editor.keyPressed(escapeKey()));
+        Assertions.assertFalse(editor.isOpen());
+        Assertions.assertEquals(1, closedCount.get());
+        Assertions.assertEquals(1, saves.get());
+        Assertions.assertEquals(updatedGlobalScale, stateStore.globalFineTuneScale());
+        Assertions.assertEquals(initialPlacement, widget.frame().placements.get("default"));
     }
 
     @Test

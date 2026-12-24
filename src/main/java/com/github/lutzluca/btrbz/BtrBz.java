@@ -690,7 +690,7 @@ public class BtrBz implements ClientModInitializer {
 
     private boolean inClipboardPresetContext(ScreenTracker.ScreenInfo current) {
         return isClipboardPresetContext(
-            this.activation.isActive(),
+            this.runtime != null && this.runtime.isActive(),
             current.inMenu(BazaarMenuType.BuyOrderSetupVolume),
             current.getScreen() instanceof SignEditScreen || GameUtils.screen() instanceof SignEditScreen,
             this.orderPresets != null && this.orderPresets.inTransaction(),

@@ -60,7 +60,6 @@ public final class WidgetEditor {
     private boolean resetArmed;
     private boolean open;
     private boolean collapsed;
-    private boolean dragStartedDirty;
     private List<WidgetDefinition<?, ?, ?>> editableWidgets = List.of();
     private @Nullable WidgetId selectedWidget;
     private @Nullable WidgetHostOptions cachedHostOptions;
@@ -113,11 +112,7 @@ public final class WidgetEditor {
             var drag = this.activeDrag;
             this.activeDrag = null;
             this.dragGesture.cancel();
-            drag.restore(this.stateStore);
-            if (this.editSession != null && !this.editSession.closed() && !this.dragStartedDirty) {
-                this.editSession.restoreDirty(false);
-            }
-            this.dragStartedDirty = false;
+            drag.cancel(this.stateStore);
             this.cancelledDragButtons.add(drag.button());
             this.swallowedReleaseButtons.add(drag.button());
             return true;
@@ -318,10 +313,9 @@ public final class WidgetEditor {
             if (hit != null) {
                 var id = hit.definition().getId();
                 this.selectWidget(id);
-                this.dragStartedDirty = this.editSession != null && this.editSession.dirty();
                 this.dragGesture.begin(event.x(), event.y());
                 this.activeDrag = WidgetPlacementDrag.begin(
-                    this.stateStore, hit, this.lastCanvas, event.x(), event.y(), event.button());
+                    hit, this.lastCanvas, event.x(), event.y(), event.button());
                 return true;
             }
         }
@@ -345,8 +339,7 @@ public final class WidgetEditor {
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             if (this.dragGesture.update(event.x(), event.y())) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y());
-                this.markDirty();
+                this.activeDrag.preview(this.stateStore, event.x(), event.y());
             }
             return true;
         }
@@ -382,11 +375,12 @@ public final class WidgetEditor {
             }
             boolean moved = this.dragGesture.end();
             if (moved) {
-                this.activeDrag.apply(this.stateStore, event.x(), event.y());
+                this.activeDrag.commit(this.stateStore, event.x(), event.y());
                 this.markDirty();
+            } else {
+                this.activeDrag.cancel(this.stateStore);
             }
             this.activeDrag = null;
-            this.dragStartedDirty = false;
             return true;
         }
 
@@ -467,12 +461,8 @@ public final class WidgetEditor {
         this.activeDrag = null;
         this.dragGesture.cancel();
         if (drag != null) {
-            drag.restore(this.stateStore);
-            if (this.editSession != null && !this.editSession.closed() && !this.dragStartedDirty) {
-                this.editSession.restoreDirty(false);
-            }
+            drag.cancel(this.stateStore);
         }
-        this.dragStartedDirty = false;
     }
 
     private void selectWidget(WidgetId id) {

@@ -1,5 +1,8 @@
 package com.github.lutzluca.btrbz;
 
+import com.github.lutzluca.btrbz.core.runtime.Activation;
+import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
+import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.ConversionEvent;
 import com.github.lutzluca.btrbz.utils.MessageQueue.Level;
 import org.junit.jupiter.api.Assertions;
@@ -21,6 +24,20 @@ final class BtrBzHelpersTest {
         Assertions.assertTrue(BtrBz.isClipboardPresetContext(true, false, true, true, false));
         Assertions.assertTrue(BtrBz.isClipboardPresetContext(true, false, true, false, true));
         Assertions.assertTrue(BtrBz.isClipboardPresetContext(true, false, true, true, true));
+
+        // Market hibernation keeps activation active while suspending runtime features and clipboard polling.
+        var activation = new Activation(() -> true, () -> true, _ -> {});
+        activation.refresh();
+        var runtime = new FeatureRuntime(
+            activation, new BazaarData(), () -> {}, () -> {}, () -> {}, () -> {});
+        runtime.activate();
+        Assertions.assertTrue(BtrBz.isClipboardPresetContext(runtime.isActive(), true, false, false, false));
+
+        runtime.hibernate();
+        Assertions.assertTrue(activation.isActive());
+        Assertions.assertFalse(runtime.isActive());
+        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isActive(), true, false, false, false));
+        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isActive(), false, true, true, true));
     }
 
     @Test

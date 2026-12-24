@@ -179,6 +179,8 @@ final class WidgetHostTest {
             new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
         Assertions.assertTrue(harness.host.mouseDragged(dragged, 120, 80));
         Assertions.assertNotEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        // An unrelated config flush mid-drag cannot serialize the transient drag preview.
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
 
         // Right-click cancels active Alt-drag and restores pre-drag placement without saving.
         var rightClick = new MouseButtonEvent(
@@ -239,7 +241,8 @@ final class WidgetHostTest {
         Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
         Assertions.assertEquals(0, harness.saveCalls.get());
 
-        // Host dispose mid-drag (lost capture when screen closes) also restores pre-drag placement without saving.
+        // Host dispose mid-drag (e.g. resource reload or suspension) restores pre-drag placement without saving
+        // and still consumes the eventual left-mouse release exactly once.
         harness.host.prepareFrame(canvas, options, null);
         Assertions.assertTrue(harness.host.mouseClicked(altLeftDown, false));
         Assertions.assertTrue(harness.host.mouseDragged(
@@ -247,10 +250,17 @@ final class WidgetHostTest {
                 new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT)),
             70, 50));
         Assertions.assertNotEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
 
         harness.host.dispose();
         Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
         Assertions.assertEquals(0, harness.saveCalls.get());
+
+        var releaseAfterDispose = new MouseButtonEvent(
+            startX + 70, startY + 50, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(harness.host.mouseReleased(releaseAfterDispose));
+        Assertions.assertFalse(harness.host.mouseReleased(releaseAfterDispose));
     }
 
     private static WidgetSession session(long id, long contextRevision, boolean sign) {

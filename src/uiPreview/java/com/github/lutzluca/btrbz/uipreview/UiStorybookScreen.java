@@ -348,7 +348,7 @@ public final class UiStorybookScreen extends UiScreen {
                         this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
                     this.stageDragGesture.begin(click.x(), click.y());
                     this.stagePlacementDrag = WidgetPlacementDrag.begin(
-                        this.stageState, hit, canvas, click.x(), click.y(), click.button());
+                        hit, canvas, click.x(), click.y(), click.button());
                     this.stageMouseCaptured = true;
                     return true;
                 }
@@ -364,7 +364,7 @@ public final class UiStorybookScreen extends UiScreen {
                         this.stage.x(), this.stage.y(), this.stage.width(), this.stage.height());
                     this.stageDragGesture.begin(click.x(), click.y());
                     this.stagePlacementDrag = WidgetPlacementDrag.begin(
-                        this.stageState, hit, canvas, click.x(), click.y(), click.button());
+                        hit, canvas, click.x(), click.y(), click.button());
                     this.stageMouseCaptured = true;
                     return true;
                 }
@@ -377,8 +377,12 @@ public final class UiStorybookScreen extends UiScreen {
     public boolean mouseReleased(MouseButtonEvent click) {
         if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
             boolean moved = this.stageDragGesture.end();
-            if (moved && this.stageState != null) {
-                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y());
+            if (this.stageState != null) {
+                if (moved) {
+                    this.stagePlacementDrag.commit(this.stageState, click.x(), click.y());
+                } else {
+                    this.stagePlacementDrag.cancel(this.stageState);
+                }
             }
             this.stagePlacementDrag = null;
             this.stageMouseCaptured = false;
@@ -400,7 +404,7 @@ public final class UiStorybookScreen extends UiScreen {
     public boolean mouseDragged(MouseButtonEvent click, double deltaX, double deltaY) {
         if (this.stagePlacementDrag != null && this.stagePlacementDrag.button() == click.button()) {
             if (this.stageDragGesture.update(click.x(), click.y()) && this.stageState != null) {
-                this.stagePlacementDrag.apply(this.stageState, click.x(), click.y());
+                this.stagePlacementDrag.preview(this.stageState, click.x(), click.y());
             }
             return true;
         }
