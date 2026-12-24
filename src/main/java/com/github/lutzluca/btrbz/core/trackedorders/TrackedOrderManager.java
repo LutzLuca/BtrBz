@@ -285,6 +285,7 @@ public class TrackedOrderManager {
 
         toRemove.forEach(this::removeTrackedOrder);
         toAdd.stream()
+            .sorted(Comparator.comparingInt(UnfilledOrderInfo::slotIdx))
             .map(TrackedOrder::new)
             .forEach(this::addTrackedOrder);
 
@@ -301,7 +302,6 @@ public class TrackedOrderManager {
     ) {
         var existing = new ArrayList<>(cluster.existing());
         var incoming = new ArrayList<>(cluster.incoming());
-        boolean countUnchanged = existing.size() == incoming.size();
 
         if (cancelledHint != null && incoming.size() < existing.size()) {
             int hintIndex = -1;
@@ -321,9 +321,11 @@ public class TrackedOrderManager {
             }
         }
 
-        // When the cluster size is unchanged and every order has a distinct known slot whose
-        // relative slot order stays fill-compatible, keep that mapping so a newly filling order
-        // (even after an unrelated slot shift) does not swap identities with a 0-fill sibling.
+        // When the remaining cluster size matches incoming and every order has a distinct known
+        // slot whose relative slot order stays fill-compatible, keep that mapping so a newly
+        // filling order (including after an unrelated shift or accepted cancellation) does not
+        // swap identities with a 0-fill sibling.
+        boolean countUnchanged = existing.size() == incoming.size();
         if (countUnchanged && applyCompatibleRelativeSlotOrder(existing, incoming, matchedUpdates)) {
             return;
         }
@@ -603,8 +605,7 @@ public class TrackedOrderManager {
 
         List<BucketEvaluation> evaluations = this.statusEvaluator.evaluateBuckets(
             readyOrders,
-            snapshot,
-            this.previousBucketStates);
+            snapshot);
         this.pruneBucketStates();
         var cfg = this.config.get();
         var pendingNotifications = new ArrayList<PendingNotification>();
@@ -795,7 +796,18 @@ public class TrackedOrderManager {
         return true;
     }
 
-    public void addTrackedOrder(TrackedOrder order) {
+    /**
+     * Tracks a newly placed order (from chat setup or quick flip) behind a freshness gate so
+     * lagging market snapshots do not produce premature best/self-undercut evaluations.
+     */
+    public void trackCreatedOrder(TrackedOrder order) {
+        Instant baseline = this.bazaarData.currentSnapshot().sourceUpdatedAt().orElse(null);
+        Instant expiresAt = this.clock.instant().plus(FRESHNESS_FALLBACK_TIMEOUT);
+        this.freshnessGates.put(order.id(), new FreshnessGate(baseline, expiresAt));
+        this.addTrackedOrder(order);
+    }
+
+    void addTrackedOrder(TrackedOrder order) {
         this.trackedOrders.add(order);
         this.displayOrders.add(order);
         this.creationSequences.put(order.id(), this.nextCreationSequence++);
@@ -862,12 +874,7 @@ public class TrackedOrderManager {
             .removeFirstMatch(curr -> curr.matches(info))
             .map(TrackedOrder::new)
             .ifPresentOrElse(
-                order -> {
-                    Instant baseline = this.bazaarData.currentSnapshot().sourceUpdatedAt().orElse(null);
-                    Instant expiresAt = this.clock.instant().plus(FRESHNESS_FALLBACK_TIMEOUT);
-                    this.freshnessGates.put(order.id(), new FreshnessGate(baseline, expiresAt));
-                    this.addTrackedOrder(order);
-                }, () -> {
+                this::trackCreatedOrder, () -> {
                     log.info("Failed to find a matching outstanding order for: {}", info);
 
                     Notifier.notifyChatCommand(

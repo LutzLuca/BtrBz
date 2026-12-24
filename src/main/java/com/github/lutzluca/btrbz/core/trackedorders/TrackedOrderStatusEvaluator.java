@@ -21,8 +21,7 @@ final class TrackedOrderStatusEvaluator {
 
     List<BucketEvaluation> evaluateBuckets(
         List<TrackedOrder> trackedOrders,
-        MarketSnapshot snapshot,
-        Map<GroupMatchKey, BucketState> previousStates
+        MarketSnapshot snapshot
     ) {
         if (trackedOrders.isEmpty()) {
             return List.of();
@@ -39,7 +38,7 @@ final class TrackedOrderStatusEvaluator {
 
         var evaluations = new ArrayList<BucketEvaluation>();
         for (var sideEntry : bySide.entrySet()) {
-            this.evaluateSide(sideEntry.getKey(), sideEntry.getValue(), snapshot, previousStates, evaluations);
+            this.evaluateSide(sideEntry.getKey(), sideEntry.getValue(), snapshot, evaluations);
         }
         return evaluations;
     }
@@ -48,7 +47,6 @@ final class TrackedOrderStatusEvaluator {
         SideKey sideKey,
         Map<GroupMatchKey, List<TrackedOrder>> priceBuckets,
         MarketSnapshot snapshot,
-        Map<GroupMatchKey, BucketState> previousStates,
         List<BucketEvaluation> out
     ) {
         var representative = priceBuckets.values().iterator().next().getFirst();
@@ -83,7 +81,6 @@ final class TrackedOrderStatusEvaluator {
         for (var entry : priceBuckets.entrySet()) {
             var matchKey = entry.getKey();
             var orders = List.copyOf(entry.getValue());
-            var previousState = previousStates.getOrDefault(matchKey, BucketState.Unknown.INSTANCE);
             var state = evaluateBucket(
                 sideKey.type(),
                 matchKey.pricePerUnit(),
@@ -93,8 +90,7 @@ final class TrackedOrderStatusEvaluator {
                 bestMarketPrice,
                 effectiveBestPrice,
                 bestOwnPrice,
-                ownBestAtMarketTop,
-                previousState);
+                ownBestAtMarketTop);
             out.add(new BucketEvaluation(matchKey, GroupKey.from(orders.getFirst()), orders, state));
         }
     }
@@ -125,8 +121,7 @@ final class TrackedOrderStatusEvaluator {
         double bestMarketPrice,
         double effectiveBestPrice,
         double bestOwnPrice,
-        boolean ownBestAtMarketTop,
-        BucketState previousState
+        boolean ownBestAtMarketTop
     ) {
         if (Double.compare(price, effectiveBestPrice) == 0) {
             if (isStrictlyBetterThan(type, price, bestMarketPrice)) {
@@ -141,21 +136,17 @@ final class TrackedOrderStatusEvaluator {
             for (var order : orders) {
                 localRemaining += Math.max(0, order.volume - order.fillAmountSnapshot);
             }
-            // Hypixel keeps cancelled orders in Summary.orders as 0-item tombstones until the
-            // price level empties, so entering Matched requires remaining external items. Once
-            // already Matched, however, an unobserved partial fill on our own order can drop
-            // estimated externalItems to 0 while a competitor is still live, so stay Matched.
             int externalItems = (int) Math.min(
                 Integer.MAX_VALUE,
                 Math.max(0L, topSummary.getAmount() - localRemaining));
-            if (externalItems == 0) {
-                if (previousState instanceof BucketState.Matched) {
-                    return new BucketState.Matched(externalOrders, 0);
-                }
-                return BucketState.Top.INSTANCE;
-            }
-            int activeExternalOrders = Math.min(externalOrders, externalItems);
-            return new BucketState.Matched(activeExternalOrders, externalItems);
+            // Hypixel can leave cancelled orders in Summary.orders as 0-item ghost entries until
+            // the price level drains, so externalOrders > 0 with externalItems == 0 is ambiguous:
+            // it can be a ghost entry or a live competitor masked by unobserved partial fills on
+            // our own orders. Because fill snapshots lag behind live fills and API snapshots lag
+            // behind inventory state, no item-count heuristic can suppress ghost entries without
+            // silently missing real competitors. Always report Matched when Summary.orders exceeds
+            // our own tracked order count at the top price.
+            return new BucketState.Matched(externalOrders, externalItems);
         }
 
         double undercutAmount = Math.abs(effectiveBestPrice - price);

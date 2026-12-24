@@ -189,7 +189,7 @@ public class FlipHelper {
             0,
             0,
             -1);
-        this.orderManager.addTrackedOrder(new TrackedOrder(orderInfo, entry.product()));
+        this.orderManager.trackCreatedOrder(new TrackedOrder(orderInfo, entry.product()));
 
         log.debug(
             "Added tracked Sell order from flipped chat: {}x {} at {} per unit",

@@ -34,10 +34,11 @@ final class ProductStackResolver {
             return Optional.empty();
         }
 
-        var level = Minecraft.getInstance().level;
-        if (level == null) {
+        var client = Minecraft.getInstance();
+        if (client == null || client.level == null) {
             return Optional.empty();
         }
+        var level = client.level;
 
         return this.resolveTemplate(this.service.currentIndex(), level.registryAccess(), productId)
             .map(ItemStackTemplate::create);

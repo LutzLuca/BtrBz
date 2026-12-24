@@ -96,7 +96,7 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
         var orders = snapshots.stream().map(snapshot -> {
             var status = status(snapshot.status());
             var product = snapshot.product();
-            var marketInfo = this.marketInfo(product, snapshot.type(), snapshot.pricePerUnit());
+            var marketInfo = this.marketInfo(product, snapshot.type(), snapshot.pricePerUnit(), snapshot.status());
             OrderTooltipData tooltip = tooltipCfg != null && tooltipCfg.enabled
                 ? this.tooltipProvider.listTooltip(snapshot, tooltipCfg)
                 : OrderTooltipData.EMPTY;
@@ -146,20 +146,25 @@ public final class OrdersWidgetData implements WidgetDataSource<BazaarWidgetView
     private Optional<BazaarWidgetViewData.MarketInfo> marketInfo(
         ProductIdentity product,
         OrderType side,
-        double unitPrice
+        double unitPrice,
+        OrderStatus status
     ) {
         var best = side == OrderType.Buy
             ? this.market.highestBuyOrderPrice(product)
             : this.market.lowestSellOfferPrice(product);
         var queue = this.market.calculateQueuePosition(product, side, unitPrice);
+        var priceDifference = status instanceof OrderStatus.Undercut undercut
+            ? OptionalDouble.of(Math.abs(undercut.amount))
+            : best.map(value -> OptionalDouble.of(Math.abs(value - unitPrice)))
+                .orElseGet(OptionalDouble::empty);
 
-        if (best.isEmpty() && queue.isEmpty()) {
+        if (best.isEmpty() && queue.isEmpty() && priceDifference.isEmpty()) {
             return Optional.empty();
         }
 
         return Optional.of(new BazaarWidgetViewData.MarketInfo(
             best.map(OptionalDouble::of).orElseGet(OptionalDouble::empty),
-            best.map(value -> OptionalDouble.of(Math.abs(value - unitPrice))).orElseGet(OptionalDouble::empty),
+            priceDifference,
             queue.map(value -> OptionalInt.of(value.ordersAhead)).orElseGet(OptionalInt::empty),
             queue.map(value -> OptionalLong.of(value.itemsAhead)).orElseGet(OptionalLong::empty)));
     }

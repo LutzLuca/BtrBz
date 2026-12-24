@@ -4,7 +4,6 @@ import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
-import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -24,10 +23,10 @@ final class UiKeyedListTest {
 
     private static List<String> dragFirstOrderTo(int y, int expectedGap) {
         var manager = new TrackedOrderManager(new BazaarData());
-        for (var name : List.of("A", "B", "C")) {
-            manager.addTrackedOrder(new TrackedOrder(new OrderInfo.UnfilledOrderInfo(
-                ProductIdentity.fromName(name), name, OrderType.Buy, 1, 10.0, 0, 0, 0)));
-        }
+        manager.syncOrders(List.of(
+            new OrderInfo.UnfilledOrderInfo(ProductIdentity.fromName("A"), "A", OrderType.Buy, 1, 10.0, 0, 0, 0),
+            new OrderInfo.UnfilledOrderInfo(ProductIdentity.fromName("B"), "B", OrderType.Buy, 1, 10.0, 0, 0, 1),
+            new OrderInfo.UnfilledOrderInfo(ProductIdentity.fromName("C"), "C", OrderType.Buy, 1, 10.0, 0, 0, 2)));
         List<TrackedOrderId> ids = manager.currentOrders().stream()
             .map(TrackedOrderManager.TrackedOrderSnapshot::id).toList();
         var list = rows(ids, 60);

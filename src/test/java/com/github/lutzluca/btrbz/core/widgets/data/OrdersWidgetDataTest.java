@@ -4,11 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.lutzluca.btrbz.core.trackedorders.OrderManagerConfig;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.FilledOrderInfo;
+import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.UnfilledOrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderHighlightManager;
@@ -17,6 +20,9 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipFormatter;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderListTooltipConfig;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
+import java.lang.reflect.Field;
+import java.util.Map;
+import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.network.chat.Component;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.cache.MemoizedWidgetDataSource;
@@ -101,6 +107,44 @@ class OrdersWidgetDataTest {
 
         ScreenTracker.get().ordersScreenChanges().invalidate("orders menu updated");
         Assertions.assertNotSame(initial, memoized.snapshot(session));
+    }
+
+    @Test
+    void undercutPriceDifferenceUsesEvaluatedOrderStatusOverLaggingApiBest() throws Exception {
+        var market = new BazaarData();
+        var identity = ProductIdentity.fromRuntime("Test Gap Item", "TEST_GAP_ITEM", null);
+        var reply = new SkyBlockBazaarReply();
+        var product = reply.new Product();
+        setField(product, "productId", "TEST_GAP_ITEM");
+        var summary = product.new Summary();
+        setField(summary, "pricePerUnit", 100.0);
+        setField(summary, "amount", 64L);
+        setField(summary, "orders", 1L);
+        setField(product, "sellSummary", List.of(summary));
+        setField(product, "buySummary", List.of());
+        var laggingSnapshot = MarketSnapshot.fromProducts(Map.of("TEST_GAP_ITEM", product));
+        market.publishSnapshot(laggingSnapshot);
+
+        var cfg = new OrderManagerConfig();
+        cfg.enabled = false;
+        var manager = new TrackedOrderManager(market, () -> cfg);
+        manager.syncOrders(List.of(
+            new UnfilledOrderInfo(identity, "Test Gap Item", OrderType.Buy, 64, 100.0, 0, 0, 19),
+            new UnfilledOrderInfo(identity, "Test Gap Item", OrderType.Buy, 64, 101.0, 0, 0, 20)));
+        manager.onBazaarUpdate(laggingSnapshot);
+
+        var data = new OrdersWidgetData(market, manager, null, CacheToken.named("test.orders"));
+        var lowerOrder = data.computeSnapshot().orders().getFirst();
+
+        assertEquals(BazaarWidgetViewData.OrderStatus.Undercut, lowerOrder.status());
+        assertTrue(lowerOrder.marketInfo().isPresent());
+        assertEquals(1.0, lowerOrder.marketInfo().orElseThrow().priceDifference().orElseThrow(), 1e-9);
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
     }
 
     @Nested
