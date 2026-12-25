@@ -3,12 +3,17 @@ package com.github.lutzluca.btrbz.core.productinfo;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.OrderInfoParser;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
+import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
+import com.github.lutzluca.btrbz.data.npc.NpcItemMetadata;
+import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +22,14 @@ import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.Nullable;
 
 final class ProductInfoContextResolver {
+
+    private static final Set<String> REFORGEABLE_CATEGORIES = Set.of(
+        "SWORD", "LONGSWORD", "BOW", "WAND",
+        "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS",
+        "NECKLACE", "CLOAK", "BELT", "GLOVES", "BRACELET",
+        "PICKAXE", "DRILL", "GAUNTLET", "AXE", "HOE", "SHEARS", "SPADE",
+        "FISHING_ROD", "FISHING_WEAPON", "ACCESSORY", "HATCCESSORY",
+        "VACUUM", "CHISEL");
 
     private final BazaarData bazaarData;
 
@@ -36,8 +49,8 @@ final class ProductInfoContextResolver {
             }
 
             var title = menu.title();
-            if (menu.bazaarMenu() == BazaarMenuType.Main) {
-                return this.resolveStack(stack, requireMatchingName);
+            if (menu.bazaarMenu() == BazaarMenuType.Main || menu.bazaarMenu() == BazaarMenuType.ItemGroup) {
+                return this.resolveBazaarEntry(stack, requireMatchingName);
             }
             if (menu.bazaarMenu() == BazaarMenuType.Orders && ProductInfoMatching.isOrderStack(stack)) {
                 return this.resolveOrder(item);
@@ -93,6 +106,212 @@ final class ProductInfoContextResolver {
     private ProductIdentity resolveEssence(String type) {
         return this.bazaarData.resolveProduct("ESSENCE_" + type.toUpperCase(Locale.ROOT).replace(' ', '_'),
             type + " Essence");
+    }
+
+    @Nullable
+    NpcLookup resolveNpc(
+        ItemStack stack,
+        @Nullable MenuContext menu,
+        boolean playerInventorySlot,
+        @Nullable ResolvedProduct bazaarResolved,
+        boolean requireMatchingName,
+        NpcPricingService npcPricing
+    ) {
+        if (stack.isEmpty()) {
+            return null;
+        }
+        var lore = stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines();
+        var menuType = menu == null ? null : menu.bazaarMenu();
+        int slotIdx = menu == null ? -1 : menu.slotIndex();
+        String hoverName = stack.getHoverName().getString();
+        if (!ProductInfoMatching.allowsNpcTooltip(
+            menuType,
+            slotIdx,
+            playerInventorySlot,
+            stack.isEmpty(),
+            ProductInfoMatching.isGlassPane(stack),
+            hoverName,
+            lore)) {
+            return null;
+        }
+
+        String rawCustomId = GameUtils.customDataId(stack)
+            .filter(id -> !"ENCHANTED_BOOK".equalsIgnoreCase(id) && !"ATTRIBUTE_SHARD".equalsIgnoreCase(id))
+            .orElse(null);
+
+        if (menu != null && ProductInfoMatching.isMuseumMenu(menu.title())) {
+            var armorSet = this.resolveMuseumArmorSet(rawCustomId, hoverName, menu.title(), lore, npcPricing);
+            if (armorSet.isPresent()) {
+                return new NpcLookup(null, armorSet.get(),
+                    new ProductInfoQuantity(ProductInfoQuantity.Source.STACK, OptionalInt.of(1)));
+            }
+        }
+
+        boolean resolvedViaBazaar = bazaarResolved != null && bazaarResolved.product().bazaarProductId().isPresent();
+        String itemId = null;
+        if (resolvedViaBazaar) {
+            itemId = bazaarResolved.product().bazaarProductId().get();
+        } else if (rawCustomId != null) {
+            itemId = rawCustomId;
+        } else if (menu != null
+            && (menu.bazaarMenu() == BazaarMenuType.Main || menu.bazaarMenu() == BazaarMenuType.ItemGroup)) {
+            itemId = npcPricing.items().uniqueItemByName(hoverName).map(NpcItemMetadata::id).orElse(null);
+        }
+
+        if (itemId == null) {
+            return null;
+        }
+        var metadata = npcPricing.itemMetadata(itemId).orElse(null);
+        if (metadata == null || metadata.npcSellPrice() == null) {
+            return null;
+        }
+        if (requireMatchingName && !resolvedViaBazaar) {
+            String nameForCheck = displayNameForNpcCheck(hoverName, menu);
+            if (!matchesNpcDisplayedName(nameForCheck, metadata)) {
+                return null;
+            }
+        }
+        var quantity = resolveNpcQuantity(stack, menu, lore, bazaarResolved);
+        return new NpcLookup(metadata.npcSellPrice(), null, quantity);
+    }
+
+    static boolean matchesNpcDisplayedName(String rawDisplayedName, NpcItemMetadata metadata) {
+        String displayed = stripDecorativeEdges(Utils.normalizeDisplayName(rawDisplayedName));
+        String expected = stripDecorativeEdges(Utils.normalizeDisplayName(metadata.name()));
+        if (displayed.isEmpty() || expected.isEmpty()) {
+            return false;
+        }
+        if (displayed.equals(expected)) {
+            return true;
+        }
+        if (!isReforgeableCategory(metadata.category())) {
+            return false;
+        }
+        String suffix = " " + expected;
+        if (!displayed.endsWith(suffix)) {
+            return false;
+        }
+        String prefix = displayed.substring(0, displayed.length() - suffix.length()).trim();
+        if (prefix.isEmpty() || prefix.equals("enchanted")) {
+            return false;
+        }
+        int wordCount = 1;
+        for (int i = 0; i < prefix.length(); i++) {
+            if (prefix.charAt(i) == ' ') {
+                wordCount++;
+            }
+        }
+        return wordCount <= 2;
+    }
+
+    private static boolean isReforgeableCategory(@Nullable String category) {
+        return category != null && REFORGEABLE_CATEGORIES.contains(category.trim().toUpperCase(Locale.ROOT));
+    }
+
+    private static String stripDecorativeEdges(String text) {
+        int start = 0;
+        int end = text.length();
+        while (start < end && !Character.isLetterOrDigit(text.charAt(start))) {
+            start++;
+        }
+        while (end > start && !Character.isLetterOrDigit(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(start, end).trim();
+    }
+
+    private static String displayNameForNpcCheck(String hoverName, @Nullable MenuContext menu) {
+        if (menu != null && "View Stash".equals(menu.title())) {
+            return ProductInfoContextParser.stashEntry(hoverName).productName();
+        }
+        String cleaned = Utils.cleanDisplayName(hoverName);
+        if (menu != null && menu.bazaarMenu() == BazaarMenuType.Orders) {
+            if (cleaned.startsWith("BUY ")) {
+                return cleaned.substring("BUY ".length());
+            }
+            if (cleaned.startsWith("SELL ")) {
+                return cleaned.substring("SELL ".length());
+            }
+        }
+        return hoverName;
+    }
+
+    private static ProductInfoQuantity resolveNpcQuantity(
+        ItemStack stack,
+        @Nullable MenuContext menu,
+        List<Component> lore,
+        @Nullable ResolvedProduct bazaarResolved
+    ) {
+        if (bazaarResolved != null) {
+            return bazaarResolved.quantity();
+        }
+        if (menu != null) {
+            if ("View Stash".equals(menu.title())) {
+                var entry = ProductInfoContextParser.stashEntry(stack.getHoverName().getString());
+                var count = entry.hasQuantitySuffix()
+                    ? entry.count()
+                    : OptionalInt.of(stack.getItem() == Items.ENCHANTED_BOOK ? 1 : Math.max(1, stack.getCount()));
+                return new ProductInfoQuantity(ProductInfoQuantity.Source.STASH, count);
+            }
+            if (ProductInfoMatching.isSackStack(stack)) {
+                return new ProductInfoQuantity(
+                    ProductInfoQuantity.Source.SACK, ProductInfoContextParser.sackQuantity(lore));
+            }
+        }
+        return new ProductInfoQuantity(
+            ProductInfoQuantity.Source.STACK,
+            OptionalInt.of(stack.getItem() == Items.ENCHANTED_BOOK ? 1 : Math.max(1, stack.getCount())));
+    }
+
+    private Optional<NpcItemCatalog.MuseumArmorSetValuation> resolveMuseumArmorSet(
+        @Nullable String rawCustomId,
+        String hoverName,
+        String menuTitle,
+        List<Component> lore,
+        NpcPricingService npcPricing
+    ) {
+        boolean armorSetsMenu = ProductInfoMatching.isMuseumArmorSetsMenu(menuTitle);
+        boolean loreIndicatesSet = loreIndicatesArmorSet(lore);
+        if (!armorSetsMenu && !loreIndicatesSet) {
+            return Optional.empty();
+        }
+        // Prefer exact displayed set name first to avoid ambiguity when a piece belongs to multiple sets.
+        var byName = npcPricing.museumArmorSetByName(hoverName);
+        if (byName.isPresent() && byName.get().pricedPieces() > 0) {
+            return byName;
+        }
+        if (rawCustomId != null) {
+            var byPiece = npcPricing.museumArmorSetForItem(rawCustomId);
+            if (byPiece.isPresent() && byPiece.get().pricedPieces() > 0) {
+                return byPiece;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean loreIndicatesArmorSet(List<Component> lore) {
+        for (var line : lore) {
+            String cleaned = Utils.cleanDisplayName(line.getString()).toLowerCase(Locale.ROOT);
+            if (cleaned.contains("armor set") || cleaned.contains("full set") || cleaned.startsWith("pieces:")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private @Nullable ResolvedProduct resolveBazaarEntry(ItemStack stack, boolean requireMatchingName) {
+        var resolved = this.resolveStack(stack, requireMatchingName);
+        if (resolved != null && resolved.product().bazaarProductId().isPresent()) {
+            return resolved;
+        }
+        var byName = this.bazaarData.resolveProductName(stack.getHoverName().getString());
+        if (byName.bazaarProductId().isEmpty()) {
+            return resolved;
+        }
+        if (this.matchesName(stack.getHoverName().getString(), stack, byName, requireMatchingName)) {
+            return new ResolvedProduct(byName, stackQuantity(stack, byName));
+        }
+        return resolved;
     }
 
     private @Nullable ResolvedProduct resolveStack(ItemStack stack, boolean requireMatchingName) {
@@ -209,6 +428,12 @@ final class ProductInfoContextResolver {
     record ResolvedProduct(ProductIdentity product, ProductInfoQuantity quantity) {}
 
     record EssenceCost(ProductIdentity product, int count) {}
+
+    record NpcLookup(
+        @Nullable Double npcSellPrice,
+        @Nullable NpcItemCatalog.MuseumArmorSetValuation armorSet,
+        ProductInfoQuantity quantity
+    ) {}
 
     private record MenuItem(ItemStack stack, MenuContext menu, boolean requireMatchingName) {
         List<Component> lore() {

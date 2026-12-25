@@ -1,15 +1,15 @@
 package com.github.lutzluca.btrbz.core.productinfo;
 
+import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
-
+import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
 import com.github.lutzluca.btrbz.utils.Utils;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.network.chat.Component;
-import com.github.lutzluca.btrbz.core.ui.PreviewProduct;
-import org.jetbrains.annotations.Nullable;
-import java.util.ArrayList;
 import java.util.OptionalInt;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 public final class ProductInfoTooltip {
 
@@ -25,7 +25,7 @@ public final class ProductInfoTooltip {
     }
 
     static void append(List<Component> lines, Prices prices, ProductInfoQuantity quantity, boolean shiftHeld) {
-        if (!prices.showBuy() && !prices.showSell()) {
+        if (!prices.showBuy() && !prices.showSell() && prices.npcSell() == null) {
             return;
         }
         lines.add(Component.empty());
@@ -47,6 +47,9 @@ public final class ProductInfoTooltip {
         if (prices.showSell()) {
             lines.add(priceText("Sell Price: ", prices.highestBuyOrder(), multiplier, detail));
         }
+        if (prices.npcSell() != null) {
+            lines.add(priceText("NPC Sell: ", prices.npcSell(), multiplier, detail));
+        }
     }
 
     static void appendEssenceCost(List<Component> lines, Prices prices, int count) {
@@ -54,6 +57,25 @@ public final class ProductInfoTooltip {
         lines.add(Component.literal("Essence cost estimate").withStyle(UiStyles.label()));
         lines.add(priceText("Instant buy: ", prices.lowestSellOffer(), count, PriceDetail.UNIT_PRICE));
         lines.add(priceText("Buy order: ", prices.highestBuyOrder(), count, PriceDetail.UNIT_PRICE));
+    }
+
+    static void appendMuseumArmorSet(
+        List<Component> lines,
+        NpcItemCatalog.MuseumArmorSetValuation armorSet,
+        boolean standaloneSection
+    ) {
+        if (armorSet.pricedPieces() <= 0) {
+            return;
+        }
+        if (standaloneSection) {
+            lines.add(Component.empty());
+        }
+        String pieceLabel = armorSet.hasAllPrices()
+            ? armorSet.totalPieces() + " pcs"
+            : armorSet.pricedPieces() + "/" + armorSet.totalPieces() + " pcs priced";
+        var line = Component.literal("NPC Sell (Set, " + pieceLabel + "): ").withStyle(UiStyles.label())
+            .append(UiStyles.coins(armorSet.totalNpcSellPrice()));
+        lines.add(line);
     }
 
     private static @Nullable Component quantityHint(ProductInfoQuantity quantity, boolean shiftHeld) {
@@ -106,14 +128,19 @@ public final class ProductInfoTooltip {
         boolean showBuy,
         boolean showSell,
         @Nullable Double lowestSellOffer,
-        @Nullable Double highestBuyOrder
+        @Nullable Double highestBuyOrder,
+        @Nullable Double npcSell
     ) {
         Prices(@Nullable Double lowestSellOffer, @Nullable Double highestBuyOrder) {
-            this(true, true, lowestSellOffer, highestBuyOrder);
+            this(true, true, lowestSellOffer, highestBuyOrder, null);
         }
 
-        Prices withDisplay(boolean showBuyLine, boolean showSellLine) {
-            return new Prices(showBuyLine, showSellLine, this.lowestSellOffer, this.highestBuyOrder);
+        static Prices npcOnly(double npcSell) {
+            return new Prices(false, false, null, null, npcSell);
+        }
+
+        Prices withDisplay(boolean showBuyLine, boolean showSellLine, @Nullable Double npcSellPrice) {
+            return new Prices(showBuyLine, showSellLine, this.lowestSellOffer, this.highestBuyOrder, npcSellPrice);
         }
     }
 

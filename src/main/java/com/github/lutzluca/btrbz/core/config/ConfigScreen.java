@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
+import com.github.lutzluca.btrbz.core.productinfo.ProductInfoConfig;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
@@ -68,12 +69,15 @@ public class ConfigScreen {
     }
 
     private void buildCategories(YetAnotherConfigLib.Builder builder, Config config) {
+        var productInfoGroup = config.productInfo.createGroupWithPresetOptions();
+
         var general = ConfigCategory
             .createBuilder()
             .name(Component.literal("General"))
-            .tooltip(Component.literal("Configure BtrBz activation and profile mode."))
+            .tooltip(Component.literal("Configure BtrBz activation, profile mode, and setup presets."))
             .group(this.activationGroup(config))
             .group(this.profileGroup(config))
+            .group(this.presetsGroup(productInfoGroup))
             .build();
 
         var widgetBuilder = ConfigCategory.createBuilder()
@@ -107,7 +111,7 @@ public class ConfigScreen {
             .group(config.orderItemTooltip.createGroup(this.tooltipProvider::onItemSettingsChanged))
             .group(config.orderBookHints.createGroup(this.orderBookHintsChanged))
             .group(config.itemInfo.createGroup())
-            .group(config.productInfo.createGroup())
+            .group(productInfoGroup.group())
             .group(config.chatFilter.createGroup())
             .build();
 
@@ -172,7 +176,8 @@ public class ConfigScreen {
                 ConfigUi.text(
                     "Choose whether BtrBz auto-detects Normal and Ironman profiles or uses a manual selection."),
                 ConfigUi.text(
-                    "Ironman hides inaccessible Bazaar features while keeping Booster Cookies active."),
+                    "Ironman hides inaccessible Bazaar features while keeping Booster Cookies and NPC sell "
+                        + "prices active."),
                 ConfigUi.note("You can also switch anytime with /btrbz profile mode <auto|normal|ironman>."))))
             .binding(
                 ProfileMode.Preference.Auto,
@@ -192,6 +197,45 @@ public class ConfigScreen {
             .description(ConfigUi.createDescription(
                 "Adapt Bazaar features to Normal or Ironman profiles."))
             .option(profileMode)
+            .build();
+    }
+
+    private OptionGroup presetsGroup(ProductInfoConfig.GroupWithPresetOptions productInfoOptions) {
+        var fullPreset = ButtonOption.createBuilder()
+            .name(Component.literal("Full BtrBz Tooltips (Recommended)"))
+            .text(Component.literal("Apply"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text("""
+                    Use BtrBz's unified item tooltip lines in one consistent format. Enables:
+                    - Product Information
+                    - Bazaar Buy & Sell Price tooltips
+                    - NPC Sell Price tooltips
+                    - Essence Cost estimates"""),
+                ConfigUi.note(
+                    "May interfere with other mods and produce duplicate price lines in tooltips. "
+                        + "Click Save Changes to persist."))))
+            .action((_, _) -> ConfigPresets.applyFullPresetPending(productInfoOptions))
+            .build();
+
+        var companionPreset = ButtonOption.createBuilder()
+            .name(Component.literal("Companion Mode (Hide BtrBz Price Tooltips)"))
+            .text(Component.literal("Apply"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Optional preset if you prefer keeping item tooltip prices from another mod. "
+                        + "Turns off BtrBz's Bazaar price, NPC sell price, and essence cost tooltip lines."),
+                ConfigUi.text(
+                    "Item Info (I), order tracking, alerts, order protection, and widgets stay untouched."),
+                ConfigUi.note("Updates pending Product Information toggles. Click Save Changes to persist."))))
+            .action((_, _) -> ConfigPresets.applyCompanionPresetPending(productInfoOptions))
+            .build();
+
+        return OptionGroup
+            .createBuilder()
+            .name(Component.literal("Setup Presets"))
+            .description(ConfigUi.createDescription(
+                "Switch between BtrBz's unified tooltips or hiding BtrBz price lines alongside other mods."))
+            .options(List.of(fullPreset, companionPreset))
             .build();
     }
 

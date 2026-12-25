@@ -21,6 +21,7 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager;
 import com.github.lutzluca.btrbz.core.orderdisplay.ClaimableOrderIndicator;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInformation;
+import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.core.commands.Commands;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
@@ -87,6 +88,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
@@ -120,6 +122,7 @@ public class BtrBz implements ClientModInitializer {
     private FeatureRuntime runtime;
     private ProfileTracker profileTracker;
     private BazaarData bazaarData;
+    private NpcPricingService npcPricing;
     private TrackedOrderManager orderManager;
     private OrderHighlightManager highlightManager;
     private AlertManager alertManager;
@@ -258,6 +261,10 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
         this.bazaarData = new BazaarData();
+        this.npcPricing = new NpcPricingService(
+            FabricLoader.getInstance().getConfigDir().resolve(MOD_ID),
+            Minecraft.getInstance()::execute,
+            () -> this.runtime != null && this.runtime.isRunning());
         this.utcDayTracker = new UtcDayTracker();
         this.clipboardTracker = new ClipboardTracker(
             () -> Minecraft.getInstance().keyboardHandler.getClipboard(),
@@ -348,7 +355,7 @@ public class BtrBz implements ClientModInitializer {
         new ClaimableOrderIndicator(this.orderManager);
         this.orderProtectionManager = new OrderProtectionManager(this.bazaarData);
         this.bazaarProductContext = new BazaarProductContext(this.bazaarData);
-        new ProductInformation(this.bazaarData, this.bazaarProductContext, this.profileTracker,
+        new ProductInformation(this.bazaarData, this.bazaarProductContext, this.npcPricing, this.profileTracker,
             () -> configStore.config().productInfo);
         new NativeOrderBookHint(this.bazaarProductContext, this.orderManager,
             () -> configStore.config().orderBookHints);
@@ -511,6 +518,7 @@ public class BtrBz implements ClientModInitializer {
             configStore.flushSync();
             this.bazaarPoller.close();
             this.coflnetClient.close();
+            this.npcPricing.close();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             this.alertDelivery.disconnect();
@@ -543,6 +551,7 @@ public class BtrBz implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             this.bazaarData.loadConversions();
             this.bazaarData.prewarmStackFixer();
+            this.npcPricing.loadCachedAsync();
         });
 
         var textRevisionId = Identifier.fromNamespaceAndPath(MOD_ID, "text_render_revision");
@@ -639,6 +648,7 @@ public class BtrBz implements ClientModInitializer {
         this.clipboardTracker.initialize();
         this.clipboardTracker.start();
         this.purseTracker.start();
+        this.npcPricing.onSessionStarted();
         this.bazaarPoller.start();
         log.debug(
             "Activation lifecycle started: trackers active, profileMode={}, marketDataAvailable={}",
@@ -703,6 +713,7 @@ public class BtrBz implements ClientModInitializer {
         this.marketHibernationAnnounced = false;
         log.info("BtrBz features deactivated (generation={})", this.runtime.sessionGeneration());
         this.bazaarPoller.stop();
+        this.npcPricing.onSessionEnded();
         this.utcDayTracker.close();
         this.clipboardTracker.close();
         this.resetSessionState();

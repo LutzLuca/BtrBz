@@ -4,8 +4,10 @@ import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
@@ -52,6 +54,67 @@ final class ProductInfoMatching {
 
     static boolean isHuntingBoxMenu(String title) {
         return title.equals("Hunting Box") || (title.startsWith("(") && title.endsWith(") Hunting Box"));
+    }
+
+    static boolean isMuseumMenu(String title) {
+        return title.equals("Museum") || title.startsWith("Museum ➜") || title.contains("Museum ➜");
+    }
+
+    static boolean isMuseumArmorSetsMenu(String title) {
+        return isMuseumMenu(title) && title.toLowerCase(Locale.ROOT).contains("armor");
+    }
+
+    static boolean isGlassPane(ItemStack stack) {
+        String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        return path.equals("glass_pane") || path.endsWith("_stained_glass_pane");
+    }
+
+    static boolean isNavigationOrControlName(String rawName) {
+        String name = Utils.cleanDisplayName(rawName);
+        return name.isEmpty()
+            || name.equals("Go Back")
+            || name.equals("Close")
+            || name.equals("Next Page")
+            || name.equals("Previous Page")
+            || name.equals("Search")
+            || name.equals("Manage Orders")
+            || name.equals("Settings")
+            || name.equals("Sell Item")
+            || name.equals("Buyback");
+    }
+
+    static boolean allowsNpcTooltip(
+        @Nullable BazaarMenuType menuType,
+        int slotIndex,
+        boolean playerInventorySlot,
+        boolean emptyStack,
+        boolean glassPane,
+        String displayName,
+        List<Component> lore
+    ) {
+        if (emptyStack || glassPane || isNavigationOrControlName(displayName)) {
+            return false;
+        }
+        if (playerInventorySlot) {
+            return true;
+        }
+        if (menuType != null) {
+            return switch (menuType) {
+                case Main, ItemGroup -> allowsMenuProductResolution(lore, menuType);
+                case Item -> slotIndex == 13;
+                case Orders -> {
+                    String name = Utils.cleanDisplayName(displayName);
+                    yield name.startsWith("BUY ") || name.startsWith("SELL ");
+                }
+                default -> false;
+            };
+        }
+        for (var line : lore) {
+            if ("Click to view products!".equals(Utils.cleanDisplayName(line.getString()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static Optional<String> essenceShopType(String displayedName) {

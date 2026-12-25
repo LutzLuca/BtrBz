@@ -35,6 +35,19 @@ final class ArchitectureRulesTest {
     }
 
     @Test
+    void npcDataStaysFreeOfMinecraftAndFeatureUiDependencies() {
+        ArchRuleDefinition.noClasses()
+            .that().resideInAPackage("com.github.lutzluca.btrbz.data.npc..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                "net.minecraft..",
+                "com.mojang..",
+                "net.fabricmc..",
+                "com.github.lutzluca.btrbz.core..",
+                "com.github.lutzluca.btrbz.screen..")
+            .check(productionClasses);
+    }
+
+    @Test
     void sharedCachePrimitivesStayIndependentOfFeaturesAndMinecraft() {
         ArchRuleDefinition.noClasses()
             .that().resideInAPackage("com.github.lutzluca.btrbz.cache..")
