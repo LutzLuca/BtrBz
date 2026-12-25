@@ -27,7 +27,7 @@ public class BazaarChatManager {
 
     public BazaarChatManager() {
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
-            if (!BtrBz.isActive() || !ConfigStore.get().config().chatFilter.enabled) {
+            if (!BtrBz.isRunning() || !ConfigStore.get().config().chatFilter.enabled) {
                 return true;
             }
 
@@ -36,7 +36,7 @@ public class BazaarChatManager {
         });
 
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
-            if (!BtrBz.isActive() || overlay || !ConfigStore.get().config().chatFilter.filledOrderShortcut) {
+            if (!BtrBz.isRunning() || overlay || !ConfigStore.get().config().chatFilter.filledOrderShortcut) {
                 return message;
             }
             var content = Utils.stripFormattingCodes(message.getString());

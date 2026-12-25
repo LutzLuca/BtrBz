@@ -37,7 +37,7 @@ public final class VirtualSlotProjection {
         try {
             var helper = ScreenTracker.get();
             view.update(helper.getCurrInfo(), helper.getPrevInfo(), slot, raw);
-            var proj = SlotHookRegistry.getDisplayStack(ctx, BtrBz.isActive());
+            var proj = SlotHookRegistry.getDisplayStack(ctx, BtrBz.isMarketActive());
             return proj == raw ? raw : CatharsisSupport.disableCatharsisModifications(proj);
         } finally {
             depth[0]--;

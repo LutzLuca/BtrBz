@@ -29,7 +29,7 @@ public class DrawContextMixin {
             UiIcons.CLAIMABLE.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
-        if (!BtrBz.isActive() || !ScreenTracker.inBazaar()) {
+        if (!BtrBz.isMarketActive() || !ScreenTracker.inBazaar()) {
             return;
         }
 

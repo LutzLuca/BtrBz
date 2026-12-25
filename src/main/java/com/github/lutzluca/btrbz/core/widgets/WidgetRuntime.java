@@ -131,7 +131,7 @@ public final class WidgetRuntime {
     }
 
     public boolean canOpenContextualManager(@Nullable Screen screen) {
-        if (!this.runtime.isActive()) {
+        if (!this.runtime.isMarketActive()) {
             return false;
         }
         var session = this.sessionProvider.current(screen);

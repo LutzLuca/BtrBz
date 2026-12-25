@@ -21,6 +21,7 @@ import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
@@ -38,7 +39,7 @@ class FeatureRuntimeTest {
             () -> {
                 Assertions.assertTrue(owner.get().isRunning());
                 Assertions.assertTrue(owner.get().isHibernating());
-                Assertions.assertFalse(owner.get().isActive());
+                Assertions.assertFalse(owner.get().isMarketActive());
             }, () -> {}, () -> {}, () -> {});
         owner.set(runtime);
 
@@ -46,8 +47,36 @@ class FeatureRuntimeTest {
 
         Assertions.assertFalse(data.hasMarketData());
         runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(110)), true));
-        Assertions.assertTrue(runtime.isActive());
+        Assertions.assertTrue(runtime.isMarketActive());
         Assertions.assertEquals(110, data.highestBuyOrderPrice(PRODUCT).orElseThrow());
+    }
+
+    @Test
+    void restrictedProfileKeepsSessionRunningWithoutActivatingMarketEvenWhenAlwaysActive() {
+        var data = new BazaarData();
+        var marketAllowed = new AtomicBoolean(false);
+        var runtime = new FeatureRuntime(
+            new Activation(() -> true, () -> true, _ -> {}),
+            data,
+            () -> {},
+            () -> {},
+            () -> {},
+            () -> {},
+            marketAllowed::get);
+
+        runtime.activate();
+        Assertions.assertTrue(runtime.isRunning());
+        Assertions.assertTrue(runtime.isHibernating());
+        Assertions.assertFalse(runtime.isMarketActive());
+
+        runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(110)), true));
+        Assertions.assertFalse(runtime.isMarketActive());
+        Assertions.assertFalse(data.hasMarketData());
+
+        marketAllowed.set(true);
+        runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(115)), true));
+        Assertions.assertTrue(runtime.isMarketActive());
+        Assertions.assertEquals(115, data.highestBuyOrderPrice(PRODUCT).orElseThrow());
     }
 
     @Test
@@ -58,11 +87,11 @@ class FeatureRuntimeTest {
         var operations = new ArrayList<String>();
         var runtime = new FeatureRuntime(new Activation(() -> true, () -> true, _ -> {}), data,
             () -> {
-                Assertions.assertTrue(owner.get().isActive());
+                Assertions.assertTrue(owner.get().isMarketActive());
                 operations.add("start");
             }, () -> {
                 Assertions.assertTrue(owner.get().isRunning());
-                Assertions.assertFalse(owner.get().isActive());
+                Assertions.assertFalse(owner.get().isMarketActive());
                 operations.add("suspend");
             }, () -> {
                 Assertions.assertFalse(owner.get().isRunning());
@@ -105,7 +134,7 @@ class FeatureRuntimeTest {
         var notices = new ArrayList<Publication>();
         var config = new AlertConfig();
         var alerts = new AlertManager(data, () -> config, () -> {}, reached -> notices.add(new Publication(
-            runtime.isActive(), data.highestBuyOrderPrice(PRODUCT).orElseThrow())));
+            runtime.isMarketActive(), data.highestBuyOrderPrice(PRODUCT).orElseThrow())));
         // Alerts read BazaarData directly, before the orders listener processes this publication.
         data.addListener(alerts::onBazaarUpdate);
         data.addListener(orders::onBazaarUpdate);
@@ -143,7 +172,7 @@ class FeatureRuntimeTest {
         runtime
             .onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(candidate.getProducts()), false));
 
-        Assertions.assertTrue(runtime.isActive());
+        Assertions.assertTrue(runtime.isMarketActive());
         Assertions.assertTrue(alerts.alerts().isEmpty());
         Assertions.assertEquals(1, notices.size());
     }
@@ -172,7 +201,7 @@ class FeatureRuntimeTest {
         Assertions.assertTrue(runtime.sessionGeneration() > previousGeneration);
         Assertions.assertEquals(List.of(runtime.sessionGeneration()), cleanupGenerations);
         Assertions.assertTrue(orders.currentOrders().isEmpty());
-        Assertions.assertTrue(runtime.isActive());
+        Assertions.assertTrue(runtime.isMarketActive());
         Assertions.assertEquals(110, data.highestBuyOrderPrice(PRODUCT).orElseThrow());
         Assertions.assertEquals(List.of("start"), services);
 

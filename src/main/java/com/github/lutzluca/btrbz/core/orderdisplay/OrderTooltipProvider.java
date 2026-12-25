@@ -63,7 +63,7 @@ public class OrderTooltipProvider {
         });
 
         ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isActive()) {
+            if (!BtrBz.isMarketActive()) {
                 return;
             }
             var cfg = ConfigStore.get().config().orderItemTooltip;

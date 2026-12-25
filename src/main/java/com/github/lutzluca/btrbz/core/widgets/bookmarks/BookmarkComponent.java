@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -32,6 +33,7 @@ public final class BookmarkComponent {
     private final TrackedOrderManager trackedOrders;
     private final Supplier<BookmarksWidgetConfig> config;
     private final Runnable save;
+    private final Predicate<String> canTradeOnBazaar;
 
     private final Set<String> buyProducts = new HashSet<>();
     private final Set<String> sellProducts = new HashSet<>();
@@ -47,11 +49,23 @@ public final class BookmarkComponent {
         Supplier<BookmarksWidgetConfig> config,
         Runnable save
     ) {
+        this(bazaarData, productContext, trackedOrders, config, save, _ -> true);
+    }
+
+    public BookmarkComponent(
+        BazaarData bazaarData,
+        BazaarProductContext productContext,
+        TrackedOrderManager trackedOrders,
+        Supplier<BookmarksWidgetConfig> config,
+        Runnable save,
+        Predicate<String> canTradeOnBazaar
+    ) {
         this.bazaarData = bazaarData;
         this.productContext = productContext;
         this.trackedOrders = trackedOrders;
         this.config = config;
         this.save = save;
+        this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
 
         if (this.bookmarks().removeIf(Objects::isNull)) {
             this.save.run();
@@ -68,14 +82,22 @@ public final class BookmarkComponent {
         SlotHookRegistry.register(new BookmarkHook());
     }
 
+    public void onProfileModeChanged() {
+        this.dataChanges.invalidate("profile mode changed");
+    }
+
     public List<Snapshot> currentBookmarks() {
-        return this.bookmarks().stream().map(BookmarkedProduct::product).map(product -> new Snapshot(
-            product.productId(),
-            product.strippedName(),
-            product.formattedName(),
-            this.bazaarData.productStack(product).orElse(ItemStack.EMPTY),
-            this.buyProducts.contains(product.productId()),
-            this.sellProducts.contains(product.productId()))).toList();
+        return this.bookmarks().stream()
+            .map(BookmarkedProduct::product)
+            .filter(product -> this.canTradeOnBazaar.test(product.productId()))
+            .map(product -> new Snapshot(
+                product.productId(),
+                product.strippedName(),
+                product.formattedName(),
+                this.bazaarData.productStack(product).orElse(ItemStack.EMPTY),
+                this.buyProducts.contains(product.productId()),
+                this.sellProducts.contains(product.productId())))
+            .toList();
     }
 
     public boolean contains(String productId) {
@@ -83,6 +105,9 @@ public final class BookmarkComponent {
     }
 
     public boolean open(String productId) {
+        if (!this.canTradeOnBazaar.test(productId)) {
+            return false;
+        }
         return this.bookmarks().stream()
             .map(BookmarkedProduct::product)
             .filter(product -> product.productId().equals(productId))
@@ -226,7 +251,10 @@ public final class BookmarkComponent {
 
         @Override
         public boolean matches(SlotView view) {
+            var opened = BookmarkComponent.this.productContext.openedProduct();
             return BookmarkComponent.this.config.get().frame.enabled
+                && opened != null
+                && BookmarkComponent.this.canTradeOnBazaar.test(opened.productId())
                 && view.slotIdx() == PRODUCT_SLOT
                 && view.getCurrInfo().inMenu(BazaarMenuType.Item);
         }

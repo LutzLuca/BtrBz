@@ -141,7 +141,7 @@ public final class WidgetHost {
         WidgetHostOptions options,
         @Nullable Screen screen
     ) {
-        if (this.runtime && !this.features.isActive()) {
+        if (this.runtime && !this.features.isMarketActive()) {
             return List.of();
         }
         var results = this.prepareFrame(canvas, options, screen);
@@ -159,7 +159,7 @@ public final class WidgetHost {
         WidgetHostOptions options,
         @Nullable Screen screen
     ) {
-        if (this.runtime && !this.features.isActive()) {
+        if (this.runtime && !this.features.isMarketActive()) {
             this.cancelPlacementDrag();
             return List.of();
         }
@@ -382,7 +382,7 @@ public final class WidgetHost {
     }
 
     private boolean acceptsInput() {
-        return this.uiHost != null && (!this.runtime || this.features.isActive());
+        return this.uiHost != null && (!this.runtime || this.features.isMarketActive());
     }
 
     private void ensureHost() {
@@ -710,7 +710,7 @@ public final class WidgetHost {
         }
 
         private void dispatch(WidgetHost host, long expectedGeneration, A action) {
-            if (!host.features.isActive() || expectedGeneration != this.generation
+            if (!host.features.isMarketActive() || expectedGeneration != this.generation
                 || !CacheRevisions.match(this.preparedDependencyRevisions, this.dependencies)) {
                 return;
             }

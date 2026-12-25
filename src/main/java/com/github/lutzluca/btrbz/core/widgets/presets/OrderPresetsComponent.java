@@ -217,7 +217,7 @@ public final class OrderPresetsComponent {
     }
 
     public boolean apply(OrderPreset preset) {
-        if (!BtrBz.isActive()) {
+        if (!BtrBz.isMarketActive()) {
             return false;
         }
         int volume = switch (preset) {
@@ -289,7 +289,7 @@ public final class OrderPresetsComponent {
             return;
         }
 
-        if (BtrBz.isActive() && previous.inMenu(BazaarMenuType.BuyOrderSetupVolume)
+        if (BtrBz.isMarketActive() && previous.inMenu(BazaarMenuType.BuyOrderSetupVolume)
             && current.getScreen() instanceof SignEditScreen sign
             && this.pendingPreset
             && this.pendingVolume > 0) {

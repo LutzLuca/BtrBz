@@ -1,30 +1,52 @@
 package com.github.lutzluca.btrbz.core.runtime;
 
+import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.utils.Utils;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import org.jetbrains.annotations.Nullable;
 
-/** Client-thread profile identity and bounded verification driven by accepted SkyBlock locations. */
+/** Client-thread profile identity, Ironman mode detection, and bounded verification on SkyBlock. */
 @Slf4j
 public final class ProfileTracker {
     private static final int AUTOMATIC_MESSAGE_TICKS = 200;
     private static final int RESPONSE_TICKS = 100;
     private static final String PROFILE_ID_PREFIX = "Profile ID: ";
+    private static final String TAB_PROFILE_PREFIX = "Profile: ";
+    private static final char IRONMAN_SYMBOL = '\u2672';
 
     private final BooleanSupplier enabled;
     private final BiConsumer<Integer, Runnable> schedule;
     private final BooleanSupplier requestProfileId;
     private final Runnable resetSession;
     private final Consumer<Notice> notifyPlayer;
+    private final Supplier<List<String>> tabListLines;
+    private final Supplier<List<String>> scoreboardLines;
+    private final Supplier<ProfileMode.Preference> modePreference;
+    private final Consumer<ProfileMode> onModeChanged;
+
+    @Getter
+    @Accessors(fluent = true)
+    private final CacheToken modeChanges = CacheToken.named("profile.mode");
+
     private Optional<String> server = Optional.empty();
     private Optional<UUID> profileId = Optional.empty();
     private Verification verification = Verification.Inactive;
     private long verificationGeneration;
+    private @Nullable ProfileMode detectedMode;
+    private ModeEvidence detectedEvidence = ModeEvidence.None;
+    private long detectedGeneration = -1L;
+    private ProfileMode effectiveMode;
 
     public ProfileTracker(
         BooleanSupplier enabled,
@@ -33,11 +55,39 @@ public final class ProfileTracker {
         Runnable resetSession,
         Consumer<Notice> notifyPlayer
     ) {
-        this.enabled = enabled;
-        this.schedule = schedule;
-        this.requestProfileId = requestProfileId;
-        this.resetSession = resetSession;
-        this.notifyPlayer = notifyPlayer;
+        this(
+            enabled,
+            schedule,
+            requestProfileId,
+            resetSession,
+            notifyPlayer,
+            List::of,
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {});
+    }
+
+    public ProfileTracker(
+        BooleanSupplier enabled,
+        BiConsumer<Integer, Runnable> schedule,
+        BooleanSupplier requestProfileId,
+        Runnable resetSession,
+        Consumer<Notice> notifyPlayer,
+        Supplier<List<String>> tabListLines,
+        Supplier<List<String>> scoreboardLines,
+        Supplier<ProfileMode.Preference> modePreference,
+        Consumer<ProfileMode> onModeChanged
+    ) {
+        this.enabled = Objects.requireNonNull(enabled, "enabled");
+        this.schedule = Objects.requireNonNull(schedule, "schedule");
+        this.requestProfileId = Objects.requireNonNull(requestProfileId, "requestProfileId");
+        this.resetSession = Objects.requireNonNull(resetSession, "resetSession");
+        this.notifyPlayer = Objects.requireNonNull(notifyPlayer, "notifyPlayer");
+        this.tabListLines = Objects.requireNonNull(tabListLines, "tabListLines");
+        this.scoreboardLines = Objects.requireNonNull(scoreboardLines, "scoreboardLines");
+        this.modePreference = Objects.requireNonNull(modePreference, "modePreference");
+        this.onModeChanged = Objects.requireNonNull(onModeChanged, "onModeChanged");
+        this.effectiveMode = this.resolvePreference().resolve(null);
     }
 
     public void register() {
@@ -86,15 +136,79 @@ public final class ProfileTracker {
         }
 
         var previous = this.profileId;
+        boolean incomingEvidenceCollected = this.detectedGeneration == this.verificationGeneration
+            && this.detectedEvidence != ModeEvidence.None
+            && (this.verification == Verification.WaitingForMessage
+                || this.verification == Verification.WaitingForReply);
         this.profileId = Optional.of(next);
         this.verification = Verification.Verified;
         this.verificationGeneration++;
         log.debug("SkyBlock profile verified: profileId={}, server={}", next, this.server.orElseThrow());
         if (previous.isPresent() && !previous.get().equals(next)) {
             log.info("SkyBlock profile changed: previous={}, current={}", previous.get(), next);
+            if (!incomingEvidenceCollected) {
+                this.clearDetectedMode();
+            }
             this.resetSession.run();
             this.notifyPlayer.accept(new Notice("SkyBlock profile changed. Session state reset.", false));
         }
+        this.pollProfileMode();
+    }
+
+    /**
+     * Polls Hypixel's Tab List Profile widget (authoritative, e.g. {@code Profile: Papaya ♲})
+     * with a positive-only scoreboard fallback for Ironman markers while in confirmed SkyBlock.
+     */
+    public void pollProfileMode() {
+        if (this.server.isEmpty() || !this.enabled.getAsBoolean()) {
+            return;
+        }
+        List<String> tabLines = this.tabListLines.get();
+        if (tabLines != null && !tabLines.isEmpty()) {
+            var fromTab = detectModeFromTabList(tabLines);
+            if (fromTab.isPresent()) {
+                var candidate = fromTab.get();
+                if (this.detectedMode != candidate || this.detectedEvidence != ModeEvidence.TabList) {
+                    this.detectedMode = candidate;
+                    this.detectedEvidence = ModeEvidence.TabList;
+                    this.detectedGeneration = this.verificationGeneration;
+                    this.recomputeEffectiveMode("tab list profile mode detected");
+                }
+                return;
+            }
+        }
+
+        // Scoreboard fallback only affirms Ironman; ordinary scoreboard lines never downgrade Ironman.
+        if (this.detectedEvidence == ModeEvidence.TabList) {
+            return;
+        }
+        List<String> sbLines = this.scoreboardLines.get();
+        if (sbLines == null || sbLines.isEmpty()) {
+            return;
+        }
+        var fromScoreboard = detectIronmanFromScoreboard(sbLines);
+        if (fromScoreboard.isPresent() && this.detectedMode != ProfileMode.Ironman) {
+            this.detectedMode = ProfileMode.Ironman;
+            this.detectedEvidence = ModeEvidence.Scoreboard;
+            this.detectedGeneration = this.verificationGeneration;
+            this.recomputeEffectiveMode("scoreboard profile mode detected");
+        }
+    }
+
+    public ProfileMode effectiveMode() {
+        return this.effectiveMode;
+    }
+
+    public Optional<ProfileMode> detectedMode() {
+        return Optional.ofNullable(this.detectedMode);
+    }
+
+    public ProfileMode.Preference preference() {
+        return this.resolvePreference();
+    }
+
+    public void refreshModePreference() {
+        this.recomputeEffectiveMode("profile mode preference changed");
     }
 
     public void forceReset() {
@@ -108,18 +222,95 @@ public final class ProfileTracker {
             ? "Session state reset. Rechecking your SkyBlock profile."
             : "Session state reset. Profile verification is currently inactive.", false));
         if (recheck) {
+            this.pollProfileMode();
             this.sendRequest(this.verificationGeneration);
         }
     }
 
     public Status status() {
-        return new Status(this.profileId, this.verification);
+        return new Status(
+            this.profileId,
+            this.verification,
+            this.effectiveMode,
+            Optional.ofNullable(this.detectedMode),
+            this.resolvePreference());
+    }
+
+    /**
+     * Parses Hypixel's Tab List Profile widget entry:
+     * {@code Profile: Papaya ♲} -> Ironman, {@code Profile: Mango} -> Normal.
+     */
+    static Optional<ProfileMode> detectModeFromTabList(List<String> lines) {
+        for (String raw : lines) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String line = Utils.cleanDisplayName(raw);
+            if (!line.startsWith(TAB_PROFILE_PREFIX)) {
+                continue;
+            }
+            String rest = line.substring(TAB_PROFILE_PREFIX.length()).trim();
+            if (rest.isEmpty()) {
+                continue;
+            }
+            if (rest.indexOf(IRONMAN_SYMBOL) >= 0) {
+                return Optional.of(ProfileMode.Ironman);
+            }
+            return Optional.of(ProfileMode.Normal);
+        }
+        return Optional.empty();
+    }
+
+    static Optional<ProfileMode> detectIronmanFromScoreboard(List<String> lines) {
+        for (String raw : lines) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String line = Utils.cleanDisplayName(raw);
+            if (line.indexOf(IRONMAN_SYMBOL) >= 0 || line.contains("Ironman")) {
+                return Optional.of(ProfileMode.Ironman);
+            }
+        }
+        return Optional.empty();
     }
 
     private void clearIdentity(Verification next) {
         this.verificationGeneration++;
         this.profileId = Optional.empty();
         this.verification = next;
+        this.clearDetectedMode();
+    }
+
+    private void clearDetectedMode() {
+        this.detectedMode = null;
+        this.detectedEvidence = ModeEvidence.None;
+        this.detectedGeneration = -1L;
+        this.recomputeEffectiveMode("detected profile mode cleared");
+    }
+
+    private ProfileMode.Preference resolvePreference() {
+        var pref = this.modePreference.get();
+        return pref != null ? pref : ProfileMode.Preference.Auto;
+    }
+
+    private void recomputeEffectiveMode(String reason) {
+        var pref = this.resolvePreference();
+        var next = pref.resolve(this.detectedMode);
+        if (this.effectiveMode == next) {
+            return;
+        }
+        this.effectiveMode = next;
+        this.modeChanges.invalidate(reason);
+        if (pref == ProfileMode.Preference.Auto && next.isRestricted() && this.server.isPresent()) {
+            this.notifyPlayer.accept(new Notice(
+                "Detected Ironman profile. Unavailable Bazaar features were hidden (Booster Cookies stay active).",
+                Notice.Action.SwitchToNormal));
+        }
+        try {
+            this.onModeChanged.accept(next);
+        } catch (RuntimeException err) {
+            log.error("Profile mode change listener failed for mode {}", next, err);
+        }
     }
 
     private void beginVerification() {
@@ -173,10 +364,20 @@ public final class ProfileTracker {
         Failed
     }
 
-    public record Status(Optional<UUID> lastKnownId, Verification verification) {
+    public record Status(
+        Optional<UUID> lastKnownId,
+        Verification verification,
+        ProfileMode effectiveMode,
+        Optional<ProfileMode> detectedMode,
+        ProfileMode.Preference preference
+    ) {
         public String description() {
             String identity = "Last known profile: " + this.lastKnownId.map(UUID::toString).orElse("unknown") + ". ";
-            return identity + switch (this.verification) {
+            String modeDetail = this.preference == ProfileMode.Preference.Auto
+                ? "Mode: " + this.effectiveMode.label()
+                    + (this.detectedMode.isPresent() ? " (auto-detected). " : " (auto default). ")
+                : "Mode: " + this.effectiveMode.label() + " (manual override). ";
+            return identity + modeDetail + switch (this.verification) {
                 case Inactive -> "Tracking inactive outside confirmed SkyBlock.";
                 case Disabled -> "Profile tracking disabled with the mod.";
                 case WaitingForMessage -> "Awaiting automatic profile confirmation.";
@@ -187,5 +388,25 @@ public final class ProfileTracker {
         }
     }
 
-    public record Notice(String message, boolean offerReset) {}
+    private enum ModeEvidence {
+        None,
+        Scoreboard,
+        TabList
+    }
+
+    public record Notice(String message, Action action) {
+        public Notice(String message, boolean offerReset) {
+            this(message, offerReset ? Action.OfferReset : Action.None);
+        }
+
+        public boolean offerReset() {
+            return this.action == Action.OfferReset;
+        }
+
+        public enum Action {
+            None,
+            OfferReset,
+            SwitchToNormal
+        }
+    }
 }

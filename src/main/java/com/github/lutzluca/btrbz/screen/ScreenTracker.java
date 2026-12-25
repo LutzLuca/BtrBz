@@ -62,21 +62,21 @@ public final class ScreenTracker {
     }
 
     public static boolean inMenu(BazaarMenuType menu) {
-        return BtrBz.isActive() && INSTANCE.currInfo.inMenu(menu);
+        return BtrBz.isMarketActive() && INSTANCE.currInfo.inMenu(menu);
     }
 
     public static boolean inMenu(BazaarMenuType... menus) {
-        return BtrBz.isActive() && INSTANCE.currInfo.inMenu(menus);
+        return BtrBz.isMarketActive() && INSTANCE.currInfo.inMenu(menus);
     }
 
     public static boolean inBazaar() {
-        return BtrBz.isActive() && INSTANCE.currInfo.inBazaar();
+        return BtrBz.isMarketActive() && INSTANCE.currInfo.inBazaar();
     }
 
     /** Only the widget renderer and HUD may use provisional Bazaar membership. */
     public static boolean showBazaarWidgets() {
         var current = INSTANCE.currInfo;
-        return BtrBz.isActive() && (current.inBazaar() || current.pendingBazaarWidgets());
+        return BtrBz.isMarketActive() && (current.inBazaar() || current.pendingBazaarWidgets());
     }
 
     /** Notifies product context when a slot-dependent menu resolves or its product arrives. */

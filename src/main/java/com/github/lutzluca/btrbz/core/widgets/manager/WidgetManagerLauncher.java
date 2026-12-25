@@ -103,7 +103,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseClicked(MouseButtonEvent click) {
-        if (!this.features.isActive() || !this.visible
+        if (!this.features.isMarketActive() || !this.visible
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT
             || !this.bounds.contains(click.x(), click.y())) {
             return false;
@@ -116,7 +116,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseDragged(MouseButtonEvent click, WidgetCanvas canvas) {
-        if (!this.features.isActive() || !this.dragGesture.isActive()
+        if (!this.features.isMarketActive() || !this.dragGesture.isActive()
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
@@ -128,7 +128,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseReleased(MouseButtonEvent click, WidgetCanvas canvas, Screen screen) {
-        if (!this.features.isActive() || !this.dragGesture.isActive()
+        if (!this.features.isMarketActive() || !this.dragGesture.isActive()
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }

@@ -67,7 +67,7 @@ public class OrderProtectionManager {
         SlotHookRegistry.register(new ConfirmationHook());
 
         ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isActive()) {
+            if (!BtrBz.isMarketActive()) {
                 return;
             }
             if (!ConfigStore.get().config().orderProtection.enabled) {
@@ -179,7 +179,7 @@ public class OrderProtectionManager {
             || !view.getCurrInfo().inMenu(CONFIRMATION_MENUS)) {
             return;
         }
-        var pending = BtrBz.isActive() ? this.validationCache.get(view.getRawStack()) : null;
+        var pending = BtrBz.isMarketActive() ? this.validationCache.get(view.getRawStack()) : null;
         this.dispatchSetOrder(view.getRawStack(), Optional.ofNullable(pending));
     }
 
@@ -279,7 +279,7 @@ public class OrderProtectionManager {
                     return new ValidationUnavailable(VALIDATION_UNAVAILABLE_REASON);
                 });
 
-            if (BtrBz.isActive() && cfg.enabled && validation.protect() && !ctx.modifiers().controlDown()) {
+            if (BtrBz.isMarketActive() && cfg.enabled && validation.protect() && !ctx.modifiers().controlDown()) {
                 if (cfg.showChatMessage) {
                     Notifier.sendBlockedOrderMessage(validation);
                 }

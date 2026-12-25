@@ -11,6 +11,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertNotifications;
 import com.github.lutzluca.btrbz.core.alert.AlertShortcut;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.runtime.SkyBlockDetector;
 import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.orderactions.BazaarOrderActions;
@@ -133,6 +134,7 @@ public class BtrBz implements ClientModInitializer {
     private BazaarOrderActions orderActions;
     private OrderPresetsComponent orderPresets;
     private OrderValueComponent orderValue;
+    private BookmarkComponent bookmarks;
     private UtcDayTracker utcDayTracker;
     private ClipboardTracker clipboardTracker;
     private PurseTracker purseTracker;
@@ -143,8 +145,8 @@ public class BtrBz implements ClientModInitializer {
     private boolean automaticConversionRefreshStarted;
     private boolean marketHibernationAnnounced;
 
-    public static boolean isActive() {
-        return instance != null && instance.runtime != null && instance.runtime.isActive();
+    public static boolean isMarketActive() {
+        return instance != null && instance.runtime != null && instance.runtime.isMarketActive();
     }
 
     public static boolean isRunning() {
@@ -281,7 +283,7 @@ public class BtrBz implements ClientModInitializer {
         });
         this.bazaarPoller = new BazaarPoller(reply -> {
             this.runtime.onMarketReply(reply);
-            if (this.marketHibernationAnnounced && this.runtime.isActive()) {
+            if (this.marketHibernationAnnounced && this.runtime.isMarketActive()) {
                 this.marketHibernationAnnounced = false;
                 Notifier.notifyPlayer(Notifier.prefix().append(Component.literal(
                     "Bazaar market data is usable again, and market features have resumed.")
@@ -301,22 +303,43 @@ public class BtrBz implements ClientModInitializer {
         this.highlightManager = new OrderHighlightManager();
         this.tooltipProvider = new OrderTooltipProvider(this.bazaarData, this.highlightManager);
         this.orderManager = new TrackedOrderManager(this.bazaarData);
-        this.runtime = new FeatureRuntime(this.activation, this.bazaarData,
-            this::startSession, this::suspendMarketFeatures, this::endSession, this::resetSessionState);
-        this.profileTracker = new ProfileTracker(this.activation::isEnabled,
+        this.profileTracker = new ProfileTracker(
+            this.activation::isEnabled,
             (ticks, task) -> ClientTickDispatcher.scheduleAfter(_ -> task.run(), ticks),
-            () -> GameUtils.runCommand("profileid"), this.runtime::resetSession, this::notifyProfileNotice);
+            () -> GameUtils.runCommand("profileid"),
+            () -> {
+                if (this.runtime != null) {
+                    this.runtime.resetSession();
+                }
+            },
+            this::notifyProfileNotice,
+            GameUtils::getTabListLines,
+            GameUtils::getScoreboardLines,
+            () -> configStore.config().profileMode,
+            this::onProfileModeChanged);
+        this.runtime = new FeatureRuntime(
+            this.activation,
+            this.bazaarData,
+            this::startSession,
+            this::suspendMarketFeatures,
+            this::endSession,
+            this::resetSessionState);
         this.orderManager.addOnOrdersResetListener(() -> this.tooltipProvider.clearCache());
         this.orderManager.addOnOrderUpdatedListener(order -> this.tooltipProvider.clearCache());
-        this.toastNotifications = new ToastNotifications(this.runtime::isActive);
+        this.toastNotifications = new ToastNotifications(this.runtime::isRunning);
         this.alertManager = new AlertManager(this.bazaarData, () -> configStore.config().alert, configStore::save,
             reached -> this.alertDelivery.reached(reached));
         this.alertDelivery = new AlertDelivery(this.alertManager, () -> configStore.config().alert.remindPending,
-            reached -> AlertNotifications.notifyReached(reached, this.bazaarData, this.toastNotifications),
+            reached -> AlertNotifications.notifyReached(
+                reached,
+                this.bazaarData,
+                this.toastNotifications,
+                this.profileTracker.effectiveMode().canTradeOnBazaar(reached.alert().product.productId())),
             pending -> AlertNotifications.notifyInbox(pending, this.toastNotifications));
         ClientTickDispatcher.scheduleEvery(20, client -> this.alertDelivery.tick(
             this.activation.isActive() && client.player != null,
             GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox()));
+        ClientTickDispatcher.scheduleEvery(40, _ -> this.profileTracker.pollProfileMode());
         return flipProductContext;
     }
 
@@ -325,7 +348,7 @@ public class BtrBz implements ClientModInitializer {
         new ClaimableOrderIndicator(this.orderManager);
         this.orderProtectionManager = new OrderProtectionManager(this.bazaarData);
         this.bazaarProductContext = new BazaarProductContext(this.bazaarData);
-        new ProductInformation(this.bazaarData, this.bazaarProductContext,
+        new ProductInformation(this.bazaarData, this.bazaarProductContext, this.profileTracker,
             () -> configStore.config().productInfo);
         new NativeOrderBookHint(this.bazaarProductContext, this.orderManager,
             () -> configStore.config().orderBookHints);
@@ -336,12 +359,13 @@ public class BtrBz implements ClientModInitializer {
         ConfigStore configStore,
         FlipProductContext flipProductContext
     ) {
-        var bookmarks = new BookmarkComponent(
+        this.bookmarks = new BookmarkComponent(
             this.bazaarData,
             this.bazaarProductContext,
             this.orderManager,
             () -> configStore.config().widgets.bookmarks,
-            configStore::save);
+            configStore::save,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
         this.orderValue = new OrderValueComponent();
         var dailyLimit = new DailyLimitComponent(
             () -> configStore.config().widgets.orderLimit, configStore::save, this.utcDayTracker);
@@ -373,7 +397,7 @@ public class BtrBz implements ClientModInitializer {
             orderBookWidgetData, orderBookPrice, () -> configStore.config().widgets.orderBookPrice,
             () -> configStore.config().orderBookHints);
         var bookmarksWidgetDefinition = BookmarksWidgetDefinition.create(
-            bookmarks, () -> configStore.config().widgets.bookmarks);
+            this.bookmarks, () -> configStore.config().widgets.bookmarks);
         var orderPresetsWidgetDefinition = OrderPresetsWidgetDefinition.create(
             this.orderPresets, () -> configStore.config().widgets.orderPresets);
         var dailyLimitWidgetDefinition = DailyLimitWidgetDefinition.create(
@@ -385,7 +409,8 @@ public class BtrBz implements ClientModInitializer {
             this.bazaarData,
             () -> configStore.config().widgets.alerts,
             configStore::save,
-            () -> this.scheduleAlertScreen(AlertScreen::openInbox));
+            () -> this.scheduleAlertScreen(AlertScreen::openInbox),
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
         var widgetRegistry = WidgetRegistry.of(
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
@@ -415,7 +440,8 @@ public class BtrBz implements ClientModInitializer {
             return screen;
         });
 
-        this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
+        this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.profileTracker,
+            this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
             this::createAlertScreen);
         var hudHint = new BazaarHudHintController(
@@ -570,7 +596,12 @@ public class BtrBz implements ClientModInitializer {
 
     private AlertScreen createAlertScreen(@Nullable Screen parent) {
         return new AlertScreen(
-            parent, this.bazaarData, this.alertManager, this.runtime, this.itemInfoController::open);
+            parent,
+            this.bazaarData,
+            this.alertManager,
+            this.runtime,
+            this.itemInfoController::open,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
     }
 
     private void scheduleAlertScreen(Consumer<AlertScreen> configure) {
@@ -610,13 +641,20 @@ public class BtrBz implements ClientModInitializer {
         this.purseTracker.start();
         this.bazaarPoller.start();
         log.debug(
-            "Activation lifecycle started: trackers active, Bazaar polling requested, marketDataAvailable={}",
+            "Activation lifecycle started: trackers active, profileMode={}, marketDataAvailable={}",
+            this.profileTracker.effectiveMode(),
             this.bazaarData.hasMarketData());
         if (!this.automaticConversionRefreshStarted) {
             this.automaticConversionRefreshStarted = true;
             this.bazaarData.refreshConversions(false);
         }
         this.prewarmSessionProductStacks();
+    }
+
+    private void onProfileModeChanged(ProfileMode mode) {
+        if (this.bookmarks != null) {
+            this.bookmarks.onProfileModeChanged();
+        }
     }
 
     private void prewarmSessionProductStacks() {
@@ -650,13 +688,11 @@ public class BtrBz implements ClientModInitializer {
         if (!this.marketHibernationAnnounced) {
             this.marketHibernationAnnounced = true;
             this.warnBazaarUnavailable(
-                "Bazaar API data is unavailable or outdated; market features are paused. Retrying automatically.");
+                "Bazaar API data is unavailable or outdated, market features are paused. Retrying automatically.");
         }
     }
 
     private void suspendMarketFeatures() {
-        this.toastNotifications.invalidate();
-        SoundUtil.invalidatePending();
         this.orderActions.cancelPendingReopen();
         this.orderPresets.cancelPendingPreset();
         this.flipHelper.cancelPendingFlip();
@@ -676,6 +712,8 @@ public class BtrBz implements ClientModInitializer {
 
     private void resetSessionState() {
         this.alertDelivery.disconnect();
+        this.toastNotifications.invalidate();
+        SoundUtil.invalidatePending();
         this.suspendMarketFeatures();
         this.purseTracker.close();
         this.orderActions.resetSession();
@@ -700,21 +738,33 @@ public class BtrBz implements ClientModInitializer {
 
     private void notifyProfileNotice(ProfileTracker.Notice notice) {
         var message = Notifier.prefix().append(Component.literal(notice.message())
-            .withStyle(
-                UiStyles.color(notice.offerReset() ? UiColor.Warning : UiColor.Success)));
-        if (notice.offerReset()) {
-            message.append(Component.literal(" [Reset session]").withStyle(style -> style
-                .withColor(UiStyles.palette().warning() & 0xFFFFFF)
-                .withUnderlined(true)
-                .withClickEvent(new RunCommand("/btrbz profile reset"))
-                .withHoverEvent(new ShowText(Component.literal("Clear tracked orders and pending actions")))));
+            .withStyle(switch (notice.action()) {
+                case OfferReset -> UiStyles.color(UiColor.Warning);
+                case SwitchToNormal -> UiStyles.label();
+                case None -> UiStyles.color(UiColor.Success);
+            }));
+        if (notice.action() == ProfileTracker.Notice.Action.OfferReset) {
+            message.append(Component.literal(" "))
+                .append(Component.literal("[Reset session]").withStyle(style -> style
+                    .withColor(UiStyles.palette().warning() & 0xFFFFFF)
+                    .withUnderlined(true)
+                    .withClickEvent(new RunCommand("/btrbz profile reset"))
+                    .withHoverEvent(new ShowText(Component.literal("Clear tracked orders and pending actions")))));
+        } else if (notice.action() == ProfileTracker.Notice.Action.SwitchToNormal) {
+            message.append(Component.literal(" "))
+                .append(Component.literal("[Use Normal mode]").withStyle(style -> style
+                    .withColor(UiStyles.palette().accent() & 0xFFFFFF)
+                    .withUnderlined(true)
+                    .withClickEvent(new RunCommand("/btrbz profile mode normal"))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Switch BtrBz to Normal mode to show all Bazaar features")))));
         }
         Notifier.notifyPlayer(message);
     }
 
     private boolean inClipboardPresetContext(ScreenTracker.ScreenInfo current) {
         return isClipboardPresetContext(
-            this.runtime != null && this.runtime.isActive(),
+            this.runtime != null && this.runtime.isMarketActive(),
             current.inMenu(BazaarMenuType.BuyOrderSetupVolume),
             current.getScreen() instanceof SignEditScreen || GameUtils.screen() instanceof SignEditScreen,
             this.orderPresets != null && this.orderPresets.inTransaction(),
