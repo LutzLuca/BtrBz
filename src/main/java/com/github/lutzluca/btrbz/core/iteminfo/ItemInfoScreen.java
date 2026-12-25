@@ -3,8 +3,8 @@ package com.github.lutzluca.btrbz.core.iteminfo;
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.compat.mc.PlatformCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
-import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
@@ -26,7 +26,7 @@ import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.Dept
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
-import com.github.lutzluca.btrbz.data.ProductIdentity;
+import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -38,6 +38,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -48,24 +50,29 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Unified Item Info screen combining live Order Book inspection and Coflnet price history.
+ * Unified Item Info screen combining live Order Book inspection, quantity depth quotes,
+ * NPC valuation, and Coflnet price history.
  *
  * <p>Keeps fixed header, live quotes, navigation bar, and footer mounted while swapping only
- * the body slot between Order Book, History, and inline Product Search.
+ * the body slot between Order Book, History, NPC Valuation, and inline Product Search.
  */
 public final class ItemInfoScreen extends UiScreen {
-    private static final int SEARCH_LIMIT = 14;
-
     private final @Nullable Screen parent;
     private final BazaarData market;
+    private final Supplier<NpcItemCatalog> npcCatalog;
+    private final LongSupplier npcCatalogRevision;
+    private final Supplier<ProfileMode> profileMode;
+    private final LongSupplier profileModeRevision;
     private final ItemInfoSession session;
     private final ItemInfoConfig config;
     private final Runnable save;
     private final Supplier<List<TrackedOrderSnapshot>> trackedOrders;
     private final OrderBookHintConfig hints;
+    private final DoubleSupplier sellTaxPercent;
     private final boolean copyAndReturn;
 
     private final LiveQuoteStrip quotes = new LiveQuoteStrip();
+    private final DepthQuotePanel quotePanel;
     private final OrderBookDepthTable bookTable;
     private final HistoryView historyView;
     private final UiLabel statusLabel = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
@@ -87,47 +94,73 @@ public final class ItemInfoScreen extends UiScreen {
     private @Nullable UiKitSegmentedControl<Tab> tabControl;
     private @Nullable UiKitSegmentedControl<DepthMode> depthControl;
     private @Nullable UiKitButton ordersToggleButton;
+    private @Nullable UiKitButton quoteToggleButton;
     private @Nullable UiFlow bodySlot;
     private @Nullable UiFlow footerRow;
     private @Nullable UiScrollView bookScroll;
-    private @Nullable ProductSearchControls searchControls;
+    private @Nullable ItemInfoSearchView searchControls;
     private @Nullable UiKitButton coflnetButton;
 
     private boolean headerRendered;
-    private @Nullable ProductIdentity renderedHeaderProduct;
+    private @Nullable ItemInfoTarget renderedHeaderTarget;
     private Optional<LiveProductSnapshot> renderedBookLive = Optional.empty();
     private List<TrackedOrderSnapshot> renderedBookOrders = List.of();
     private @Nullable DepthMode renderedDepthMode;
     private boolean renderedShowOrders;
     private int renderedBookHeight = -1;
+    private boolean mountedBazaarBody;
+    private long renderedNpcRevision = -1L;
+    private long renderedProfileRevision = -1L;
+    private int renderedQuoteQuantity = -1;
+    private double renderedSellTax = Double.NaN;
+    private boolean renderedQuoteBazaar;
+    private boolean renderedQuoteAllowSell;
+    private @Nullable ItemInfoTarget renderedQuoteTarget;
+    private Optional<LiveProductSnapshot> renderedQuoteLive = Optional.empty();
 
     public ItemInfoScreen(
         @Nullable Screen parent,
         BazaarData market,
+        Supplier<NpcItemCatalog> npcCatalog,
+        LongSupplier npcCatalogRevision,
+        Supplier<ProfileMode> profileMode,
+        LongSupplier profileModeRevision,
         ItemInfoSession session,
         ItemInfoConfig config,
         Runnable save,
         Supplier<List<TrackedOrderSnapshot>> trackedOrders,
         OrderBookHintConfig hints,
+        DoubleSupplier sellTaxPercent,
         String initialSearch,
         Tab initialTab
     ) {
         super(Component.literal("Item Info"));
         this.parent = parent;
         this.market = Objects.requireNonNull(market, "market");
+        this.npcCatalog = Objects.requireNonNull(npcCatalog, "npcCatalog");
+        this.npcCatalogRevision = Objects.requireNonNull(npcCatalogRevision, "npcCatalogRevision");
+        this.profileMode = Objects.requireNonNull(profileMode, "profileMode");
+        this.profileModeRevision = Objects.requireNonNull(profileModeRevision, "profileModeRevision");
         this.session = Objects.requireNonNull(session, "session");
         this.config = Objects.requireNonNull(config, "config");
         this.save = Objects.requireNonNull(save, "save");
         this.trackedOrders = Objects.requireNonNull(trackedOrders, "trackedOrders");
         this.hints = Objects.requireNonNull(hints, "hints");
+        this.sellTaxPercent = Objects.requireNonNull(sellTaxPercent, "sellTaxPercent");
         this.copyAndReturn = parent instanceof AbstractContainerScreen<?>;
         this.searchQuery = initialSearch == null ? "" : initialSearch;
         this.activeTab = initialTab == null ? Tab.OrderBook : initialTab;
-        this.searching = session.data().product() == null;
+        this.searching = session.data().target() == null;
+        this.renderedProfileRevision = this.profileModeRevision.getAsLong();
 
+        this.quotePanel = new DepthQuotePanel(Math.max(1, config.quoteQuantity), qty -> {
+            this.config.quoteQuantity = qty;
+            this.save.run();
+            this.dirty = true;
+        });
         this.bookTable = new OrderBookDepthTable(this::onPriceClicked);
         this.historyView = new HistoryView(config, save, session::range, session::refreshHistory);
-        this.session.historyVisible(!this.searching && this.activeTab == Tab.History);
+        this.session.historyVisible(this.canShowHistoryTab() && !this.searching && this.activeTab == Tab.History);
         this.session.onChanged(() -> this.dirty = true);
     }
 
@@ -190,6 +223,17 @@ public final class ItemInfoScreen extends UiScreen {
         this.ordersToggleButton.tooltip(Component.literal("Toggle order count column"));
         this.updateOrdersToggleStyle();
 
+        this.quoteToggleButton = UiKitButton.subtle("", () -> {
+            this.config.showDepthQuote = !this.config.showDepthQuote;
+            this.save.run();
+            this.updateQuoteToggleStyle();
+            this.mountActiveBody();
+            this.dirty = true;
+            this.refreshView();
+        });
+        this.quoteToggleButton.tooltip(Component.literal("Toggle quantity depth quote panel"));
+        this.updateQuoteToggleStyle();
+
         this.navRow = UiFlow.horizontal(UiSizing.fill(), UiSizing.fixed(UiTokens.density().controlHeight()))
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(6);
@@ -209,9 +253,10 @@ public final class ItemInfoScreen extends UiScreen {
         Objects.requireNonNull(this.uiHost()).ensureLayout();
         this.bodyHeight = this.bodySlot.height();
         this.headerRendered = false;
-        this.renderedHeaderProduct = null;
+        this.renderedHeaderTarget = null;
         this.renderedBookHeight = -1;
         this.renderedBookLive = Optional.empty();
+        this.renderedQuoteTarget = null;
         this.mountActiveBody();
         this.refreshView();
     }
@@ -233,13 +278,26 @@ public final class ItemInfoScreen extends UiScreen {
         }
     }
 
+    private boolean canShowBazaarViews() {
+        return this.session.bazaarAllowedForTarget();
+    }
+
+    private boolean canShowHistoryTab() {
+        return this.canShowBazaarViews();
+    }
+
     private void mountActiveBody() {
         var host = this.uiHost();
         if (host == null || this.bodySlot == null || this.navRow == null || this.searchToggleButton == null) {
             return;
         }
+        var data = this.session.data();
+        boolean hasTarget = data.target() != null;
+        boolean showBazaar = this.canShowBazaarViews();
+        this.mountedBazaarBody = showBazaar;
+
         boolean restoreTabFocus = !this.searching
-            && this.session.data().product() != null
+            && showBazaar
             && this.tabControl != null
             && host.focused() == this.tabControl;
         boolean keepKeyboardFocus = host.isKeyboardFocusVisible();
@@ -249,29 +307,32 @@ public final class ItemInfoScreen extends UiScreen {
         this.searchControls = null;
         this.bookScroll = null;
 
-        var data = this.session.data();
-        boolean hasProduct = data.product() != null;
         var palette = UiTokens.colors();
-        this.quotes.visible(!this.searching && hasProduct);
+        this.quotes.visible(!this.searching && showBazaar);
         if (this.footerRow != null) {
-            this.footerRow.visible(!this.searching && hasProduct);
+            this.footerRow.visible(!this.searching && hasTarget);
+        }
+        if (this.coflnetButton != null) {
+            this.coflnetButton.visible(showBazaar);
         }
         host.ensureLayout();
         this.bodyHeight = this.bodySlot.height();
-        this.searchToggleButton.message(Component.literal(this.searching && hasProduct ? "Back" : "Search")
+        this.searchToggleButton.message(Component.literal(this.searching && hasTarget ? "Back" : "Search")
             .withStyle(UiStyles.color(palette.textPrimary())));
 
-        if (this.searching || !hasProduct) {
-            this.navRow.child(new UiLabel(Component.literal("Find a Bazaar product"), palette.textSecondary()));
+        if (this.searching || !hasTarget) {
+            this.navRow.child(new UiLabel(
+                Component.literal("Find a Bazaar or SkyBlock item"), palette.textSecondary()));
             int resultHeight = Math.max(60, this.bodyHeight - 36);
-            this.searchControls = new ProductSearchControls(
+            this.searchControls = new ItemInfoSearchView(
                 this.market,
-                this::searchProducts,
+                this.npcCatalog,
+                this.npcCatalogRevision,
                 this.innerWidth,
                 resultHeight,
                 this.searchQuery,
                 value -> this.searchQuery = value,
-                product -> this.selectProduct(ProductIdentity.fromIndex(product)));
+                this::selectTarget);
             var controls = this.searchControls;
             this.bodySlot.child(controls);
             if (host.isCapturingMouse()) {
@@ -287,13 +348,30 @@ public final class ItemInfoScreen extends UiScreen {
             return;
         }
 
+        if (!showBazaar) {
+            this.navRow.child(new UiLabel(Component.literal("Item Details"), palette.textPrimary()));
+            var npcWrap = UiFlow.vertical(UiSizing.fill(), UiSizing.content())
+                .padding(UiInsets.of(4, 0, 0, 0))
+                .gap(6)
+                .child(this.quotePanel);
+            this.bookScroll = new UiScrollView(UiSizing.fill(), UiSizing.expand(), npcWrap)
+                .scrollbarThickness(UiTokens.density().scrollbarThickness());
+            this.bodySlot.child(this.bookScroll);
+            host.ensureLayout();
+            this.renderedQuoteTarget = null;
+            return;
+        }
+
         this.navRow.child(this.tabControl).child(UiFlow.spacer());
         if (this.activeTab == Tab.OrderBook) {
-            if (this.depthControl != null && this.ordersToggleButton != null) {
-                if (this.innerWidth >= 430) {
-                    this.navRow.child(this.depthControl).child(this.ordersToggleButton);
+            if (this.depthControl != null && this.ordersToggleButton != null && this.quoteToggleButton != null) {
+                if (this.innerWidth >= 460) {
+                    this.navRow.child(this.depthControl)
+                        .child(this.ordersToggleButton)
+                        .child(this.quoteToggleButton);
                 } else {
-                    var controlsRow = UiFlow.row(this.depthControl, this.ordersToggleButton)
+                    var controlsRow = UiFlow.row(
+                        this.depthControl, this.ordersToggleButton, this.quoteToggleButton)
                         .gap(6)
                         .margins(UiInsets.of(2, 4, 0, 0));
                     this.bodySlot.child(controlsRow);
@@ -301,14 +379,19 @@ public final class ItemInfoScreen extends UiScreen {
             }
             var bookWrap = UiFlow.vertical(UiSizing.fill(), UiSizing.content())
                 .padding(UiInsets.of(4, 0, 0, 0))
-                .horizontalAlignment(UiAlign.Horizontal.CENTER)
-                .child(this.bookTable);
+                .gap(6)
+                .horizontalAlignment(UiAlign.Horizontal.CENTER);
+            if (this.config.showDepthQuote) {
+                bookWrap.child(this.quotePanel);
+            }
+            bookWrap.child(this.bookTable);
             this.bookScroll = new UiScrollView(UiSizing.fill(), UiSizing.expand(), bookWrap)
                 .scrollbarThickness(UiTokens.density().scrollbarThickness());
             this.bodySlot.child(this.bookScroll);
             host.ensureLayout();
             this.renderedBookHeight = -1;
             this.renderedBookLive = Optional.empty();
+            this.renderedQuoteTarget = null;
         } else {
             var historyScroll = new UiScrollView(UiSizing.fill(), UiSizing.fill(), this.historyView)
                 .scrollbarThickness(UiTokens.density().scrollbarThickness());
@@ -319,24 +402,21 @@ public final class ItemInfoScreen extends UiScreen {
         }
     }
 
-    private ProductSearchControls.Results searchProducts(String query) {
-        var matches = this.market.searchIndexedProducts(query, SEARCH_LIMIT);
-        String hint = matches.isEmpty() && !query.isBlank() ? "No matching Bazaar products" : "";
-        return new ProductSearchControls.Results(matches, hint);
-    }
-
     private void toggleSearch() {
-        if (this.session.data().product() == null) {
+        if (this.session.data().target() == null) {
             return;
         }
         this.searching = !this.searching;
-        this.session.historyVisible(!this.searching && this.activeTab == Tab.History);
+        this.session.historyVisible(this.canShowHistoryTab() && !this.searching && this.activeTab == Tab.History);
         this.mountActiveBody();
         this.dirty = true;
         this.refreshView();
     }
 
     private void selectTab(Tab next) {
+        if (!this.canShowBazaarViews()) {
+            return;
+        }
         if (this.activeTab == next && !this.searching) {
             return;
         }
@@ -348,12 +428,12 @@ public final class ItemInfoScreen extends UiScreen {
         this.refreshView();
     }
 
-    private void selectProduct(ProductIdentity product) {
+    private void selectTarget(ItemInfoTarget target) {
         this.searching = false;
         this.copiedTicks = 0;
         this.bookTable.resetScroll();
-        this.session.select(product);
-        this.session.historyVisible(this.activeTab == Tab.History);
+        this.session.selectTarget(target);
+        this.session.historyVisible(this.canShowHistoryTab() && this.activeTab == Tab.History);
         this.mountActiveBody();
         this.dirty = true;
         this.refreshView();
@@ -376,7 +456,10 @@ public final class ItemInfoScreen extends UiScreen {
 
     private void openCoflnetLink() {
         var product = this.session.data().product();
-        if (product == null || product.bazaarProductId().isEmpty() || !this.session.isCurrent()) {
+        if (!this.canShowBazaarViews()
+            || product == null
+            || product.bazaarProductId().isEmpty()
+            || !this.session.isCurrent()) {
             return;
         }
         String id = product.bazaarProductId().orElseThrow();
@@ -394,6 +477,15 @@ public final class ItemInfoScreen extends UiScreen {
             .withStyle(UiStyles.color(this.config.showOrders ? palette.textPrimary() : palette.textMuted())));
     }
 
+    private void updateQuoteToggleStyle() {
+        if (this.quoteToggleButton == null) {
+            return;
+        }
+        var palette = UiTokens.colors();
+        this.quoteToggleButton.message(Component.literal("Quote")
+            .withStyle(UiStyles.color(this.config.showDepthQuote ? palette.textPrimary() : palette.textMuted())));
+    }
+
     @Override
     public void tick() {
         if (!this.session.isCurrent()) {
@@ -401,6 +493,12 @@ public final class ItemInfoScreen extends UiScreen {
             return;
         }
         super.tick();
+        long profileRev = this.profileModeRevision.getAsLong();
+        if (profileRev != this.renderedProfileRevision) {
+            this.renderedProfileRevision = profileRev;
+            this.session.refreshAccess();
+            this.dirty = true;
+        }
         boolean copiedExpired = this.copiedTicks > 0 && --this.copiedTicks == 0;
         boolean periodic = ++this.ageTicks >= 20;
         if (periodic) {
@@ -413,42 +511,91 @@ public final class ItemInfoScreen extends UiScreen {
 
     private void refreshView() {
         var data = this.session.data();
-        this.refreshHeader(data.product());
-        this.quotes.update(data.live().orElse(null), this.innerWidth < 460);
+        boolean showBazaar = this.canShowBazaarViews();
+        if (showBazaar != this.mountedBazaarBody) {
+            this.session.historyVisible(showBazaar && !this.searching && this.activeTab == Tab.History);
+            this.mountActiveBody();
+        }
+
+        this.refreshHeader(data.target());
+        if (showBazaar) {
+            this.quotes.update(data.live().orElse(null), this.session.sellAllowedForTarget(), this.innerWidth < 460);
+        }
         if (this.coflnetButton != null) {
-            this.coflnetButton.active(data.product() != null && data.product().bazaarProductId().isPresent());
+            this.coflnetButton
+                .active(showBazaar && data.product() != null && data.product().bazaarProductId().isPresent());
         }
         if (this.searchControls != null) {
             this.searchControls.refresh(false);
-        } else if (!this.searching && data.product() != null) {
+        } else if (!this.searching && data.target() != null) {
             int availHeight = this.bodyHeight;
-            if (this.activeTab == Tab.OrderBook) {
+            if (!showBazaar || (this.activeTab == Tab.OrderBook && this.config.showDepthQuote)) {
+                this.refreshQuotePanel(data, showBazaar);
+            }
+            if (showBazaar && this.activeTab == Tab.OrderBook) {
                 int bookHeight = this.bookScroll != null && this.bookScroll.height() > 0
                     ? this.bookScroll.height()
                     : availHeight;
                 this.refreshOrderBook(data, Math.max(60, bookHeight - 4));
-            } else {
+            } else if (showBazaar) {
                 this.historyView.update(data, this.innerWidth, availHeight);
             }
         }
-        this.updateStatus(data);
+        this.updateStatus(data, showBazaar);
         this.dirty = false;
     }
 
-    private void refreshHeader(@Nullable ProductIdentity product) {
+    private void refreshQuotePanel(ItemInfoSession.Data data, boolean showBazaar) {
+        long npcRev = this.npcCatalogRevision.getAsLong();
+        int qty = this.quotePanel.quantity();
+        double tax = this.sellTaxPercent.getAsDouble();
+        boolean allowSell = this.session.sellAllowedForTarget();
+        if (Objects.equals(this.renderedQuoteTarget, data.target())
+            && Objects.equals(this.renderedQuoteLive, data.live())
+            && this.renderedNpcRevision == npcRev
+            && this.renderedQuoteQuantity == qty
+            && this.renderedQuoteBazaar == showBazaar
+            && this.renderedQuoteAllowSell == allowSell
+            && Double.compare(this.renderedSellTax, tax) == 0) {
+            return;
+        }
+        this.renderedQuoteTarget = data.target();
+        this.renderedQuoteLive = data.live();
+        this.renderedNpcRevision = npcRev;
+        this.renderedQuoteQuantity = qty;
+        this.renderedQuoteBazaar = showBazaar;
+        this.renderedQuoteAllowSell = allowSell;
+        this.renderedSellTax = tax;
+        var catalog = this.npcCatalog.get();
+        boolean catalogLoaded = catalog != null && !catalog.isEmpty();
+        var metadata = catalogLoaded && data.target() != null
+            ? catalog.itemById(data.target().skyBlockId())
+            : Optional.<com.github.lutzluca.btrbz.data.npc.NpcItemMetadata>empty();
+        this.quotePanel.update(
+            data.target(), showBazaar, allowSell, catalogLoaded, data.live().orElse(null),
+            metadata, tax, this.innerWidth);
+    }
+
+    private void refreshHeader(@Nullable ItemInfoTarget target) {
         if (this.headerTitleSlot == null
-            || (this.headerRendered && Objects.equals(this.renderedHeaderProduct, product))) {
+            || (this.headerRendered && Objects.equals(this.renderedHeaderTarget, target))) {
             return;
         }
         this.headerRendered = true;
-        this.renderedHeaderProduct = product;
+        this.renderedHeaderTarget = target;
         this.headerTitleSlot.clearChildren();
-        if (product != null) {
-            this.market.productStack(product).ifPresent(stack -> this.headerTitleSlot.child(new UiItem(stack, 18)));
+        if (target != null) {
+            if (target.bazaarProduct() != null) {
+                this.market.productStack(target.bazaarProduct())
+                    .or(() -> Optional.ofNullable(target.fallbackStack()))
+                    .ifPresent(stack -> this.headerTitleSlot.child(new UiItem(stack, 18)));
+            } else if (target.fallbackStack() != null) {
+                this.headerTitleSlot.child(new UiItem(target.fallbackStack(), 18));
+            }
         }
-        var name = product == null
+        var name = target == null
             ? Component.literal("Item Info")
-            : UiStyles.productName(product.visualName());
+            : UiStyles.productName(target.displayName());
         var title = new UiLabel(
             name.copy().withStyle(style -> style.withBold(true)), UiTokens.colors().textPrimary());
         this.headerTitleSlot.child(title.horizontalSizing(UiSizing.expand()));
@@ -478,9 +625,21 @@ public final class ItemInfoScreen extends UiScreen {
     }
 
     private void updateStatus(ItemInfoSession.Data data) {
+        this.updateStatus(data, this.canShowBazaarViews());
+    }
+
+    private void updateStatus(ItemInfoSession.Data data, boolean showBazaar) {
         var palette = UiTokens.colors();
-        if (this.searching || data.product() == null) {
+        if (this.searching || data.target() == null) {
             this.statusLabel.text(Component.empty());
+            return;
+        }
+        if (!showBazaar) {
+            var mode = this.profileMode.get();
+            String message = data.target().isBazaarProduct() && mode.isRestricted()
+                ? "Bazaar data hidden in " + mode.label() + " mode"
+                : "Hypixel item metadata";
+            this.statusLabel.text(Component.literal(message).withColor(palette.textMuted()));
             return;
         }
         if (this.activeTab == Tab.History) {
@@ -529,14 +688,14 @@ public final class ItemInfoScreen extends UiScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (InputCompat.isEscapeKey(event) && this.searching && this.session.data().product() != null) {
+        if (InputCompat.isEscapeKey(event) && this.searching && this.session.data().target() != null) {
             this.toggleSearch();
             return true;
         }
         if (this.searchControls != null) {
             var selected = this.searchControls.selectionFor(event);
             if (selected != null) {
-                this.selectProduct(ProductIdentity.fromIndex(selected));
+                this.selectTarget(selected);
                 return true;
             }
         }

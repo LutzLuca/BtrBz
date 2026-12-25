@@ -4,12 +4,14 @@ import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
+import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
+import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
@@ -29,6 +31,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -56,6 +59,8 @@ public final class ItemInfoController implements AutoCloseable {
     };
 
     private final BazaarData market;
+    private final NpcPricingService npcPricing;
+    private final ProfileTracker profileTracker;
     private final CoflnetHistoryClient client;
     private final FeatureRuntime runtime;
     private final BazaarProductContext productContext;
@@ -63,24 +68,14 @@ public final class ItemInfoController implements AutoCloseable {
     private final Runnable save;
     private final TrackedOrderManager orders;
     private final Supplier<OrderBookHintConfig> hints;
+    private final DoubleSupplier sellTaxPercent;
     private final @Nullable KeyMapping openKey;
     private @Nullable ItemInfoSession session;
 
     public ItemInfoController(
         BazaarData market,
-        CoflnetHistoryClient client,
-        FeatureRuntime runtime,
-        BazaarProductContext productContext,
-        Supplier<ItemInfoConfig> config,
-        Runnable save,
-        TrackedOrderManager orders,
-        Supplier<OrderBookHintConfig> hints
-    ) {
-        this(market, client, runtime, productContext, config, save, orders, hints, true);
-    }
-
-    ItemInfoController(
-        BazaarData market,
+        NpcPricingService npcPricing,
+        ProfileTracker profileTracker,
         CoflnetHistoryClient client,
         FeatureRuntime runtime,
         BazaarProductContext productContext,
@@ -88,9 +83,29 @@ public final class ItemInfoController implements AutoCloseable {
         Runnable save,
         TrackedOrderManager orders,
         Supplier<OrderBookHintConfig> hints,
+        DoubleSupplier sellTaxPercent
+    ) {
+        this(market, npcPricing, profileTracker, client, runtime, productContext, config, save, orders, hints,
+            sellTaxPercent, true);
+    }
+
+    ItemInfoController(
+        BazaarData market,
+        NpcPricingService npcPricing,
+        ProfileTracker profileTracker,
+        CoflnetHistoryClient client,
+        FeatureRuntime runtime,
+        BazaarProductContext productContext,
+        Supplier<ItemInfoConfig> config,
+        Runnable save,
+        TrackedOrderManager orders,
+        Supplier<OrderBookHintConfig> hints,
+        DoubleSupplier sellTaxPercent,
         boolean registerHooks
     ) {
         this.market = Objects.requireNonNull(market, "market");
+        this.npcPricing = Objects.requireNonNull(npcPricing, "npcPricing");
+        this.profileTracker = Objects.requireNonNull(profileTracker, "profileTracker");
         this.client = Objects.requireNonNull(client, "client");
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         this.productContext = Objects.requireNonNull(productContext, "productContext");
@@ -98,6 +113,7 @@ public final class ItemInfoController implements AutoCloseable {
         this.save = Objects.requireNonNull(save, "save");
         this.orders = Objects.requireNonNull(orders, "orders");
         this.hints = Objects.requireNonNull(hints, "hints");
+        this.sellTaxPercent = Objects.requireNonNull(sellTaxPercent, "sellTaxPercent");
         if (registerHooks) {
             var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "item_info"));
             this.openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -141,7 +157,20 @@ public final class ItemInfoController implements AutoCloseable {
                 product = this.market.resolveProduct(stack, orderName.orElseThrow());
             }
         }
-        return this.isKnownProduct(product) && this.open(parent, product, "", ItemInfoScreen.Tab.OrderBook);
+        if (this.isKnownProduct(product)) {
+            return this.openTarget(parent, ItemInfoTarget.fromBazaar(product), "", ItemInfoScreen.Tab.OrderBook);
+        }
+        var customId = GameUtils.customDataId(stack)
+            .filter(id -> !"ENCHANTED_BOOK".equalsIgnoreCase(id) && !"ATTRIBUTE_SHARD".equalsIgnoreCase(id))
+            .orElse(null);
+        if (customId != null) {
+            var meta = this.npcPricing.items().itemById(customId).orElse(null);
+            if (meta != null) {
+                return this.openTarget(parent, ItemInfoTarget.fromNpcItem(meta, stack), "",
+                    ItemInfoScreen.Tab.OrderBook);
+            }
+        }
+        return false;
     }
 
     private boolean isKnownProduct(ProductIdentity product) {
@@ -169,18 +198,30 @@ public final class ItemInfoController implements AutoCloseable {
                 return;
             }
             String normalized = query == null ? "" : query.trim();
-            var product = this.market.resolveProductId(normalized.toUpperCase(Locale.ROOT))
-                .map(ProductIdentity::fromIndex)
-                .orElseGet(() -> normalized.isEmpty() ? null : this.market.resolveProductName(normalized));
-            if (product != null && product.bazaarProductId().isEmpty()) {
-                product = null;
+            ItemInfoTarget target = null;
+            if (!normalized.isEmpty()) {
+                var product = this.market.resolveProductId(normalized.toUpperCase(Locale.ROOT))
+                    .map(ProductIdentity::fromIndex)
+                    .orElseGet(() -> this.market.resolveProductName(normalized));
+                if (product.bazaarProductId().isPresent()) {
+                    target = ItemInfoTarget.fromBazaar(product);
+                }
+                if (target == null) {
+                    var meta = this.npcPricing.items().itemById(normalized.toUpperCase(Locale.ROOT))
+                        .or(() -> this.npcPricing.items().uniqueItemByName(normalized))
+                        .orElse(null);
+                    if (meta != null) {
+                        target = ItemInfoTarget.fromNpcItem(meta, null);
+                    }
+                }
             }
-            this.open(GameUtils.screen(), product, product == null ? normalized : "", ItemInfoScreen.Tab.OrderBook);
+            this.openTarget(GameUtils.screen(), target, target == null ? normalized : "", ItemInfoScreen.Tab.OrderBook);
         });
     }
 
     public boolean open(@Nullable Screen parent, IndexedProduct product) {
-        return this.open(parent, ProductIdentity.fromIndex(product), "", ItemInfoScreen.Tab.OrderBook);
+        return this.openTarget(parent, ItemInfoTarget.fromBazaar(ProductIdentity.fromIndex(product)), "",
+            ItemInfoScreen.Tab.OrderBook);
     }
 
     public @Nullable String unavailableReason() {
@@ -192,9 +233,9 @@ public final class ItemInfoController implements AutoCloseable {
             : "Item Info is available while BtrBz is running in SkyBlock.";
     }
 
-    private boolean open(
+    private boolean openTarget(
         @Nullable Screen parent,
-        @Nullable ProductIdentity product,
+        @Nullable ItemInfoTarget target,
         String initialSearch,
         ItemInfoScreen.Tab initialTab
     ) {
@@ -214,20 +255,26 @@ public final class ItemInfoController implements AutoCloseable {
                 && this.runtime.sessionGeneration() == generation
                 && minecraft.level == level
                 && minecraft.getConnection() == connection,
+            this.profileTracker::effectiveMode,
             minecraft::execute,
             Clock.systemUTC(),
             section.range);
-        if (product != null) {
-            this.session.select(product);
+        if (target != null) {
+            this.session.selectTarget(target);
         }
         GameUtils.setScreen(new ItemInfoScreen(
             parent,
             this.market,
+            this.npcPricing::items,
+            () -> this.npcPricing.changes().revision(),
+            this.profileTracker::effectiveMode,
+            () -> this.profileTracker.modeChanges().revision(),
             this.session,
             section,
             this.save,
             this.orders::currentOrders,
             this.hints.get(),
+            this.sellTaxPercent,
             initialSearch,
             initialTab));
         return true;
@@ -281,9 +328,12 @@ public final class ItemInfoController implements AutoCloseable {
 
         @Override
         public boolean matches(SlotView view) {
+            var opened = ItemInfoController.this.productContext.openedProduct();
+            boolean allowed = opened != null
+                && ItemInfoController.this.profileTracker.effectiveMode().canTradeOnBazaar(opened.productId());
             return hookEligible(
                 ItemInfoController.this.config.get().enabled,
-                ItemInfoController.this.productContext.openedProduct() != null,
+                allowed,
                 view.playerInventorySlot(),
                 view.slotIdx(),
                 view.getCurrInfo().getMenuType().orElse(null));

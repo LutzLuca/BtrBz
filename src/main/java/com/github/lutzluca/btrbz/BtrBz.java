@@ -434,13 +434,16 @@ public class BtrBz implements ClientModInitializer {
         this.coflnetClient = new CoflnetHistoryClient();
         this.itemInfoController = new ItemInfoController(
             this.bazaarData,
+            this.npcPricing,
+            this.profileTracker,
             this.coflnetClient,
             this.runtime,
             this.bazaarProductContext,
             () -> configStore.config().itemInfo,
             configStore::save,
             this.orderManager,
-            () -> configStore.config().orderBookHints);
+            () -> configStore.config().orderBookHints,
+            () -> configStore.config().tax);
         new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
             var screen = this.createAlertScreen(parent);
             screen.preselectProduct(product);

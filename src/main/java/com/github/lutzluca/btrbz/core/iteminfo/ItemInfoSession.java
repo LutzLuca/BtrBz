@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
@@ -14,23 +15,25 @@ import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * Owns one logical Item Info opening across screen resizes and tab switches.
  *
  * <p>Live market data updates through {@link BazaarData}; Coflnet history is fetched lazily
- * only when the History tab is visible.
+ * only when the History tab is visible for an accessible Bazaar product.
  */
 public final class ItemInfoSession implements AutoCloseable {
     private final BazaarData market;
     private final @Nullable CoflnetHistoryClient client;
     private final BooleanSupplier current;
+    private final Supplier<ProfileMode> profileMode;
     private final Consumer<Runnable> dispatch;
     private final Clock clock;
     private final Consumer<MarketSnapshot> marketListener = this::marketChanged;
 
-    private @Nullable ProductIdentity product;
+    private @Nullable ItemInfoTarget target;
     private Optional<LiveProductSnapshot> live = Optional.empty();
     private HistoryRange range;
     private HistoryQuery query;
@@ -55,9 +58,22 @@ public final class ItemInfoSession implements AutoCloseable {
         Clock clock,
         HistoryRange initialRange
     ) {
+        this(market, client, current, () -> ProfileMode.Normal, dispatch, clock, initialRange);
+    }
+
+    public ItemInfoSession(
+        BazaarData market,
+        @Nullable CoflnetHistoryClient client,
+        BooleanSupplier current,
+        Supplier<ProfileMode> profileMode,
+        Consumer<Runnable> dispatch,
+        Clock clock,
+        HistoryRange initialRange
+    ) {
         this.market = Objects.requireNonNull(market, "market");
         this.client = client;
         this.current = Objects.requireNonNull(current, "current");
+        this.profileMode = Objects.requireNonNull(profileMode, "profileMode");
         this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.range = initialRange == null ? HistoryRange.Week : initialRange;
@@ -77,7 +93,7 @@ public final class ItemInfoSession implements AutoCloseable {
         @Nullable Throwable failure
     ) {
         var session = new ItemInfoSession(market, null, () -> true, Runnable::run, Clock.systemUTC(), range);
-        session.product = product;
+        session.target = ItemInfoTarget.fromBazaar(product);
         session.live = live;
         session.query = query;
         session.historyValue = history;
@@ -95,9 +111,40 @@ public final class ItemInfoSession implements AutoCloseable {
         return !this.closed && this.current.getAsBoolean();
     }
 
+    public boolean bazaarAllowedForTarget() {
+        if (this.target == null || !this.target.isBazaarProduct()) {
+            return false;
+        }
+        var id = this.target.bazaarProduct().bazaarProductId().orElse(null);
+        return this.profileMode.get().canTradeOnBazaar(id);
+    }
+
+    public boolean sellAllowedForTarget() {
+        if (this.target == null || !this.target.isBazaarProduct()) {
+            return false;
+        }
+        var id = this.target.bazaarProduct().bazaarProductId().orElse(null);
+        return this.profileMode.get().canSellOnBazaar(id);
+    }
+
+    /** Re-evaluates Bazaar visibility after a profile mode change while the screen stays open. */
+    public void refreshAccess() {
+        if (!this.isCurrent()) {
+            return;
+        }
+        if (!this.bazaarAllowedForTarget()) {
+            this.live = Optional.empty();
+            this.resetHistory();
+        } else if (this.target != null && this.target.bazaarProduct() != null) {
+            this.live = this.market.liveProduct(this.target.bazaarProduct());
+            this.requestHistoryIfNeeded(false);
+        }
+        this.emit();
+    }
+
     public Data data() {
         return new Data(
-            this.product,
+            this.target,
             this.live,
             this.range,
             this.query,
@@ -106,17 +153,22 @@ public final class ItemInfoSession implements AutoCloseable {
     }
 
     public void select(ProductIdentity selected) {
+        this.selectTarget(ItemInfoTarget.fromBazaar(selected));
+    }
+
+    public void selectTarget(ItemInfoTarget selected) {
         if (!this.isCurrent()) {
             return;
         }
-        boolean sameProduct = this.product != null
-            && this.product.bazaarProductId().equals(selected.bazaarProductId());
-        this.product = selected;
-        if (!sameProduct) {
+        boolean same = this.target != null && this.target.sameTarget(selected);
+        this.target = selected;
+        if (!same) {
             this.resetHistory();
             this.query = this.range.query(this.clock.instant());
         }
-        this.live = this.market.liveProduct(selected);
+        this.live = this.bazaarAllowedForTarget() && selected.bazaarProduct() != null
+            ? this.market.liveProduct(selected.bazaarProduct())
+            : Optional.empty();
         this.requestHistoryIfNeeded(false);
         this.emit();
     }
@@ -160,11 +212,13 @@ public final class ItemInfoSession implements AutoCloseable {
     }
 
     private void requestHistoryIfNeeded(boolean refresh) {
+        var bazaarProduct = this.target == null ? null : this.target.bazaarProduct();
         if (!this.isCurrent()
             || !this.historyVisible
+            || !this.bazaarAllowedForTarget()
             || this.client == null
-            || this.product == null
-            || this.product.bazaarProductId().isEmpty()) {
+            || bazaarProduct == null
+            || bazaarProduct.bazaarProductId().isEmpty()) {
             return;
         }
         var targetQuery = this.query;
@@ -178,7 +232,7 @@ public final class ItemInfoSession implements AutoCloseable {
             this.cancelRequest();
         }
 
-        String productId = this.product.bazaarProductId().orElseThrow();
+        String productId = bazaarProduct.bazaarProductId().orElseThrow();
         long ticket = ++this.requestTicket;
         this.requestQuery = targetQuery;
         this.historyUpdating = true;
@@ -237,7 +291,10 @@ public final class ItemInfoSession implements AutoCloseable {
 
     private void marketChanged(MarketSnapshot snapshot) {
         if (this.isCurrent() && this.client != null) {
-            this.live = this.product == null ? Optional.empty() : snapshot.liveProduct(this.product);
+            var bazaarProduct = this.target == null ? null : this.target.bazaarProduct();
+            this.live = this.bazaarAllowedForTarget() && bazaarProduct != null
+                ? snapshot.liveProduct(bazaarProduct)
+                : Optional.empty();
             this.emit();
         }
     }
@@ -269,11 +326,15 @@ public final class ItemInfoSession implements AutoCloseable {
     ) {}
 
     public record Data(
-        @Nullable ProductIdentity product,
+        @Nullable ItemInfoTarget target,
         Optional<LiveProductSnapshot> live,
         HistoryRange range,
         HistoryQuery query,
         HistoryState history,
         long revision
-    ) {}
+    ) {
+        public @Nullable ProductIdentity product() {
+            return this.target == null ? null : this.target.bazaarProduct();
+        }
+    }
 }
