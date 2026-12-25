@@ -6,10 +6,13 @@ import com.github.lutzluca.btrbz.core.config.OptionGrouping;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionDescription;
 import dev.isxander.yacl3.api.OptionGroup;
+import dev.isxander.yacl3.api.controller.DoubleFieldControllerBuilder;
 import dev.isxander.yacl3.api.controller.DoubleSliderControllerBuilder;
 import net.minecraft.network.chat.Component;
 
 public class OrderProtectionConfig {
+
+    public static final double DEFAULT_INSTANT_BUY_WARNING_THRESHOLD = 10_000_000.0;
 
     public boolean enabled = true;
     public boolean showChatMessage = true;
@@ -20,6 +23,9 @@ public class OrderProtectionConfig {
     public double maxSellOfferUndercut = 15.0;
 
     public boolean blockUndercutOfOpposing = true;
+
+    public boolean warnInstantBuySpend = true;
+    public double instantBuyWarningThreshold = DEFAULT_INSTANT_BUY_WARNING_THRESHOLD;
 
     public Option.Builder<Boolean> createEnabledOption() {
         return Option
@@ -132,17 +138,48 @@ public class OrderProtectionConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
+    public Option.Builder<Boolean> createWarnInstantBuySpendOption() {
+        return Option
+            .<Boolean>createBuilder()
+            .name(Component.literal("Guard Large Instant Buys"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Block single-product Bazaar instant buys whose live server-quoted total meets or exceeds "
+                        + "your coin threshold."),
+                ConfigUi.note("Hold Ctrl while clicking to override."))))
+            .binding(true, () -> this.warnInstantBuySpend, val -> this.warnInstantBuySpend = val)
+            .controller(ConfigUi::createBooleanController);
+    }
+
+    public Option.Builder<Double> createInstantBuyWarningThresholdOption() {
+        return Option
+            .<Double>createBuilder()
+            .name(Component.literal("Instant-Buy Spend Limit (coins)"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Require holding Ctrl when an instant-buy slot's total cost is at or above this many coins."),
+                ConfigUi.example("10000000 blocks instant buys of 10M coins or more until you hold Ctrl."))))
+            .binding(
+                DEFAULT_INSTANT_BUY_WARNING_THRESHOLD,
+                () -> Math.max(1.0, this.instantBuyWarningThreshold),
+                val -> this.instantBuyWarningThreshold = Math.max(1.0, val))
+            .controller(opt -> DoubleFieldControllerBuilder.create(opt).min(1.0));
+    }
+
     public OptionGroup createGroup() {
         var undercutGroup = new OptionGrouping(this.createBlockUndercutPercentageOption()).addOptions(
             this.createMaxSellOfferUndercutOption(),
             this.createMaxBuyOrderUndercutOption());
+
+        var instantBuyGroup = new OptionGrouping(this.createWarnInstantBuySpendOption()).addOptions(
+            this.createInstantBuyWarningThresholdOption());
 
         var rootGroup = new OptionGrouping(this.createEnabledOption())
             .addOptions(
                 this.createShowChatMessageOption(),
                 this.createSoundOnBlockedOption(),
                 this.createBlockUndercutOfOpposingOption())
-            .addSubgroups(undercutGroup);
+            .addSubgroups(undercutGroup, instantBuyGroup);
 
         return OptionGroup
             .createBuilder()

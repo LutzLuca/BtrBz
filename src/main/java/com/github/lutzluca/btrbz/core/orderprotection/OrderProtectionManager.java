@@ -47,34 +47,42 @@ public class OrderProtectionManager {
         BazaarMenuType.BuyOrderConfirmation,
         BazaarMenuType.SellOfferConfirmation
     };
+    private static final BazaarMenuType[] INSTANT_BUY_MENUS = {
+        BazaarMenuType.InstaBuy,
+        BazaarMenuType.InstaBuyConfirmation
+    };
 
     private final BazaarData bazaarData;
     private final WeakHashMap<ItemStack, PendingOrderData> validationCache = new WeakHashMap<>();
     private final WeakHashMap<ItemStack, ValidationResult> validationFailureCache = new WeakHashMap<>();
+    private final WeakHashMap<ItemStack, InstantBuyCacheEntry> instantBuyCache = new WeakHashMap<>();
     private boolean hasValidationSettings;
     private boolean cachedEnabled;
     private boolean cachedBlockPercentage;
     private boolean cachedBlockOpposing;
     private double cachedMaxBuyPercentage;
     private double cachedMaxSellPercentage;
+    private boolean cachedWarnInstantBuy;
+    private double cachedInstantBuyThreshold;
 
     private @Nullable BiConsumer<ItemStack, Optional<PendingOrderData>> setOrderCallback = null;
 
     public OrderProtectionManager(BazaarData bazaarData) {
         this.bazaarData = bazaarData;
-        this.bazaarData.addListener(_ -> this.clearValidationCache());
-        this.bazaarData.addIndexChangeListener(this::clearValidationCache);
+        this.bazaarData.addListener(_ -> this.clearOrderValidationCache());
+        this.bazaarData.addIndexChangeListener(this::clearOrderValidationCache);
         SlotHookRegistry.register(new ConfirmationHook());
+        SlotHookRegistry.register(new InstantBuyHook());
 
         ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isMarketActive()) {
+            if (!BtrBz.isRunning()) {
                 return;
             }
             if (!ConfigStore.get().config().orderProtection.enabled) {
                 return;
             }
 
-            var validation = this.getValidationResult(stack).orElse(null);
+            var validation = this.getTooltipValidationResult(stack).orElse(null);
             if (validation == null) {
                 return;
             }
@@ -131,9 +139,14 @@ public class OrderProtectionManager {
         }
     }
 
-    private void clearValidationCache() {
+    private void clearOrderValidationCache() {
         this.validationCache.clear();
         this.validationFailureCache.clear();
+    }
+
+    private void clearAllValidationCaches() {
+        this.clearOrderValidationCache();
+        this.instantBuyCache.clear();
     }
 
     private void invalidateChangedSettings() {
@@ -143,18 +156,22 @@ public class OrderProtectionManager {
             || this.cachedBlockPercentage != cfg.blockUndercutPercentage
             || this.cachedBlockOpposing != cfg.blockUndercutOfOpposing
             || Double.compare(this.cachedMaxBuyPercentage, cfg.maxBuyOrderUndercut) != 0
-            || Double.compare(this.cachedMaxSellPercentage, cfg.maxSellOfferUndercut) != 0) {
-            this.clearValidationCache();
+            || Double.compare(this.cachedMaxSellPercentage, cfg.maxSellOfferUndercut) != 0
+            || this.cachedWarnInstantBuy != cfg.warnInstantBuySpend
+            || Double.compare(this.cachedInstantBuyThreshold, cfg.instantBuyWarningThreshold) != 0) {
+            this.clearAllValidationCaches();
             this.hasValidationSettings = true;
             this.cachedEnabled = cfg.enabled;
             this.cachedBlockPercentage = cfg.blockUndercutPercentage;
             this.cachedBlockOpposing = cfg.blockUndercutOfOpposing;
             this.cachedMaxBuyPercentage = cfg.maxBuyOrderUndercut;
             this.cachedMaxSellPercentage = cfg.maxSellOfferUndercut;
+            this.cachedWarnInstantBuy = cfg.warnInstantBuySpend;
+            this.cachedInstantBuyThreshold = cfg.instantBuyWarningThreshold;
         }
     }
 
-    private Optional<ValidationResult> getValidationResult(ItemStack stack) {
+    private Optional<ValidationResult> getOrderValidationResult(ItemStack stack) {
         if (this.validationCache.isEmpty() && this.validationFailureCache.isEmpty()) {
             return Optional.empty();
         }
@@ -164,6 +181,26 @@ public class OrderProtectionManager {
             return Optional.of(pending.validationResult());
         }
         return Optional.ofNullable(this.validationFailureCache.get(stack));
+    }
+
+    private Optional<ValidationResult> getInstantBuyWarning(ItemStack stack) {
+        if (this.instantBuyCache.isEmpty()) {
+            return Optional.empty();
+        }
+        this.invalidateChangedSettings();
+        var cached = this.instantBuyCache.get(stack);
+        return cached == null ? Optional.empty() : Optional.ofNullable(cached.warning());
+    }
+
+    private Optional<ValidationResult> getTooltipValidationResult(ItemStack stack) {
+        var instantBuy = this.getInstantBuyWarning(stack);
+        if (instantBuy.isPresent()) {
+            return instantBuy;
+        }
+        if (!BtrBz.isMarketActive()) {
+            return Optional.empty();
+        }
+        return this.getOrderValidationResult(stack);
     }
 
     private void dispatchSetOrder(ItemStack stack, Optional<PendingOrderData> data) {
@@ -223,13 +260,100 @@ public class OrderProtectionManager {
         }
     }
 
+    private void evaluateInstantBuySlot(SlotView view, ItemStack rawStack, boolean allowCached) {
+        this.invalidateChangedSettings();
+        if (rawStack.isEmpty()) {
+            return;
+        }
+        var menu = view.getCurrInfo().getMenuType().orElse(null);
+        int slotIdx = view.slotIdx();
+        boolean playerInv = view.playerInventorySlot();
+        String title = rawStack.getHoverName().getString();
+        var lore = GameUtils.getLore(rawStack);
+        if (allowCached) {
+            var cached = this.instantBuyCache.get(rawStack);
+            if (cached != null && cached.matches(menu, slotIdx, playerInv, title, lore)) {
+                return;
+            }
+        }
+        var cfg = ConfigStore.get().config().orderProtection;
+        var warning = InstantBuyGuard.evaluate(menu, slotIdx, playerInv, title, lore, cfg).orElse(null);
+        this.instantBuyCache.put(rawStack, new InstantBuyCacheEntry(menu, slotIdx, playerInv, title, lore, warning));
+    }
+
     public Optional<Pair<ValidationResult, Boolean>> getVisualOrderInfo(ItemStack stack) {
         if (!ConfigStore.get().config().orderProtection.enabled) {
             return Optional.empty();
         }
 
-        return this.getValidationResult(stack)
+        return this.getOrderValidationResult(stack)
             .map(data -> Pair.of(data, data.protect() && Minecraft.getInstance().hasControlDown()));
+    }
+
+    public Optional<Pair<ValidationResult, Boolean>> getVisualInstantBuyInfo(ItemStack stack) {
+        var cfg = ConfigStore.get().config().orderProtection;
+        if (!cfg.enabled || !cfg.warnInstantBuySpend) {
+            return Optional.empty();
+        }
+
+        return this.getInstantBuyWarning(stack)
+            .map(data -> Pair.of(data, data.protect() && Minecraft.getInstance().hasControlDown()));
+    }
+
+    public final class InstantBuyHook implements DisplaySlotHook {
+
+        private InstantBuyHook() {}
+
+        @Override
+        public boolean requiresMarketData() {
+            return false;
+        }
+
+        @Override
+        public Set<BazaarMenuType> displayMenus() {
+            return Set.of(INSTANT_BUY_MENUS);
+        }
+
+        @Override
+        public int displaySlotIndex() {
+            return -1;
+        }
+
+        @Override
+        public boolean matches(SlotView view) {
+            return InstantBuyGuard.isEligibleSlot(
+                view.getCurrInfo().getMenuType().orElse(null),
+                view.slotIdx(),
+                view.playerInventorySlot());
+        }
+
+        @Override
+        public ItemStack createDisplayStack(SlotRenderContext ctx) {
+            var cfg = ConfigStore.get().config().orderProtection;
+            if (cfg.enabled && cfg.warnInstantBuySpend) {
+                OrderProtectionManager.this.evaluateInstantBuySlot(ctx.view(), ctx.view().getRawStack(), true);
+            }
+            return ctx.view().getRawStack();
+        }
+
+        @Override
+        public SlotClickResult onClick(SlotClickContext ctx) {
+            var cfg = ConfigStore.get().config().orderProtection;
+            if (!BtrBz.isRunning() || !cfg.enabled || !cfg.warnInstantBuySpend) {
+                return SlotClickResult.Pass;
+            }
+            var stack = ctx.view().getRawStack();
+            OrderProtectionManager.this.evaluateInstantBuySlot(ctx.view(), stack, false);
+            var warning = OrderProtectionManager.this.getInstantBuyWarning(stack).orElse(null);
+            if (warning != null && warning.protect() && !ctx.modifiers().controlDown()) {
+                if (cfg.showChatMessage) {
+                    Notifier.sendBlockedOrderMessage(warning);
+                }
+                SoundUtil.playSoundIf(cfg.soundOnBlocked, SoundEvents.VILLAGER_NO, 0.6f, 1);
+                return SlotClickResult.Consume;
+            }
+            return SlotClickResult.Pass;
+        }
     }
 
     public final class ConfirmationHook implements DisplaySlotHook {
@@ -273,7 +397,7 @@ public class OrderProtectionManager {
             OrderProtectionManager.this.validationFailureCache.remove(stack);
             OrderProtectionManager.this.validateConfirmationStack(stack);
 
-            var validation = OrderProtectionManager.this.getValidationResult(stack)
+            var validation = OrderProtectionManager.this.getOrderValidationResult(stack)
                 .orElseGet(() -> {
                     log.warn("No cached validation for confirmation item");
                     return new ValidationUnavailable(VALIDATION_UNAVAILABLE_REASON);
@@ -288,6 +412,29 @@ public class OrderProtectionManager {
             }
 
             return SlotClickResult.Pass;
+        }
+    }
+
+    private record InstantBuyCacheEntry(
+        @Nullable BazaarMenuType menu,
+        int slotIdx,
+        boolean playerInventorySlot,
+        String title,
+        List<String> lore,
+        @Nullable ValidationResult warning
+    ) {
+        boolean matches(
+            @Nullable BazaarMenuType otherMenu,
+            int otherSlotIdx,
+            boolean otherPlayerInventorySlot,
+            String otherTitle,
+            List<String> otherLore
+        ) {
+            return this.menu == otherMenu
+                && this.slotIdx == otherSlotIdx
+                && this.playerInventorySlot == otherPlayerInventorySlot
+                && this.title.equals(otherTitle)
+                && this.lore.equals(otherLore);
         }
     }
 
@@ -381,13 +528,30 @@ public class OrderProtectionManager {
     }
 
     public sealed interface ValidationResult
-        permits Allowed, SpreadCrossing, PercentageExceeded, ValidationUnavailable {
+        permits Allowed, SpreadCrossing, PercentageExceeded, ValidationUnavailable, InstantBuySpendExceeded {
 
         default boolean protect() {
             return !(this instanceof Allowed);
         }
 
         List<Component> reasonLines();
+    }
+
+    public record InstantBuySpendExceeded(
+        double totalCoins,
+        double thresholdCoins,
+        String slotLabel
+    ) implements ValidationResult {
+
+        @Override
+        public List<Component> reasonLines() {
+            int totalPlaces = Math.rint(this.totalCoins) == this.totalCoins ? 0 : 1;
+            int thresholdPlaces = Math.rint(this.thresholdCoins) == this.thresholdCoins ? 0 : 1;
+            return List.of(Component.literal(String.format(
+                "Instant buy total of %s coins meets or exceeds your %s coins limit.",
+                Utils.formatDecimal(this.totalCoins, totalPlaces, true),
+                Utils.formatDecimal(this.thresholdCoins, thresholdPlaces, true))));
+        }
     }
 
     record Allowed() implements ValidationResult {
