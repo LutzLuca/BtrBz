@@ -22,6 +22,8 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager;
 import com.github.lutzluca.btrbz.core.orderdisplay.ClaimableOrderIndicator;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInformation;
+import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
+import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
 import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.core.commands.Commands;
@@ -132,6 +134,7 @@ public class BtrBz implements ClientModInitializer {
     private ProfileConfig profileConfig;
     private ProfileTracker profileTracker;
     private BoosterCookieTracker boosterCookieTracker;
+    private NeuRepositoryClient neuRepositoryClient;
     private BazaarData bazaarData;
     private NpcPricingService npcPricing;
     private TrackedOrderManager orderManager;
@@ -279,7 +282,8 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
-        this.bazaarData = new BazaarData();
+        this.neuRepositoryClient = new NeuRepositoryClient();
+        this.bazaarData = new BazaarData(new ConversionIndexService(this.neuRepositoryClient));
         this.npcPricing = new NpcPricingService(
             FabricLoader.getInstance().getConfigDir().resolve(MOD_ID),
             Minecraft.getInstance()::execute,
@@ -566,8 +570,10 @@ public class BtrBz implements ClientModInitializer {
             configStore.save();
             configStore.flushSync();
             this.bazaarPoller.close();
+            this.bazaarData.close();
             this.coflnetClient.close();
             this.npcPricing.close();
+            this.neuRepositoryClient.close();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             this.lastLegacyPromptProfileId = null;

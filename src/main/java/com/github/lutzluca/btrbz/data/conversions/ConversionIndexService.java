@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.data.ConversionEvent;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductCatalog;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
+import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -12,11 +13,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import lombok.Getter;
@@ -29,14 +32,18 @@ import org.jetbrains.annotations.Nullable;
 
 @Slf4j
 @Accessors(fluent = true)
-public final class ConversionIndexService implements ProductCatalog {
+public final class ConversionIndexService implements ProductCatalog, AutoCloseable {
 
     private final ProductResolver resolver;
     private final ProductStackResolver stackResolver;
+    private final @Nullable NeuRepositoryClient sharedNeuClient;
+    private final Object neuClientLock = new Object();
+    private volatile @Nullable NeuRepositoryClient ownedNeuClient;
     private final List<Runnable> indexChangeListeners = new ArrayList<>();
     private final List<Consumer<ConversionEvent>> conversionEventListeners = new ArrayList<>();
     private final AtomicBoolean initialLoadQueued = new AtomicBoolean(false);
     private final AtomicBoolean refreshInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean closed = new AtomicBoolean(false);
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
         var thread = new Thread(runnable, "btrbz-conversion-io");
         thread.setDaemon(true);
@@ -68,39 +75,71 @@ public final class ConversionIndexService implements ProductCatalog {
     ) {}
 
     public ConversionIndexService() {
-        this(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable);
+        this(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable, null);
+    }
+
+    public ConversionIndexService(NeuRepositoryClient neuClient) {
+        this(
+            ConversionIndex.empty(),
+            ConversionStatus.IndexLoadSource.Unavailable,
+            Objects.requireNonNull(neuClient, "neuClient"));
     }
 
     public ConversionIndexService(ConversionIndex initialIndex) {
-        this(initialIndex, ConversionStatus.IndexLoadSource.Unavailable);
+        this(initialIndex, ConversionStatus.IndexLoadSource.Unavailable, null);
     }
 
-    private ConversionIndexService(ConversionIndex initialIndex, ConversionStatus.IndexLoadSource source) {
+    private ConversionIndexService(
+        ConversionIndex initialIndex,
+        ConversionStatus.IndexLoadSource source,
+        @Nullable NeuRepositoryClient sharedNeuClient
+    ) {
         this.currentIndex = ConversionIndex.empty();
         this.activeLoadSource = ConversionStatus.IndexLoadSource.Unavailable;
+        this.sharedNeuClient = sharedNeuClient;
         this.resolver = new ProductResolver(this);
         this.stackResolver = new ProductStackResolver(this);
         this.applyIndex(initialIndex, source);
     }
 
     public void loadConversionIndex() {
-        if (!this.initialLoadQueued.compareAndSet(false, true)) {
+        if (this.closed.get() || !this.initialLoadQueued.compareAndSet(false, true)) {
             return;
         }
-        this.ioExecutor.execute(() -> {
-            InitialLoadOutcome outcome;
-            try {
-                var loaded = ConversionLoader.loadSync();
-                if (this.ioIndex == null) {
-                    this.ioIndex = loaded.index();
+        try {
+            this.ioExecutor.execute(() -> {
+                if (this.closed.get()) {
+                    return;
                 }
-                outcome = new InitialLoadOutcome.Loaded(loaded);
-            } catch (Exception err) {
-                outcome = new InitialLoadOutcome.Failed(err);
+                InitialLoadOutcome outcome;
+                try {
+                    var loaded = ConversionLoader.loadSync();
+                    if (this.ioIndex == null) {
+                        this.ioIndex = loaded.index();
+                    }
+                    outcome = new InitialLoadOutcome.Loaded(loaded);
+                } catch (Exception err) {
+                    outcome = new InitialLoadOutcome.Failed(err);
+                }
+                var finalOutcome = outcome;
+                try {
+                    Minecraft.getInstance().execute(() -> {
+                        if (this.closed.get()) {
+                            return;
+                        }
+                        this.applyInitialLoadResult(finalOutcome);
+                    });
+                } catch (RuntimeException err) {
+                    this.initialLoadQueued.set(false);
+                    log.error("Failed to dispatch initial conversion index load to client thread", err);
+                }
+            });
+        } catch (RejectedExecutionException _) {
+            this.initialLoadQueued.set(false);
+            if (!this.closed.get()) {
+                log.debug("Conversion index initial load task rejected during shutdown");
             }
-            var finalOutcome = outcome;
-            Minecraft.getInstance().execute(() -> this.applyInitialLoadResult(finalOutcome));
-        });
+        }
     }
 
     void applyInitialLoadResult(InitialLoadOutcome result) {
@@ -141,6 +180,9 @@ public final class ConversionIndexService implements ProductCatalog {
 
     @Override
     public boolean refreshConversionIndex(boolean manual, boolean force) {
+        if (this.closed.get()) {
+            return false;
+        }
         if (!manual) {
             this.loadConversionIndex();
         }
@@ -159,34 +201,56 @@ public final class ConversionIndexService implements ProductCatalog {
             this.currentIndex.builderVersion(),
             this.currentIndex.neuCommit().orElse("unknown"));
 
-        this.ioExecutor.execute(() -> {
-            RemoteRefreshResult refresh = null;
-            ConversionRefreshException failure = null;
-            try {
-                refresh = this.prepareRemoteRefresh(force);
-            } catch (ConversionRefreshException err) {
-                failure = err;
-            } catch (Throwable err) {
-                failure = toRefreshException(unwrapCause(err));
-            }
-            var completedRefresh = refresh;
-            var completedFailure = failure;
-            Minecraft.getInstance().execute(() -> {
-                try {
-                    if (completedFailure == null) {
-                        this.applyRemoteRefresh(completedRefresh, manual);
-                    } else {
-                        this.handleRefreshFailure(completedFailure, manual);
-                    }
-                } finally {
+        try {
+            this.ioExecutor.execute(() -> {
+                if (this.closed.get()) {
                     this.refreshInFlight.set(false);
-                    log.info(
-                        "Finished Bazaar conversion refresh (manual={}, result={})",
-                        manual,
-                        completedFailure == null ? "success" : "failure");
+                    return;
+                }
+                RemoteRefreshResult refresh = null;
+                ConversionRefreshException failure = null;
+                try {
+                    refresh = this.prepareRemoteRefresh(force, manual);
+                } catch (ConversionRefreshException err) {
+                    failure = err;
+                } catch (Throwable err) {
+                    failure = toRefreshException(unwrapCause(err));
+                }
+                var completedRefresh = refresh;
+                var completedFailure = failure;
+                try {
+                    Minecraft.getInstance().execute(() -> {
+                        try {
+                            if (this.closed.get()) {
+                                return;
+                            }
+                            if (completedFailure == null) {
+                                this.applyRemoteRefresh(completedRefresh, manual);
+                            } else {
+                                this.handleRefreshFailure(completedFailure, manual);
+                            }
+                        } finally {
+                            this.refreshInFlight.set(false);
+                            if (!this.closed.get()) {
+                                log.info(
+                                    "Finished Bazaar conversion refresh (manual={}, result={})",
+                                    manual,
+                                    completedFailure == null ? "success" : "failure");
+                            }
+                        }
+                    });
+                } catch (RuntimeException err) {
+                    this.refreshInFlight.set(false);
+                    log.error("Failed to dispatch Bazaar conversion refresh result to client thread", err);
                 }
             });
-        });
+        } catch (RejectedExecutionException _) {
+            this.refreshInFlight.set(false);
+            if (!this.closed.get()) {
+                log.debug("Bazaar conversion refresh task rejected during shutdown");
+            }
+            return false;
+        }
         return true;
     }
 
@@ -334,11 +398,16 @@ public final class ConversionIndexService implements ProductCatalog {
         return this.currentIndex;
     }
 
-    private RemoteRefreshResult prepareRemoteRefresh(boolean allowPartial) throws ConversionRefreshException {
+    private RemoteRefreshResult prepareRemoteRefresh(
+        boolean allowPartial,
+        boolean bypassCommitTtl
+    ) throws ConversionRefreshException {
         var build = RemoteNeuConversionIndexBuilder.build(
             this.baseIndexForRemoteRefresh(),
+            this.neuClient(),
             SharedConstants.getCurrentVersion().dataVersion().version(),
-            allowPartial);
+            allowPartial,
+            bypassCommitTtl);
         if (!build.changed()) {
             return new RemoteRefreshResult(build.index(), false, Optional.empty());
         }
@@ -355,6 +424,44 @@ public final class ConversionIndexService implements ProductCatalog {
         }
 
         return new RemoteRefreshResult(build.index(), true, persistFailure);
+    }
+
+    private NeuRepositoryClient neuClient() throws ConversionRefreshException {
+        if (this.sharedNeuClient != null) {
+            return this.sharedNeuClient;
+        }
+        var existing = this.ownedNeuClient;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (this.neuClientLock) {
+            if (this.closed.get()) {
+                throw new ConversionRefreshException(
+                    ConversionRefreshException.Phase.NeuCommit,
+                    "Conversion index service is closed");
+            }
+            if (this.ownedNeuClient == null) {
+                this.ownedNeuClient = new NeuRepositoryClient();
+            }
+            return this.ownedNeuClient;
+        }
+    }
+
+    @Override
+    public void close() {
+        @Nullable
+        NeuRepositoryClient ownedToClose;
+        synchronized (this.neuClientLock) {
+            if (!this.closed.compareAndSet(false, true)) {
+                return;
+            }
+            ownedToClose = this.ownedNeuClient;
+            this.ownedNeuClient = null;
+        }
+        this.ioExecutor.shutdownNow();
+        if (ownedToClose != null) {
+            ownedToClose.close();
+        }
     }
 
     void applyRemoteRefresh(RemoteRefreshResult result, boolean manual) {

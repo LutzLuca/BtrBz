@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.data.conversions;
 import com.github.lutzluca.btrbz.data.BoundedHttpStreams;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -22,6 +21,7 @@ final class BazaarCatalogClient {
 
     private static final URI HYPIXEL_BAZAAR_URI = URI.create("https://api.hypixel.net/v2/skyblock/bazaar");
     private static final Duration JSON_REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration JSON_BODY_TIMEOUT = Duration.ofSeconds(20);
     private static final long MAX_JSON_RESPONSE_BYTES = 32L * 1024 * 1024;
 
     private BazaarCatalogClient() {}
@@ -30,21 +30,30 @@ final class BazaarCatalogClient {
         try {
             var req = jsonRequest(HYPIXEL_BAZAAR_URI).GET().build();
             var resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                try (var _ = resp.body()) {
-                    // Drain/close response stream before throwing.
+            try (var rawBody = resp.body()) {
+                if (resp.statusCode() != 200) {
+                    throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
                 }
-                throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
-            }
-            try (
-                var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES);
-                var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
-            ) {
-                var catalog = parseBazaarCatalogStream(reader);
-                if (catalog.activeProductIds().isEmpty()) {
-                    throw new IOException("Hypixel Bazaar response contained no active products");
+                var deadline = BoundedHttpStreams.armBodyDeadline(rawBody, JSON_BODY_TIMEOUT);
+                try (
+                    var stream = openBoundedResponseStream(rawBody, resp.headers(), MAX_JSON_RESPONSE_BYTES);
+                    var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+                ) {
+                    var catalog = parseBazaarCatalogStream(reader);
+                    if (catalog.activeProductIds().isEmpty()) {
+                        throw new IOException("Hypixel Bazaar response contained no active products");
+                    }
+                    return catalog;
+                } catch (IOException | RuntimeException err) {
+                    if (deadline.timedOut()) {
+                        throw new IOException(
+                            "Timed out reading Hypixel Bazaar response body after " + deadline.timeoutMs() + " ms",
+                            err);
+                    }
+                    throw err;
+                } finally {
+                    deadline.close();
                 }
-                return catalog;
             }
         } catch (InterruptedException err) {
             Thread.currentThread().interrupt();
@@ -55,37 +64,6 @@ final class BazaarCatalogClient {
         } catch (IOException | RuntimeException err) {
             throw new ConversionRefreshException(
                 ConversionRefreshException.Phase.HypixelBazaar, err.getMessage(), err);
-        }
-    }
-
-    static String fetchJsonString(
-        HttpClient httpClient,
-        URI uri,
-        ConversionRefreshException.Phase phase
-    ) throws IOException {
-        try {
-            var req = jsonRequest(uri).GET().build();
-            var resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                try (var _ = resp.body()) {
-                    // Drain/close response stream before throwing.
-                }
-                throw new IOException("Request failed for " + uri + ": HTTP " + resp.statusCode());
-            }
-            try (var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES)) {
-                var out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int read;
-                while ((read = stream.read(buf)) >= 0) {
-                    out.write(buf, 0, read);
-                }
-                return out.toString(StandardCharsets.UTF_8);
-            }
-        } catch (InterruptedException err) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while fetching " + uri, err);
-        } catch (IOException err) {
-            throw new IOException(phase + " request failed: " + err.getMessage(), err);
         }
     }
 
