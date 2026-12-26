@@ -169,4 +169,38 @@ final class BazaarOrderActionsTest {
         Assertions.assertNull(actions.remainingOrderAmount());
         Assertions.assertNotNull(actions.activeReopenShortcut());
     }
+
+    @Test
+    void inactiveRemoteAccessSuppressesReopenAndClearsPendingWhileKeepingCopyRemaining() {
+        var config = new OrderActionsConfig();
+        config.reopenBazaar = true;
+        var running = new AtomicBoolean(true);
+        var remoteAccess = new AtomicBoolean(true);
+        var actions = new BazaarOrderActions(
+            () -> config,
+            running::get,
+            remoteAccess::get,
+            (stack, product) -> new CancelledOrderContext(ItemStack.EMPTY, product),
+            false);
+        var product = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
+        var copied = new AtomicInteger(-1);
+
+        actions.observeAcceptedConfirmation();
+        remoteAccess.set(false);
+        actions.onRemoteAccessChanged(false);
+        Assertions.assertFalse(actions.consumePendingReopen());
+
+        actions.observeAcceptedConfirmation();
+        remoteAccess.set(true);
+        Assertions.assertFalse(actions.consumePendingReopen(),
+            "Confirmation observed while remote access was inactive must not arm a pending reopen");
+
+        // Cancelling and copying remaining still works without a Booster Cookie.
+        remoteAccess.set(false);
+        actions.observeAcceptedOrderClick(
+            new OrderInfo.UnfilledOrderInfo(product, "Enchanted Diamond", OrderType.Buy, 64, 10.0, 14, 0, 0),
+            ItemStack.EMPTY);
+        actions.onCancelOrderConfirmed(true, copied::set);
+        Assertions.assertEquals(50, copied.get());
+    }
 }

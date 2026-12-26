@@ -72,17 +72,18 @@ final class BookmarksWidgetView implements
         boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(
             BazaarBookmarkRowComponent.HEIGHT, bookmarks.size(), viewportHeight);
         boolean manual = config.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
+        boolean canOpen = data.remoteAccessAvailable();
 
         this.list.reorderable(manual, manual
             ? (key, index) -> actions.accept(new Action.Reorder(key, index))
             : null);
-        this.list.onItemClick(manual ? (key, _) -> actions.accept(new Action.Open(key)) : null);
+        this.list.onItemClick(manual && canOpen ? (key, _) -> actions.accept(new Action.Open(key)) : null);
         this.list.reconcile(
             bookmarks,
             BookmarksWidgetData.Bookmark::productId,
             (bookmark, _) -> new BazaarBookmarkRowComponent(
-                this.list, bookmark, config, true, reserveScrollbarSpace, actions),
-            (row, bookmark, _) -> row.update(bookmark, config, true, reserveScrollbarSpace, actions),
+                this.list, bookmark, config, true, canOpen, reserveScrollbarSpace, actions),
+            (row, bookmark, _) -> row.update(bookmark, config, true, canOpen, reserveScrollbarSpace, actions),
             viewportHeight,
             true);
 

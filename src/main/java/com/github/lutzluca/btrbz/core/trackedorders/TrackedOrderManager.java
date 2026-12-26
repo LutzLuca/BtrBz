@@ -7,6 +7,7 @@ import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.OrderSh
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.BucketEvaluation;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.BucketState;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.GroupKey;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage.OrderFilled;
@@ -37,11 +38,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 @Slf4j
@@ -57,6 +60,7 @@ public class TrackedOrderManager {
     private final Supplier<OrderManagerConfig> config;
     private final Clock clock;
     private final NotificationSink notificationSink;
+    private final BooleanSupplier remoteBazaarAccess;
 
     private final List<TrackedOrder> trackedOrders = new ArrayList<>();
     private final List<TrackedOrder> displayOrders = new ArrayList<>();
@@ -85,11 +89,29 @@ public class TrackedOrderManager {
     private Consumer<List<OrderInfo>> onSyncCompletedCallback = _ -> {};
 
     public TrackedOrderManager(BazaarData bazaarData) {
-        this(bazaarData, () -> ConfigStore.get().config().trackedOrders);
+        this(bazaarData, () -> ConfigStore.get().config().trackedOrders, () -> true);
+    }
+
+    public TrackedOrderManager(BazaarData bazaarData, BooleanSupplier remoteBazaarAccess) {
+        this(bazaarData, () -> ConfigStore.get().config().trackedOrders, remoteBazaarAccess);
     }
 
     public TrackedOrderManager(BazaarData bazaarData, Supplier<OrderManagerConfig> config) {
-        this(bazaarData, config, Clock.systemUTC(), TrackedOrderNotifications::notifyTransition);
+        this(bazaarData, config, () -> true);
+    }
+
+    public TrackedOrderManager(
+        BazaarData bazaarData,
+        Supplier<OrderManagerConfig> config,
+        BooleanSupplier remoteBazaarAccess
+    ) {
+        this(
+            bazaarData,
+            config,
+            Clock.systemUTC(),
+            (key, orders, prev, curr, data, cfg) -> TrackedOrderNotifications.notifyTransition(
+                key, orders, prev, curr, data, cfg, remoteBazaarAccess.getAsBoolean()),
+            remoteBazaarAccess);
     }
 
     TrackedOrderManager(
@@ -98,10 +120,21 @@ public class TrackedOrderManager {
         Clock clock,
         NotificationSink notificationSink
     ) {
+        this(bazaarData, config, clock, notificationSink, () -> true);
+    }
+
+    TrackedOrderManager(
+        BazaarData bazaarData,
+        Supplier<OrderManagerConfig> config,
+        Clock clock,
+        NotificationSink notificationSink,
+        BooleanSupplier remoteBazaarAccess
+    ) {
         this.bazaarData = Objects.requireNonNull(bazaarData, "bazaarData");
         this.config = Objects.requireNonNull(config, "config");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.notificationSink = Objects.requireNonNull(notificationSink, "notificationSink");
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
         this.productUpdater = new TrackedOrderProductUpdater(bazaarData.catalog());
         this.outstandingOrderStore = new TimedStore<>(15_000L);
         this.bazaarData.addIndexChangeListener(this::refreshTrackedOrderProducts);
@@ -860,9 +893,10 @@ public class TrackedOrderManager {
             .sorted((t1, t2) -> orderingFactor * Double.compare(t1.pricePerUnit, t2.pricePerUnit))
             .findFirst()
             .ifPresentOrElse(
-                this::removeTrackedOrder, () -> Notifier.notifyChatCommand(
+                this::removeTrackedOrder, () -> this.notifyOrderResync(
                     "No matching tracked order found for filled order message. Resync orders",
-                    "managebazaarorders"));
+                    "No matching tracked order found for filled order message. "
+                        + "Open Manage Orders at the Bazaar to resync tracked orders."));
     }
 
     public void addOutstandingOrder(OutstandingOrderInfo info) {
@@ -877,16 +911,25 @@ public class TrackedOrderManager {
                 this::trackCreatedOrder, () -> {
                     log.info("Failed to find a matching outstanding order for: {}", info);
 
-                    Notifier.notifyChatCommand(
-                        String.format(
-                            "Failed to find a matching outstanding order for: %s for %sx %s totalling %s | "
-                                + "click to resync tracked orders",
-                            info.type() == OrderType.Buy ? "Buy Order" : "Sell Offer",
-                            info.volume(),
-                            info.productName(),
-                            Utils.formatDecimal(info.total(), 1, true)),
-                        "managebazaarorders");
+                    String summary = String.format(
+                        "Failed to find a matching outstanding order for: %s for %sx %s totalling %s",
+                        info.type() == OrderType.Buy ? "Buy Order" : "Sell Offer",
+                        info.volume(),
+                        info.productName(),
+                        Utils.formatDecimal(info.total(), 1, true));
+                    this.notifyOrderResync(
+                        summary + " | click to resync tracked orders",
+                        summary + ". Open Manage Orders at the Bazaar to resync tracked orders.");
                 });
+    }
+
+    private void notifyOrderResync(String remoteCommandMessage, String manualMessage) {
+        if (this.remoteBazaarAccess.getAsBoolean()) {
+            Notifier.notifyChatCommand(remoteCommandMessage, "managebazaarorders");
+            return;
+        }
+        Notifier.notifyPlayer(Notifier.prefix()
+            .append(Component.literal(manualMessage).withStyle(UiStyles.label())));
     }
 
     @FunctionalInterface

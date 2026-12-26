@@ -12,6 +12,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.List;
 import java.util.function.Consumer;
@@ -36,6 +37,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
     private Component productName;
 
     private boolean interactive;
+    private boolean canOpen;
     private boolean reorderable;
     private boolean reserveScrollbarSpace;
     private Consumer<Action> actions;
@@ -50,6 +52,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         BookmarksWidgetData.Bookmark bookmark,
         BookmarksWidgetConfig options,
         boolean interactive,
+        boolean canOpen,
         boolean reserveScrollbarSpace,
         Consumer<Action> actions
     ) {
@@ -59,25 +62,31 @@ final class BazaarBookmarkRowComponent extends UiNode {
         this.attachChild(this.item);
         this.sizing(UiSizing.fill(100), UiSizing.fixed(HEIGHT));
 
-        this.update(bookmark, options, interactive, reserveScrollbarSpace, actions);
+        this.update(bookmark, options, interactive, canOpen, reserveScrollbarSpace, actions);
     }
 
     void update(
         BookmarksWidgetData.Bookmark bookmark,
         BookmarksWidgetConfig options,
         boolean interactive,
+        boolean canOpen,
         boolean reserveScrollbarSpace,
         Consumer<Action> actions
     ) {
         this.bookmark = bookmark;
         this.productName = UiStyles.productName(bookmark.nativeName(), false);
         this.interactive = interactive;
+        this.canOpen = canOpen;
         this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
         this.actions = actions;
         this.drawName = null;
         this.item.stack(bookmark.itemStack());
-        this.cursor(interactive ? CursorTypes.POINTING_HAND : null);
+        this.cursor(interactive && (canOpen || this.reorderable) ? CursorTypes.POINTING_HAND : null);
+        this.tooltip(canOpen
+            ? null
+            : WidgetTooltips.wrapped(
+                "Requires an active Booster Cookie to open via /bz. Ctrl+Right-Click to remove."));
     }
 
     @Override
@@ -108,6 +117,9 @@ final class BazaarBookmarkRowComponent extends UiNode {
         if (InputCompat.isPrimaryClick(click)) {
             if (this.reorderable) {
                 // Bubble to UiKeyedList to distinguish click from hold/drag reorder.
+                return false;
+            }
+            if (!this.canOpen) {
                 return false;
             }
             this.actions.accept(new Action.Open(this.bookmark.productId()));

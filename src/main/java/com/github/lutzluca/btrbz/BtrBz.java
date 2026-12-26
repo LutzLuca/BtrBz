@@ -10,6 +10,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertScreen;
 import com.github.lutzluca.btrbz.core.alert.AlertNotifications;
 import com.github.lutzluca.btrbz.core.alert.AlertShortcut;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
+import com.github.lutzluca.btrbz.core.runtime.BoosterCookieTracker;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.runtime.SkyBlockDetector;
@@ -121,6 +122,7 @@ public class BtrBz implements ClientModInitializer {
     private Activation activation;
     private FeatureRuntime runtime;
     private ProfileTracker profileTracker;
+    private BoosterCookieTracker boosterCookieTracker;
     private BazaarData bazaarData;
     private NpcPricingService npcPricing;
     private TrackedOrderManager orderManager;
@@ -159,6 +161,12 @@ public class BtrBz implements ClientModInitializer {
     public static void onSystemChat(Component message) {
         var msg = Utils.stripFormattingCodes(message.getString());
         instance.messageDispatcher.handleChatMessage(msg);
+    }
+
+    public static void onTabListFooter(@Nullable Component footer) {
+        if (instance != null && instance.boosterCookieTracker != null) {
+            instance.boosterCookieTracker.onTabFooter(footer);
+        }
     }
 
     public static long sessionGeneration() {
@@ -309,7 +317,13 @@ public class BtrBz implements ClientModInitializer {
 
         this.highlightManager = new OrderHighlightManager();
         this.tooltipProvider = new OrderTooltipProvider(this.bazaarData, this.highlightManager);
-        this.orderManager = new TrackedOrderManager(this.bazaarData);
+        this.boosterCookieTracker = new BoosterCookieTracker(
+            this.activation::isEnabled,
+            GameUtils::getTabListLines,
+            this::onBoosterCookieStateChanged);
+        this.orderManager = new TrackedOrderManager(
+            this.bazaarData,
+            this.boosterCookieTracker::allowsRemoteAccess);
         this.profileTracker = new ProfileTracker(
             this.activation::isEnabled,
             (ticks, task) -> ClientTickDispatcher.scheduleAfter(_ -> task.run(), ticks),
@@ -341,17 +355,21 @@ public class BtrBz implements ClientModInitializer {
                 reached,
                 this.bazaarData,
                 this.toastNotifications,
-                this.profileTracker.effectiveMode().canTradeOnBazaar(reached.alert().product.productId())),
+                this.profileTracker.effectiveMode().canTradeOnBazaar(reached.alert().product.productId())
+                    && this.boosterCookieTracker.allowsRemoteAccess()),
             pending -> AlertNotifications.notifyInbox(pending, this.toastNotifications));
         ClientTickDispatcher.scheduleEvery(20, client -> this.alertDelivery.tick(
             this.activation.isActive() && client.player != null,
             GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox()));
-        ClientTickDispatcher.scheduleEvery(40, _ -> this.profileTracker.pollProfileMode());
+        ClientTickDispatcher.scheduleEvery(40, _ -> {
+            this.profileTracker.pollProfileMode();
+            this.boosterCookieTracker.pollTabWidget();
+        });
         return flipProductContext;
     }
 
     private void initializeBazaarFeatures(ConfigStore configStore) {
-        new BazaarChatManager();
+        new BazaarChatManager(this.boosterCookieTracker::allowsRemoteAccess);
         new ClaimableOrderIndicator(this.orderManager);
         this.orderProtectionManager = new OrderProtectionManager(this.bazaarData);
         this.bazaarProductContext = new BazaarProductContext(this.bazaarData);
@@ -359,7 +377,7 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().productInfo);
         new NativeOrderBookHint(this.bazaarProductContext, this.orderManager,
             () -> configStore.config().orderBookHints);
-        this.orderActions = new BazaarOrderActions(this.bazaarData);
+        this.orderActions = new BazaarOrderActions(this.bazaarData, this.boosterCookieTracker::allowsRemoteAccess);
     }
 
     private DailyLimitComponent initializeWidgetsAndUi(
@@ -372,7 +390,8 @@ public class BtrBz implements ClientModInitializer {
             this.orderManager,
             () -> configStore.config().widgets.bookmarks,
             configStore::save,
-            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess);
         this.orderValue = new OrderValueComponent();
         var dailyLimit = new DailyLimitComponent(
             () -> configStore.config().widgets.orderLimit, configStore::save, this.utcDayTracker);
@@ -417,7 +436,10 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().widgets.alerts,
             configStore::save,
             () -> this.scheduleAlertScreen(AlertScreen::openInbox),
-            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess,
+            this.profileTracker.modeChanges(),
+            this.boosterCookieTracker.changes());
         var widgetRegistry = WidgetRegistry.of(
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
@@ -516,6 +538,7 @@ public class BtrBz implements ClientModInitializer {
                 this.activation.isActive(),
                 this.runtime.sessionGeneration());
             this.profileTracker.onLocation(Optional.empty());
+            this.boosterCookieTracker.onLocation(Optional.empty());
             this.runtime.deactivate();
             configStore.save();
             configStore.flushSync();
@@ -596,8 +619,10 @@ public class BtrBz implements ClientModInitializer {
             });
 
         this.profileTracker.register();
+        this.boosterCookieTracker.register();
         new SkyBlockDetector(this.activation, server -> {
             this.profileTracker.onLocation(server);
+            this.boosterCookieTracker.onLocation(server);
             if (server.isEmpty() && this.runtime.isRunning()) {
                 // Normal deactivation already cleared facts. Always-active sessions survive context loss.
                 this.runtime.resetSession();
@@ -613,7 +638,10 @@ public class BtrBz implements ClientModInitializer {
             this.alertManager,
             this.runtime,
             this.itemInfoController::open,
-            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId));
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess,
+            this.profileTracker.modeChanges(),
+            this.boosterCookieTracker.changes());
     }
 
     private void scheduleAlertScreen(Consumer<AlertScreen> configure) {
@@ -642,6 +670,7 @@ public class BtrBz implements ClientModInitializer {
             this.runtime.deactivate();
         }
         this.profileTracker.refreshEnabled();
+        this.boosterCookieTracker.refreshEnabled();
     }
 
     private void startSession() {
@@ -667,6 +696,16 @@ public class BtrBz implements ClientModInitializer {
     private void onProfileModeChanged(ProfileMode mode) {
         if (this.bookmarks != null) {
             this.bookmarks.onProfileModeChanged();
+        }
+    }
+
+    private void onBoosterCookieStateChanged(BoosterCookieTracker.State state) {
+        boolean remoteAllowed = state != BoosterCookieTracker.State.Inactive;
+        if (this.orderActions != null) {
+            this.orderActions.onRemoteAccessChanged(remoteAllowed);
+        }
+        if (this.bookmarks != null) {
+            this.bookmarks.onRemoteAccessChanged();
         }
     }
 

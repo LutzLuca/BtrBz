@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.alert;
 
+import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -46,6 +48,9 @@ public final class AlertScreen extends UiScreen {
     private final FeatureRuntime runtime;
     private final BiPredicate<Screen, IndexedProduct> openItemInfo;
     private final Predicate<String> canTradeOnBazaar;
+    private final BooleanSupplier remoteBazaarAccess;
+    private final CacheToken profileModeChanges;
+    private final CacheToken remoteAccessChanges;
     private final long sessionGeneration;
     private final @Nullable Object parentLevel;
     private final @Nullable Object parentConnection;
@@ -59,6 +64,8 @@ public final class AlertScreen extends UiScreen {
     private long marketRevision;
     private long indexRevision;
     private long alertRevision;
+    private long profileModeRevision;
+    private long remoteAccessRevision;
 
     private UiScrollView scroller;
     private UiWrappedLabel feedback;
@@ -83,6 +90,41 @@ public final class AlertScreen extends UiScreen {
         BiPredicate<Screen, IndexedProduct> openItemInfo,
         Predicate<String> canTradeOnBazaar
     ) {
+        this(parent, data, manager, runtime, openItemInfo, canTradeOnBazaar, () -> true);
+    }
+
+    public AlertScreen(
+        @Nullable Screen parent,
+        BazaarData data,
+        AlertManager manager,
+        FeatureRuntime runtime,
+        BiPredicate<Screen, IndexedProduct> openItemInfo,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess
+    ) {
+        this(
+            parent,
+            data,
+            manager,
+            runtime,
+            openItemInfo,
+            canTradeOnBazaar,
+            remoteBazaarAccess,
+            CacheToken.named("alert-screen.profile-mode"),
+            CacheToken.named("alert-screen.remote-access"));
+    }
+
+    public AlertScreen(
+        @Nullable Screen parent,
+        BazaarData data,
+        AlertManager manager,
+        FeatureRuntime runtime,
+        BiPredicate<Screen, IndexedProduct> openItemInfo,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess,
+        CacheToken profileModeChanges,
+        CacheToken remoteAccessChanges
+    ) {
         super(Component.literal("BtrBz Alerts"));
         this.parent = parent;
         this.data = Objects.requireNonNull(data, "data");
@@ -90,14 +132,22 @@ public final class AlertScreen extends UiScreen {
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         this.openItemInfo = Objects.requireNonNull(openItemInfo, "openItemInfo");
         this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
+        this.profileModeChanges = Objects.requireNonNull(profileModeChanges, "profileModeChanges");
+        this.remoteAccessChanges = Objects.requireNonNull(remoteAccessChanges, "remoteAccessChanges");
         this.sessionGeneration = runtime.sessionGeneration();
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
         this.tab = manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active;
         this.returnTab = this.tab;
 
-        this.listView = new AlertListView(this.data, this.manager, this.canTradeOnBazaar, new AlertListView.Callbacks(
-            this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar));
+        this.listView = new AlertListView(
+            this.data,
+            this.manager,
+            this.canTradeOnBazaar,
+            this.remoteBazaarAccess,
+            new AlertListView.Callbacks(
+                this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar));
         this.editorView = new AlertEditorView(this.data, this.manager, this.editor, new AlertEditorView.Callbacks(
             this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
             this::openItemInfo, this::save, () -> this.setError("")));
@@ -228,7 +278,9 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void openBazaar(IndexedProduct product) {
-        if (this.sameSession() && this.canTradeOnBazaar.test(product.productId())) {
+        if (this.sameSession()
+            && this.canTradeOnBazaar.test(product.productId())
+            && this.remoteBazaarAccess.getAsBoolean()) {
             GameUtils.setScreen(null);
             GameUtils.runCommand("bz " + product.strippedName());
         }
@@ -424,6 +476,8 @@ public final class AlertScreen extends UiScreen {
         this.marketRevision = this.data.marketChanges().revision();
         this.indexRevision = this.data.indexChanges().revision();
         this.alertRevision = this.manager.changes().revision();
+        this.profileModeRevision = this.profileModeChanges.revision();
+        this.remoteAccessRevision = this.remoteAccessChanges.revision();
     }
 
     @Override
@@ -432,7 +486,9 @@ public final class AlertScreen extends UiScreen {
         boolean marketChanged = this.marketRevision != this.data.marketChanges().revision();
         boolean indexChanged = this.indexRevision != this.data.indexChanges().revision();
         boolean alertsChanged = this.alertRevision != this.manager.changes().revision();
-        if (!marketChanged && !indexChanged && !alertsChanged) {
+        boolean accessChanged = this.profileModeRevision != this.profileModeChanges.revision()
+            || this.remoteAccessRevision != this.remoteAccessChanges.revision();
+        if (!marketChanged && !indexChanged && !alertsChanged && !accessChanged) {
             return;
         }
         this.captureRevisions();
@@ -443,7 +499,7 @@ public final class AlertScreen extends UiScreen {
             }
         }
         if (this.tab != Tab.Editor) {
-            if (alertsChanged || indexChanged) {
+            if (alertsChanged || indexChanged || accessChanged) {
                 this.refreshAlertRows();
             } else if (marketChanged) {
                 this.listView.refreshActiveQuotes();

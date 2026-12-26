@@ -48,6 +48,7 @@ public class BazaarOrderActions {
 
     private final Supplier<OrderActionsConfig> config;
     private final BooleanSupplier isRunning;
+    private final BooleanSupplier remoteBazaarAccess;
     private final BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory;
 
     private boolean pendingReopen;
@@ -55,9 +56,14 @@ public class BazaarOrderActions {
     private ReopenShortcut reopenShortcut = ReopenShortcut.None.INSTANCE;
 
     public BazaarOrderActions(BazaarData bazaarData) {
+        this(bazaarData, () -> true);
+    }
+
+    public BazaarOrderActions(BazaarData bazaarData, BooleanSupplier remoteBazaarAccess) {
         this(
             () -> ConfigStore.get().config().orderActions,
             BtrBz::isRunning,
+            remoteBazaarAccess,
             (stack, product) -> CancelledOrderContext.buildDisplayContext(stack, product, bazaarData),
             true);
     }
@@ -68,8 +74,19 @@ public class BazaarOrderActions {
         BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory,
         boolean registerHooks
     ) {
+        this(config, isRunning, () -> true, contextFactory, registerHooks);
+    }
+
+    BazaarOrderActions(
+        Supplier<OrderActionsConfig> config,
+        BooleanSupplier isRunning,
+        BooleanSupplier remoteBazaarAccess,
+        BiFunction<ItemStack, ProductIdentity, CancelledOrderContext> contextFactory,
+        boolean registerHooks
+    ) {
         this.config = config;
         this.isRunning = isRunning;
+        this.remoteBazaarAccess = remoteBazaarAccess;
         this.contextFactory = contextFactory;
         if (registerHooks) {
             this.registerCloseHandlers();
@@ -197,13 +214,24 @@ public class BazaarOrderActions {
     }
 
     public void observeAcceptedConfirmation() {
-        this.pendingReopen = this.isRunning.getAsBoolean() && this.config.get().reopenBazaar;
+        this.pendingReopen = this.isRunning.getAsBoolean()
+            && this.remoteBazaarAccess.getAsBoolean()
+            && this.config.get().reopenBazaar;
     }
 
     boolean consumePendingReopen() {
         boolean pending = this.pendingReopen;
         this.pendingReopen = false;
-        return pending && this.isRunning.getAsBoolean() && this.config.get().reopenBazaar;
+        return pending
+            && this.isRunning.getAsBoolean()
+            && this.remoteBazaarAccess.getAsBoolean()
+            && this.config.get().reopenBazaar;
+    }
+
+    public void onRemoteAccessChanged(boolean allowed) {
+        if (!allowed) {
+            this.cancelPendingReopen();
+        }
     }
 
     public void cancelPendingReopen() {
@@ -359,6 +387,7 @@ public class BazaarOrderActions {
 
             return cfg.enabled
                 && cfg.reopenLastBuyOrderEnabled
+                && BazaarOrderActions.this.remoteBazaarAccess.getAsBoolean()
                 && BazaarOrderActions.this.activeReopenShortcut() != null
                 && !view.playerInventorySlot()
                 && view.getCurrInfo().inMenu(BazaarMenuType.Orders)
@@ -367,12 +396,18 @@ public class BazaarOrderActions {
 
         @Override
         public @Nullable ItemStack createDisplayStack(SlotRenderContext ctx) {
+            if (!BazaarOrderActions.this.remoteBazaarAccess.getAsBoolean()) {
+                return null;
+            }
             var shortcut = BazaarOrderActions.this.activeReopenShortcut();
             return shortcut != null ? shortcut.displayItem() : null;
         }
 
         @Override
         public SlotClickResult onClick(SlotClickContext ctx) {
+            if (!BazaarOrderActions.this.remoteBazaarAccess.getAsBoolean()) {
+                return SlotClickResult.Pass;
+            }
             var shortcut = BazaarOrderActions.this.activeReopenShortcut();
             if (shortcut == null) {
                 return SlotClickResult.Pass;

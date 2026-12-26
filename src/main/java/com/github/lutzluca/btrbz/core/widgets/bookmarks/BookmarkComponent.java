@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Getter;
@@ -34,6 +35,7 @@ public final class BookmarkComponent {
     private final Supplier<BookmarksWidgetConfig> config;
     private final Runnable save;
     private final Predicate<String> canTradeOnBazaar;
+    private final BooleanSupplier remoteBazaarAccess;
 
     private final Set<String> buyProducts = new HashSet<>();
     private final Set<String> sellProducts = new HashSet<>();
@@ -49,7 +51,7 @@ public final class BookmarkComponent {
         Supplier<BookmarksWidgetConfig> config,
         Runnable save
     ) {
-        this(bazaarData, productContext, trackedOrders, config, save, _ -> true);
+        this(bazaarData, productContext, trackedOrders, config, save, _ -> true, () -> true);
     }
 
     public BookmarkComponent(
@@ -60,12 +62,25 @@ public final class BookmarkComponent {
         Runnable save,
         Predicate<String> canTradeOnBazaar
     ) {
+        this(bazaarData, productContext, trackedOrders, config, save, canTradeOnBazaar, () -> true);
+    }
+
+    public BookmarkComponent(
+        BazaarData bazaarData,
+        BazaarProductContext productContext,
+        TrackedOrderManager trackedOrders,
+        Supplier<BookmarksWidgetConfig> config,
+        Runnable save,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess
+    ) {
         this.bazaarData = bazaarData;
         this.productContext = productContext;
         this.trackedOrders = trackedOrders;
         this.config = config;
         this.save = save;
         this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
 
         if (this.bookmarks().removeIf(Objects::isNull)) {
             this.save.run();
@@ -84,6 +99,14 @@ public final class BookmarkComponent {
 
     public void onProfileModeChanged() {
         this.dataChanges.invalidate("profile mode changed");
+    }
+
+    public void onRemoteAccessChanged() {
+        this.dataChanges.invalidate("booster cookie state changed");
+    }
+
+    public boolean allowsRemoteAccess() {
+        return this.remoteBazaarAccess.getAsBoolean();
     }
 
     public List<Snapshot> currentBookmarks() {
@@ -105,7 +128,7 @@ public final class BookmarkComponent {
     }
 
     public boolean open(String productId) {
-        if (!this.canTradeOnBazaar.test(productId)) {
+        if (!this.canTradeOnBazaar.test(productId) || !this.allowsRemoteAccess()) {
             return false;
         }
         return this.bookmarks().stream()
