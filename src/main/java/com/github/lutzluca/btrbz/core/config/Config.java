@@ -12,6 +12,7 @@ import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionConfig;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderItemTooltipConfig;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderListTooltipConfig;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInfoConfig;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.trackedorders.OrderManagerConfig;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import dev.isxander.yacl3.config.v2.api.SerialEntry;
@@ -31,6 +32,9 @@ public class Config {
 
     @SerialEntry
     public boolean alwaysActive;
+
+    @SerialEntry
+    public ProfileMode.Preference profileMode = ProfileMode.Preference.Auto;
 
     @SerialEntry
     public WidgetsConfig widgets = new WidgetsConfig();

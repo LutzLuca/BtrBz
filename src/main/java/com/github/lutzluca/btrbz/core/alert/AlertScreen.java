@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -44,6 +45,7 @@ public final class AlertScreen extends UiScreen {
     private final AlertManager manager;
     private final FeatureRuntime runtime;
     private final BiPredicate<Screen, IndexedProduct> openItemInfo;
+    private final Predicate<String> canTradeOnBazaar;
     private final long sessionGeneration;
     private final @Nullable Object parentLevel;
     private final @Nullable Object parentConnection;
@@ -70,19 +72,31 @@ public final class AlertScreen extends UiScreen {
         FeatureRuntime runtime,
         BiPredicate<Screen, IndexedProduct> openItemInfo
     ) {
+        this(parent, data, manager, runtime, openItemInfo, _ -> true);
+    }
+
+    public AlertScreen(
+        @Nullable Screen parent,
+        BazaarData data,
+        AlertManager manager,
+        FeatureRuntime runtime,
+        BiPredicate<Screen, IndexedProduct> openItemInfo,
+        Predicate<String> canTradeOnBazaar
+    ) {
         super(Component.literal("BtrBz Alerts"));
         this.parent = parent;
         this.data = Objects.requireNonNull(data, "data");
         this.manager = Objects.requireNonNull(manager, "manager");
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         this.openItemInfo = Objects.requireNonNull(openItemInfo, "openItemInfo");
+        this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
         this.sessionGeneration = runtime.sessionGeneration();
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
         this.tab = manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active;
         this.returnTab = this.tab;
 
-        this.listView = new AlertListView(this.data, this.manager, new AlertListView.Callbacks(
+        this.listView = new AlertListView(this.data, this.manager, this.canTradeOnBazaar, new AlertListView.Callbacks(
             this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar));
         this.editorView = new AlertEditorView(this.data, this.manager, this.editor, new AlertEditorView.Callbacks(
             this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
@@ -214,7 +228,7 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void openBazaar(IndexedProduct product) {
-        if (this.sameSession()) {
+        if (this.sameSession() && this.canTradeOnBazaar.test(product.productId())) {
             GameUtils.setScreen(null);
             GameUtils.runCommand("bz " + product.strippedName());
         }

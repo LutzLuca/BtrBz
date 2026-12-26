@@ -64,7 +64,7 @@ public final class NativeOrderBookHint {
 
     private void annotateHovered(ItemStack stack, List<Component> lines) {
         var settings = this.config.get();
-        if (!BtrBz.isActive() || settings.mode == OrderBookHintConfig.Mode.Off) {
+        if (!BtrBz.isMarketActive() || settings.mode == OrderBookHintConfig.Mode.Off) {
             return;
         }
 

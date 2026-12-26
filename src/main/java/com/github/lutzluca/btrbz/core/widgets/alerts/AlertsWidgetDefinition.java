@@ -13,6 +13,7 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
 
@@ -27,6 +28,17 @@ public final class AlertsWidgetDefinition {
         Supplier<AlertsWidgetConfig> configSupplier,
         Runnable save,
         Runnable openInbox
+    ) {
+        return create(manager, data, configSupplier, save, openInbox, _ -> true);
+    }
+
+    public static WidgetDefinition<AlertsWidgetData.Snapshot, AlertsWidgetConfig, Action> create(
+        AlertManager manager,
+        BazaarData data,
+        Supplier<AlertsWidgetConfig> configSupplier,
+        Runnable save,
+        Runnable openInbox,
+        Predicate<String> canTradeOnBazaar
     ) {
         var config = new WidgetConfigHandle<>(ID, configSupplier, AlertsWidgetConfig::new,
             value -> value.frame, AlertsWidgetConfig::resetPreferences);
@@ -53,9 +65,13 @@ public final class AlertsWidgetDefinition {
                     case Action.Dismiss dismiss -> manager.dismiss(dismiss.id());
                     case Action.Open open -> manager.inbox().stream()
                         .filter(event -> event.id().equals(open.id())).findFirst().ifPresent(event -> {
+                            String productId = event.alert().product.productId();
+                            if (!canTradeOnBazaar.test(productId)) {
+                                return;
+                            }
                             boolean alreadyOpen = current.inBazaarMenu(BazaarMenuType.Item)
                                 && current.product()
-                                    .map(product -> product.productId().equals(event.alert().product.productId()))
+                                    .map(product -> product.productId().equals(productId))
                                     .orElse(false);
                             if (alreadyOpen) {
                                 return;

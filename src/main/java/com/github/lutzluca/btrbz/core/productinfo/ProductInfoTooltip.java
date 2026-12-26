@@ -25,6 +25,9 @@ public final class ProductInfoTooltip {
     }
 
     static void append(List<Component> lines, Prices prices, ProductInfoQuantity quantity, boolean shiftHeld) {
+        if (!prices.showBuy() && !prices.showSell()) {
+            return;
+        }
         lines.add(Component.empty());
         var hint = quantityHint(quantity, shiftHeld);
         if (hint != null) {
@@ -38,8 +41,12 @@ public final class ProductInfoTooltip {
             : quantity.source() == ProductInfoQuantity.Source.ESSENCE_BALANCE
                 ? PriceDetail.UNIT_PRICE
                 : PriceDetail.QUANTITY;
-        lines.add(priceText("Buy Price: ", prices.lowestSellOffer(), multiplier, detail));
-        lines.add(priceText("Sell Price: ", prices.highestBuyOrder(), multiplier, detail));
+        if (prices.showBuy()) {
+            lines.add(priceText("Buy Price: ", prices.lowestSellOffer(), multiplier, detail));
+        }
+        if (prices.showSell()) {
+            lines.add(priceText("Sell Price: ", prices.highestBuyOrder(), multiplier, detail));
+        }
     }
 
     static void appendEssenceCost(List<Component> lines, Prices prices, int count) {
@@ -95,7 +102,20 @@ public final class ProductInfoTooltip {
         return text;
     }
 
-    record Prices(@Nullable Double lowestSellOffer, @Nullable Double highestBuyOrder) {}
+    record Prices(
+        boolean showBuy,
+        boolean showSell,
+        @Nullable Double lowestSellOffer,
+        @Nullable Double highestBuyOrder
+    ) {
+        Prices(@Nullable Double lowestSellOffer, @Nullable Double highestBuyOrder) {
+            this(true, true, lowestSellOffer, highestBuyOrder);
+        }
+
+        Prices withDisplay(boolean showBuyLine, boolean showSellLine) {
+            return new Prices(showBuyLine, showSellLine, this.lowestSellOffer, this.highestBuyOrder);
+        }
+    }
 
     private enum PriceDetail {
         NONE,

@@ -2,6 +2,8 @@ package com.github.lutzluca.btrbz.core.config;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
+import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
@@ -15,6 +17,7 @@ import dev.isxander.yacl3.api.ButtonOption;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
 import dev.isxander.yacl3.api.YetAnotherConfigLib;
+import dev.isxander.yacl3.api.controller.EnumControllerBuilder;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -28,12 +31,14 @@ public class ConfigScreen {
     private final WidgetRuntime widgetRuntime;
     private final Runnable orderBookHintsChanged;
     private final Activation activation;
+    private final ProfileTracker profileTracker;
     private final OrderTooltipProvider tooltipProvider;
     private final Function<Screen, Screen> alertScreenFactory;
 
     public ConfigScreen(
         WidgetRuntime widgetRuntime,
         Activation activation,
+        ProfileTracker profileTracker,
         OrderTooltipProvider tooltipProvider,
         Runnable orderBookHintsChanged,
         Function<Screen, Screen> alertScreenFactory
@@ -41,6 +46,7 @@ public class ConfigScreen {
         this.widgetRuntime = Objects.requireNonNull(widgetRuntime, "widgetRuntime cannot be null");
         this.orderBookHintsChanged = Objects.requireNonNull(orderBookHintsChanged, "orderBookHintsChanged");
         this.activation = Objects.requireNonNull(activation, "activation cannot be null");
+        this.profileTracker = Objects.requireNonNull(profileTracker, "profileTracker cannot be null");
         this.tooltipProvider = Objects.requireNonNull(tooltipProvider, "tooltipProvider cannot be null");
         this.alertScreenFactory = Objects.requireNonNull(alertScreenFactory, "alertScreenFactory cannot be null");
     }
@@ -65,8 +71,9 @@ public class ConfigScreen {
         var general = ConfigCategory
             .createBuilder()
             .name(Component.literal("General"))
-            .tooltip(Component.literal("Configure BtrBz activation."))
+            .tooltip(Component.literal("Configure BtrBz activation and profile mode."))
             .group(this.activationGroup(config))
+            .group(this.profileGroup(config))
             .build();
 
         var widgetBuilder = ConfigCategory.createBuilder()
@@ -155,6 +162,36 @@ public class ConfigScreen {
             .description(ConfigUi.createDescription(
                 "Choose whether BtrBz runs only in SkyBlock or everywhere."))
             .options(new OptionGrouping(enabled).addOptions(alwaysActive).build())
+            .build();
+    }
+
+    private OptionGroup profileGroup(Config config) {
+        var profileMode = Option.<ProfileMode.Preference>createBuilder()
+            .name(Component.literal("Profile Mode"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Choose whether BtrBz auto-detects Normal and Ironman profiles or uses a manual selection."),
+                ConfigUi.text(
+                    "Ironman hides inaccessible Bazaar features while keeping Booster Cookies active."),
+                ConfigUi.note("You can also switch anytime with /btrbz profile mode <auto|normal|ironman>."))))
+            .binding(
+                ProfileMode.Preference.Auto,
+                () -> config.profileMode != null ? config.profileMode : ProfileMode.Preference.Auto,
+                value -> {
+                    config.profileMode = value;
+                    this.profileTracker.refreshModePreference();
+                })
+            .controller(option -> EnumControllerBuilder.create(option)
+                .enumClass(ProfileMode.Preference.class)
+                .formatValue(pref -> Component.literal(pref.label())))
+            .build();
+
+        return OptionGroup
+            .createBuilder()
+            .name(Component.literal("Profile Display"))
+            .description(ConfigUi.createDescription(
+                "Adapt Bazaar features to Normal or Ironman profiles."))
+            .option(profileMode)
             .build();
     }
 

@@ -31,13 +31,13 @@ final class BtrBzHelpersTest {
         var runtime = new FeatureRuntime(
             activation, new BazaarData(), () -> {}, () -> {}, () -> {}, () -> {});
         runtime.activate();
-        Assertions.assertTrue(BtrBz.isClipboardPresetContext(runtime.isActive(), true, false, false, false));
+        Assertions.assertTrue(BtrBz.isClipboardPresetContext(runtime.isMarketActive(), true, false, false, false));
 
         runtime.hibernate();
         Assertions.assertTrue(activation.isActive());
-        Assertions.assertFalse(runtime.isActive());
-        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isActive(), true, false, false, false));
-        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isActive(), false, true, true, true));
+        Assertions.assertFalse(runtime.isMarketActive());
+        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isMarketActive(), true, false, false, false));
+        Assertions.assertFalse(BtrBz.isClipboardPresetContext(runtime.isMarketActive(), false, true, true, true));
     }
 
     @Test

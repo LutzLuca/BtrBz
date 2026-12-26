@@ -140,6 +140,137 @@ class ProfileTrackerTest {
         Assertions.assertEquals(3, this.notices.size());
     }
 
+    @Test
+    void detectsIronmanFromTabListAndScoreboardWithoutChatFalseNormalAndHonorsManualOverride() {
+        var tabList = new ArrayList<String>();
+        var scoreboard = new ArrayList<String>();
+        var preference = new ProfileMode.Preference[]{ProfileMode.Preference.Auto};
+        var modeEvents = new ArrayList<ProfileMode>();
+        var modeNotices = new ArrayList<ProfileTracker.Notice>();
+        var modeTracker = new ProfileTracker(
+            () -> true,
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> true,
+            () -> {},
+            modeNotices::add,
+            () -> List.copyOf(tabList),
+            () -> List.copyOf(scoreboard),
+            () -> preference[0],
+            modeEvents::add);
+
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        long rev0 = modeTracker.modeChanges().revision();
+
+        // Hypixel sends "You are playing on profile: Papaya" WITHOUT "(Ironman)" on solo Ironman profiles;
+        // chat alone must never lock the profile to Normal before Tab List is polled.
+        modeTracker.onLocation(Optional.of("miniA"));
+        modeTracker.onMessage("You are playing on profile: Papaya");
+        tabList.addAll(List.of("Area: Private Island", "Profile: Papaya ♲", "Skills: Foraging 1"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Ironman), modeTracker.detectedMode());
+        Assertions.assertTrue(modeTracker.modeChanges().revision() > rev0);
+        Assertions.assertTrue(modeNotices.stream()
+            .anyMatch(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal));
+
+        // Scoreboard omitting Ironman badge must not downgrade Tab List-confirmed Ironman.
+        scoreboard.addAll(List.of("Late Spring 4th", "Purse: 1,234,567"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Manual override takes precedence over detected mode.
+        preference[0] = ProfileMode.Preference.Normal;
+        modeTracker.refreshModePreference();
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+
+        preference[0] = ProfileMode.Preference.Auto;
+        modeTracker.refreshModePreference();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Disconnect clears detected mode back to auto default Normal.
+        modeTracker.onLocation(Optional.empty());
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertTrue(modeTracker.detectedMode().isEmpty());
+
+        // Scoreboard fallback detects Ironman when Tab List lacks the Profile widget, and ordinary
+        // scoreboard frames without the badge do not downgrade it.
+        modeTracker.onLocation(Optional.of("miniB"));
+        tabList.clear();
+        scoreboard.clear();
+        scoreboard.addAll(List.of("♲ Ironman", "Purse: 500"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        scoreboard.clear();
+        scoreboard.addAll(List.of("Purse: 500", "Bits: 50"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Ironman keeps Booster Cookie buy access while blocking selling and other Bazaar products.
+        Assertions.assertTrue(ProfileMode.Normal.canTradeOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Normal.canBuyOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Normal.canSellOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Ironman.canTradeOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertTrue(ProfileMode.Ironman.canBuyOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertFalse(ProfileMode.Ironman.canSellOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertFalse(ProfileMode.Ironman.canTradeOnBazaar("DIAMOND"));
+    }
+
+    @Test
+    void preservesIncomingTabListIronmanAcrossProfileIdChangeAndClearsWhenSwitchingToNormal() {
+        var tabList = new ArrayList<String>();
+        var modeNotices = new ArrayList<ProfileTracker.Notice>();
+        var modeTracker = new ProfileTracker(
+            () -> true,
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> true,
+            () -> {},
+            modeNotices::add,
+            () -> List.copyOf(tabList),
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {});
+
+        // Profile MANGO verified as Normal.
+        modeTracker.onLocation(Optional.of("miniA"));
+        tabList.add("Profile: Mango");
+        modeTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Normal), modeTracker.detectedMode());
+
+        // Switching to Ironman profile PEAR: Tab List detects Ironman BEFORE Profile ID arrives ->
+        // Profile ID must preserve Ironman without resetting to Normal or repeating the notice.
+        modeNotices.clear();
+        modeTracker.onLocation(Optional.of("miniB"));
+        tabList.clear();
+        tabList.add("Profile: Papaya ♲");
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        long noticesBeforeId = modeNotices.stream()
+            .filter(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal).count();
+        Assertions.assertEquals(1L, noticesBeforeId);
+
+        modeTracker.onMessage("Profile ID: " + PEAR);
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Ironman), modeTracker.detectedMode());
+        long noticesAfterId = modeNotices.stream()
+            .filter(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal).count();
+        Assertions.assertEquals(1L, noticesAfterId);
+
+        // Switching back to MANGO: Profile ID arrives BEFORE Tab List updates -> clears old Ironman,
+        // then Tab List confirms Normal.
+        modeTracker.onLocation(Optional.of("miniC"));
+        tabList.clear();
+        modeTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertTrue(modeTracker.detectedMode().isEmpty());
+
+        tabList.add("Profile: Mango");
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Normal), modeTracker.detectedMode());
+    }
+
     private void recordReset() {
         this.identitiesAtReset.add(this.tracker.status().lastKnownId());
     }

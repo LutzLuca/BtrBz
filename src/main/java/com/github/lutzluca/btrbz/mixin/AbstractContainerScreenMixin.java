@@ -92,7 +92,7 @@ public abstract class AbstractContainerScreenMixin implements WidgetScreenContro
 
         BtrBz
             .highlightManager()
-            .getHighlight(idx, BtrBz.isActive())
+            .getHighlight(idx, BtrBz.isMarketActive())
             .ifPresent(color -> context.fill(x, y, x + 16, y + 16, color));
     }
 
