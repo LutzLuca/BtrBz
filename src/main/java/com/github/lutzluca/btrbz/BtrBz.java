@@ -23,6 +23,7 @@ import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager;
 import com.github.lutzluca.btrbz.core.orderdisplay.ClaimableOrderIndicator;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInformation;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
+import com.github.lutzluca.btrbz.data.neu.NeuIndexService;
 import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
 import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
@@ -135,6 +136,7 @@ public class BtrBz implements ClientModInitializer {
     private ProfileTracker profileTracker;
     private BoosterCookieTracker boosterCookieTracker;
     private NeuRepositoryClient neuRepositoryClient;
+    private NeuIndexService neuIndex;
     private BazaarData bazaarData;
     private NpcPricingService npcPricing;
     private TrackedOrderManager orderManager;
@@ -282,10 +284,16 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
+        var modConfigDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
         this.neuRepositoryClient = new NeuRepositoryClient();
+        this.neuIndex = new NeuIndexService(
+            modConfigDir,
+            this.neuRepositoryClient,
+            Minecraft.getInstance()::execute,
+            () -> this.runtime != null && this.runtime.isRunning());
         this.bazaarData = new BazaarData(new ConversionIndexService(this.neuRepositoryClient));
         this.npcPricing = new NpcPricingService(
-            FabricLoader.getInstance().getConfigDir().resolve(MOD_ID),
+            modConfigDir,
             Minecraft.getInstance()::execute,
             () -> this.runtime != null && this.runtime.isRunning());
         this.utcDayTracker = new UtcDayTracker();
@@ -508,7 +516,8 @@ public class BtrBz implements ClientModInitializer {
             Identifier.fromNamespaceAndPath(MOD_ID, "widgets_hud"),
             this.widgetRuntime.createHudHost(),
             hudHint::onWidgetRendered);
-        Commands.registerAll(this.bazaarData, this.widgetRuntime, this.orderManager, this.profileConfig,
+        Commands.registerAll(this.bazaarData, this.neuIndex, this.npcPricing, this.widgetRuntime,
+            this.orderManager, this.profileConfig,
             this.profileTracker,
             this.alertManager,
             () -> this.scheduleAlertScreen(_ -> {}),
@@ -573,6 +582,7 @@ public class BtrBz implements ClientModInitializer {
             this.bazaarData.close();
             this.coflnetClient.close();
             this.npcPricing.close();
+            this.neuIndex.close();
             this.neuRepositoryClient.close();
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -608,6 +618,7 @@ public class BtrBz implements ClientModInitializer {
             this.bazaarData.loadConversions();
             this.bazaarData.prewarmStackFixer();
             this.npcPricing.loadCachedAsync();
+            this.neuIndex.loadCachedAsync();
         });
 
         var textRevisionId = Identifier.fromNamespaceAndPath(MOD_ID, "text_render_revision");
@@ -754,6 +765,7 @@ public class BtrBz implements ClientModInitializer {
         this.clipboardTracker.start();
         this.purseTracker.start();
         this.npcPricing.onSessionStarted();
+        this.neuIndex.onSessionStarted();
         this.bazaarPoller.start();
         log.debug(
             "Activation lifecycle started: trackers active, profileMode={}, marketDataAvailable={}",
@@ -916,6 +928,7 @@ public class BtrBz implements ClientModInitializer {
         log.info("BtrBz features deactivated (generation={})", this.runtime.sessionGeneration());
         this.bazaarPoller.stop();
         this.npcPricing.onSessionEnded();
+        this.neuIndex.onSessionEnded();
         this.utcDayTracker.close();
         this.clipboardTracker.close();
         this.resetSessionState();
@@ -1025,8 +1038,8 @@ public class BtrBz implements ClientModInitializer {
         }
         switch (event.kind()) {
             case LoadFailure -> MessageQueue.sendOrQueue(
-                "Failed to load Bazaar conversions; some features may not work as expected. "
-                    + "Try /btrbz conversions refresh.",
+                "Failed to load Bazaar catalog, some features may not work as expected. "
+                    + "Try /btrbz data refresh.",
                 Level.Error);
             case RefreshAlreadyRunning -> {
                 if (event.manual()) {
@@ -1050,8 +1063,8 @@ public class BtrBz implements ClientModInitializer {
                 }
 
                 MessageQueue.sendOrQueue(
-                    "BtrBz could not refresh Bazaar conversions; using bundled/cache data. "
-                        + "Run /btrbz conversions status for details.",
+                    "BtrBz could not refresh Bazaar catalog, using bundled/cache data. "
+                        + "Run /btrbz data status for details.",
                     Level.Warn);
             }
         }
