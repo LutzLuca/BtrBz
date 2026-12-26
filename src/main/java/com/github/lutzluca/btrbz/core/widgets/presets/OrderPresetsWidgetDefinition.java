@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetPreview;
@@ -20,7 +21,8 @@ public final class OrderPresetsWidgetDefinition {
 
     public static WidgetDefinition<Snapshot, OrderPresetsWidgetConfig, Action> create(
         OrderPresetsComponent component,
-        Supplier<OrderPresetsWidgetConfig> configSupplier
+        Supplier<OrderPresetsWidgetConfig> configSupplier,
+        ProfileConfig profileConfig
     ) {
         var config = new WidgetConfigHandle<>(ID,
             configSupplier, OrderPresetsWidgetConfig::new,
@@ -45,7 +47,7 @@ public final class OrderPresetsWidgetDefinition {
                     case Action.Apply apply -> component.apply(apply.preset());
                 }
             })
-            .settingsPanel(OrderPresetsWidgetSettings::create)
+            .settingsPanel(binding -> OrderPresetsWidgetSettings.create(binding, profileConfig))
             .placementProfile("default", "Container")
             .placementProfile("sign", "Sign")
             .minSize(WidgetLayoutTokens.panelWidth(40), 42)

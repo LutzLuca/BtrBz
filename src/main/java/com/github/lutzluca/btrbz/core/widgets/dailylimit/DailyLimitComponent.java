@@ -1,17 +1,16 @@
 package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.cache.UtcDayTracker;
-
 import java.util.Objects;
-import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
-/** Durable UTC daily accounting, deliberately independent from widget enablement. */
+/** Durable UTC daily accounting scoped per verified SkyBlock profile. */
 public final class DailyLimitComponent {
-    private final Supplier<DailyLimitWidgetConfig> configSupplier;
-    private final Runnable saveAction;
+    private final ProfileConfig profileConfig;
     @Getter
     @Accessors(fluent = true)
     private final UtcDayTracker utcDayTracker;
@@ -19,34 +18,42 @@ public final class DailyLimitComponent {
     @Accessors(fluent = true)
     private final CacheToken dataChanges = CacheToken.named("daily-limit.data");
 
-    public DailyLimitComponent(
-        Supplier<DailyLimitWidgetConfig> configSupplier,
-        Runnable saveAction,
-        UtcDayTracker utcDayTracker
-    ) {
-        this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
-        this.saveAction = Objects.requireNonNull(saveAction, "saveAction");
+    public DailyLimitComponent(ProfileConfig profileConfig, UtcDayTracker utcDayTracker) {
+        this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig");
         this.utcDayTracker = Objects.requireNonNull(utcDayTracker, "utcDayTracker");
         this.resetForCurrentUtcDay();
     }
 
-    public void onTransaction(double amount) {
+    public CacheDependencies dataDependencies() {
+        return CacheDependencies.of(
+            this.dataChanges,
+            this.profileConfig.dailyLimitChanges(),
+            this.utcDayTracker.changes());
+    }
+
+    public void onProfileScopeChanged() {
         this.resetForCurrentUtcDay();
+        this.dataChanges.invalidate("profile scope changed");
+    }
 
-        if (!Double.isFinite(amount) || amount <= 0) {
-            return;
+    public void onTransaction(double amount) {
+        long today = this.utcDayTracker.currentDay();
+        this.profileConfig.resetDailyUsageIfNeeded(today);
+        if (this.profileConfig.recordDailyTransaction(amount, today)) {
+            this.dataChanges.invalidate("daily Bazaar usage changed");
         }
-
-        this.config().usedToday += amount;
-        this.dataChanges.invalidate("daily Bazaar usage changed");
-        this.saveAction.run();
     }
 
     public Usage currentUsage() {
-        this.resetForCurrentUtcDay();
-        var config = this.config();
-
-        return new Usage(config.usedToday, config.dailyLimit, config.lastResetEpochDay);
+        long today = this.utcDayTracker.currentDay();
+        this.profileConfig.resetDailyUsageIfNeeded(today);
+        long limit = this.profileConfig.effectiveDailyLimit();
+        var usage = this.profileConfig.currentDailyUsage();
+        if (usage.isEmpty()) {
+            return new Usage(0.0, limit, -1L, false);
+        }
+        var current = usage.get();
+        return new Usage(current.used(), limit, current.epochDay(), true);
     }
 
     public boolean resetForCurrentUtcDay() {
@@ -54,31 +61,12 @@ public final class DailyLimitComponent {
     }
 
     public boolean resetForDay(long epochDay) {
-        var config = this.config();
-        boolean changed = resetForDay(config, epochDay);
-
+        boolean changed = this.profileConfig.resetDailyUsageIfNeeded(epochDay);
         if (changed) {
             this.dataChanges.invalidate("daily Bazaar usage reset");
-            this.saveAction.run();
         }
-
         return changed;
     }
 
-    private DailyLimitWidgetConfig config() {
-        return this.configSupplier.get();
-    }
-
-    public static boolean resetForDay(DailyLimitWidgetConfig config, long epochDay) {
-        if (config.lastResetEpochDay == epochDay) {
-            return false;
-        }
-
-        config.usedToday = 0;
-        config.lastResetEpochDay = epochDay;
-
-        return true;
-    }
-
-    public record Usage(double used, double limit, long lastResetEpochDay) {}
+    public record Usage(double used, double limit, long lastResetEpochDay, boolean available) {}
 }

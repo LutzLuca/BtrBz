@@ -25,7 +25,7 @@ class ConfigPresetsTest {
         config.alert.enabled = false;
         config.orderProtection.warnInstantBuySpend = true;
         config.orderProtection.instantBuyWarningThreshold = 25_000_000.0;
-        config.profileMode = ProfileMode.Preference.Ironman;
+        config.profileDefaults.profileMode = ProfileMode.Preference.Ironman;
 
         ConfigPresets.applyCompanionPreset(config);
         Assertions.assertTrue(ConfigPresets.isCompanionPresetActive(config));
@@ -41,7 +41,7 @@ class ConfigPresetsTest {
         var reloaded = new ConfigStore(path);
         Assertions.assertTrue(reloaded.load());
         Assertions.assertTrue(ConfigPresets.isCompanionPresetActive(reloaded.config()));
-        Assertions.assertEquals(ProfileMode.Preference.Ironman, reloaded.config().profileMode);
+        Assertions.assertEquals(ProfileMode.Preference.Ironman, reloaded.config().profileDefaults.profileMode);
         Assertions.assertEquals(25_000_000.0, reloaded.config().orderProtection.instantBuyWarningThreshold);
 
         ConfigPresets.applyFullPreset(reloaded.config());

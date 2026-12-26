@@ -19,7 +19,7 @@ public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidg
 
     public BookmarksWidgetData(BookmarkComponent component) {
         this.component = component;
-        this.dependencies = CacheDependencies.of(component.dataChanges());
+        this.dependencies = component.dataDependencies();
     }
 
     @Override

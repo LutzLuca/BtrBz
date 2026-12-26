@@ -24,6 +24,7 @@ public final class WidgetConfigHandle<C> {
     @Accessors(fluent = true)
     private final CacheToken contentChanges;
     private final Runnable onChanged;
+    private final boolean isolated;
 
     public WidgetConfigHandle(
         WidgetId id,
@@ -39,7 +40,8 @@ public final class WidgetConfigHandle<C> {
             frameConfig,
             preferenceReset,
             CacheToken.named("config.widget." + Objects.requireNonNull(id, "id")),
-            () -> {});
+            () -> {},
+            false);
     }
 
     private WidgetConfigHandle(
@@ -49,7 +51,8 @@ public final class WidgetConfigHandle<C> {
         Function<C, WidgetFrameConfig> frameConfig,
         WidgetPreferenceReset<C> preferenceReset,
         CacheToken contentChanges,
-        Runnable onChanged
+        Runnable onChanged,
+        boolean isolated
     ) {
         this.id = Objects.requireNonNull(id, "id");
         this.currentConfig = Objects.requireNonNull(currentConfig, "currentConfig");
@@ -58,6 +61,11 @@ public final class WidgetConfigHandle<C> {
         this.preferenceReset = Objects.requireNonNull(preferenceReset, "preferenceReset");
         this.contentChanges = Objects.requireNonNull(contentChanges, "contentChanges");
         this.onChanged = Objects.requireNonNull(onChanged, "onChanged");
+        this.isolated = isolated;
+    }
+
+    public boolean isIsolated() {
+        return this.isolated;
     }
 
     /** Returns a handle backed by the same live config and change token that also invokes {@code changed}. */
@@ -74,7 +82,8 @@ public final class WidgetConfigHandle<C> {
             this.frameConfig,
             this.preferenceReset,
             this.contentChanges,
-            combined);
+            combined,
+            this.isolated);
     }
 
     /** Returns an isolated handle backed by a fresh default config copy for previews and Storybook. */
@@ -87,7 +96,8 @@ public final class WidgetConfigHandle<C> {
             this.frameConfig,
             this.preferenceReset,
             CacheToken.named("config.widget.isolated." + this.id),
-            () -> {});
+            () -> {},
+            true);
     }
 
     public C current() {

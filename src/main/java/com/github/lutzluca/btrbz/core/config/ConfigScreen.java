@@ -32,6 +32,7 @@ public class ConfigScreen {
     private final WidgetRuntime widgetRuntime;
     private final Runnable orderBookHintsChanged;
     private final Activation activation;
+    private final ProfileConfig profileConfig;
     private final ProfileTracker profileTracker;
     private final OrderTooltipProvider tooltipProvider;
     private final Function<Screen, Screen> alertScreenFactory;
@@ -39,6 +40,7 @@ public class ConfigScreen {
     public ConfigScreen(
         WidgetRuntime widgetRuntime,
         Activation activation,
+        ProfileConfig profileConfig,
         ProfileTracker profileTracker,
         OrderTooltipProvider tooltipProvider,
         Runnable orderBookHintsChanged,
@@ -47,6 +49,7 @@ public class ConfigScreen {
         this.widgetRuntime = Objects.requireNonNull(widgetRuntime, "widgetRuntime cannot be null");
         this.orderBookHintsChanged = Objects.requireNonNull(orderBookHintsChanged, "orderBookHintsChanged");
         this.activation = Objects.requireNonNull(activation, "activation cannot be null");
+        this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig cannot be null");
         this.profileTracker = Objects.requireNonNull(profileTracker, "profileTracker cannot be null");
         this.tooltipProvider = Objects.requireNonNull(tooltipProvider, "tooltipProvider cannot be null");
         this.alertScreenFactory = Objects.requireNonNull(alertScreenFactory, "alertScreenFactory cannot be null");
@@ -61,7 +64,9 @@ public class ConfigScreen {
         return YetAnotherConfigLib.create(
             ConfigStore.get().handler(), (_, config, builder) -> {
                 var title = Component.literal(BtrBz.MOD_ID).withStyle(UiStyles.modLabel());
-                builder.title(title).screenInit(_ -> title.setStyle(UiStyles.modLabel()));
+                builder.title(title)
+                    .save(ConfigStore.get()::save)
+                    .screenInit(_ -> title.setStyle(UiStyles.modLabel()));
                 this.buildCategories(builder, config);
 
                 return builder;
@@ -76,7 +81,7 @@ public class ConfigScreen {
             .name(Component.literal("General"))
             .tooltip(Component.literal("Configure BtrBz activation, profile mode, and setup presets."))
             .group(this.activationGroup(config))
-            .group(this.profileGroup(config))
+            .group(this.profileGroup())
             .group(this.presetsGroup(productInfoGroup))
             .build();
 
@@ -169,7 +174,10 @@ public class ConfigScreen {
             .build();
     }
 
-    private OptionGroup profileGroup(Config config) {
+    private OptionGroup profileGroup() {
+        var capturedScope = this.profileConfig.scope();
+        boolean writable = this.profileConfig.canWriteActiveScope();
+
         var profileMode = Option.<ProfileMode.Preference>createBuilder()
             .name(Component.literal("Profile Mode"))
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
@@ -178,26 +186,105 @@ public class ConfigScreen {
                 ConfigUi.text(
                     "Ironman hides inaccessible Bazaar features while keeping Booster Cookies and NPC sell "
                         + "prices active."),
-                ConfigUi.note("You can also switch anytime with /btrbz profile mode <auto|normal|ironman>."))))
+                ConfigUi.note("Active scope: " + this.profileConfig.scopeDescription()
+                    + ". You can also switch with /btrbz profile mode <auto|normal|ironman>."))))
+            .available(writable)
             .binding(
                 ProfileMode.Preference.Auto,
-                () -> config.profileMode != null ? config.profileMode : ProfileMode.Preference.Auto,
+                this.profileConfig::effectiveProfileMode,
                 value -> {
-                    config.profileMode = value;
-                    this.profileTracker.refreshModePreference();
+                    if (this.profileConfig.setProfileModeFor(capturedScope, value).applied()) {
+                        this.profileTracker.refreshModePreference();
+                    }
                 })
             .controller(option -> EnumControllerBuilder.create(option)
                 .enumClass(ProfileMode.Preference.class)
                 .formatValue(pref -> Component.literal(pref.label())))
             .build();
 
+        var taxRate = Option.<TaxRateTier>createBuilder()
+            .name(Component.literal("Bazaar Tax"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Bazaar sell tax rate used for profit calculations and daily limit estimates, "
+                        + "matching your Bazaar Flipper level in the Community Shop."),
+                ConfigUi.note("Active scope: " + this.profileConfig.scopeDescription()
+                    + ". You can also use /btrbz tax set <1.0|1.125|1.25>."))))
+            .available(writable)
+            .binding(
+                TaxRateTier.Flipper1,
+                () -> TaxRateTier.fromRate(this.profileConfig.effectiveTax()),
+                value -> this.profileConfig.setTaxFor(capturedScope, value.rate()))
+            .controller(option -> EnumControllerBuilder.create(option)
+                .enumClass(TaxRateTier.class)
+                .formatValue(tier -> Component.literal(tier.label())))
+            .build();
+
+        var manageProfiles = ButtonOption.createBuilder()
+            .name(Component.literal("Manage SkyBlock Profiles"))
+            .text(Component.literal("Open"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Compare this profile against shared defaults, reset custom settings, or copy settings "
+                        + "from another SkyBlock profile."),
+                ConfigUi.note(
+                    this.profileTracker.status().description() + " You can also run /btrbz profile."))))
+            .action((screen, _) -> GameUtils.setScreen(new ProfileManagementScreen(
+                screen,
+                this.profileConfig,
+                this.profileTracker,
+                profileMode.changed(),
+                taxRate.changed(),
+                mutatedDomain -> {
+                    if (mutatedDomain == null || mutatedDomain == ProfileConfig.Domain.ProfileMode) {
+                        this.profileTracker.refreshModePreference();
+                        profileMode.forgetPendingValue();
+                    }
+                    if (mutatedDomain == null || mutatedDomain == ProfileConfig.Domain.Tax) {
+                        taxRate.forgetPendingValue();
+                    }
+                })))
+            .build();
+
         return OptionGroup
             .createBuilder()
-            .name(Component.literal("Profile Display"))
+            .name(Component.literal("SkyBlock Profiles"))
             .description(ConfigUi.createDescription(
-                "Adapt Bazaar features to Normal or Ironman profiles."))
-            .option(profileMode)
+                "Bookmarks, presets, tax, daily limit, and profile mode are saved per SkyBlock profile."))
+            .options(List.of(profileMode, taxRate, manageProfiles))
             .build();
+    }
+
+    enum TaxRateTier {
+        Standard(1.25, "1.25% (Base)"),
+        Flipper1(1.125, "1.125% (Flipper I)"),
+        Flipper2(1.0, "1.0% (Flipper II)");
+
+        private final double rate;
+        private final String label;
+
+        TaxRateTier(double rate, String label) {
+            this.rate = rate;
+            this.label = label;
+        }
+
+        double rate() {
+            return this.rate;
+        }
+
+        String label() {
+            return this.label;
+        }
+
+        static TaxRateTier fromRate(double value) {
+            if (Math.abs(value - 1.0) <= 0.01) {
+                return Flipper2;
+            }
+            if (Math.abs(value - 1.25) <= 0.01) {
+                return Standard;
+            }
+            return Flipper1;
+        }
     }
 
     private OptionGroup presetsGroup(ProductInfoConfig.GroupWithPresetOptions productInfoOptions) {

@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.runtime;
 
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.List;
 import java.util.Objects;
@@ -34,6 +35,7 @@ public final class ProfileTracker {
     private final Supplier<List<String>> scoreboardLines;
     private final Supplier<ProfileMode.Preference> modePreference;
     private final Consumer<ProfileMode> onModeChanged;
+    private final BiConsumer<ProfileConfig.Scope, Optional<String>> onScopeChanged;
 
     @Getter
     @Accessors(fluent = true)
@@ -44,9 +46,12 @@ public final class ProfileTracker {
     private Verification verification = Verification.Inactive;
     private long verificationGeneration;
     private @Nullable ProfileMode detectedMode;
+    private @Nullable String detectedProfileName;
     private ModeEvidence detectedEvidence = ModeEvidence.None;
     private long detectedGeneration = -1L;
     private ProfileMode effectiveMode;
+    private ProfileConfig.Scope publishedScope = ProfileConfig.Scope.OutsideSkyBlock.INSTANCE;
+    private @Nullable String publishedProfileName;
 
     public ProfileTracker(
         BooleanSupplier enabled,
@@ -78,6 +83,31 @@ public final class ProfileTracker {
         Supplier<ProfileMode.Preference> modePreference,
         Consumer<ProfileMode> onModeChanged
     ) {
+        this(
+            enabled,
+            schedule,
+            requestProfileId,
+            resetSession,
+            notifyPlayer,
+            tabListLines,
+            scoreboardLines,
+            modePreference,
+            onModeChanged,
+            (_, _) -> {});
+    }
+
+    public ProfileTracker(
+        BooleanSupplier enabled,
+        BiConsumer<Integer, Runnable> schedule,
+        BooleanSupplier requestProfileId,
+        Runnable resetSession,
+        Consumer<Notice> notifyPlayer,
+        Supplier<List<String>> tabListLines,
+        Supplier<List<String>> scoreboardLines,
+        Supplier<ProfileMode.Preference> modePreference,
+        Consumer<ProfileMode> onModeChanged,
+        BiConsumer<ProfileConfig.Scope, Optional<String>> onScopeChanged
+    ) {
         this.enabled = Objects.requireNonNull(enabled, "enabled");
         this.schedule = Objects.requireNonNull(schedule, "schedule");
         this.requestProfileId = Objects.requireNonNull(requestProfileId, "requestProfileId");
@@ -87,6 +117,7 @@ public final class ProfileTracker {
         this.scoreboardLines = Objects.requireNonNull(scoreboardLines, "scoreboardLines");
         this.modePreference = Objects.requireNonNull(modePreference, "modePreference");
         this.onModeChanged = Objects.requireNonNull(onModeChanged, "onModeChanged");
+        this.onScopeChanged = Objects.requireNonNull(onScopeChanged, "onScopeChanged");
         this.effectiveMode = this.resolvePreference().resolve(null);
     }
 
@@ -106,9 +137,16 @@ public final class ProfileTracker {
         if (this.server.isEmpty()) {
             this.clearIdentity(Verification.Inactive);
         } else if (!this.enabled.getAsBoolean()) {
-            this.clearIdentity(Verification.Disabled);
-        } else if (changed || this.verification == Verification.Disabled) {
+            if (changed || this.verification != Verification.Verified) {
+                this.clearIdentity(Verification.Disabled);
+            } else {
+                // Same server while already verified: cancel any pending callbacks without dropping identity.
+                this.verificationGeneration++;
+            }
+        } else if (changed || this.verification != Verification.Verified) {
             this.beginVerification();
+        } else {
+            this.pollProfileMode();
         }
     }
 
@@ -118,7 +156,7 @@ public final class ProfileTracker {
     }
 
     public void onMessage(String message) {
-        if (this.server.isEmpty() || !this.enabled.getAsBoolean()) {
+        if (this.server.isEmpty()) {
             return;
         }
         if (!message.startsWith(PROFILE_ID_PREFIX)) {
@@ -149,10 +187,24 @@ public final class ProfileTracker {
             if (!incomingEvidenceCollected) {
                 this.clearDetectedMode();
             }
-            this.resetSession.run();
-            this.notifyPlayer.accept(new Notice("SkyBlock profile changed. Session state reset.", false));
+            this.refreshDetectedNameFromTabList();
+            this.publishScope();
+            if (this.enabled.getAsBoolean()) {
+                this.resetSession.run();
+                this.notifyPlayer.accept(new Notice("SkyBlock profile changed. Session state reset.", false));
+            }
+        } else {
+            this.refreshDetectedNameFromTabList();
+            this.publishScope();
         }
         this.pollProfileMode();
+    }
+
+    private void refreshDetectedNameFromTabList() {
+        List<String> tabLines = this.tabListLines.get();
+        if (tabLines != null && !tabLines.isEmpty()) {
+            detectNameFromTabList(tabLines).ifPresent(name -> this.detectedProfileName = name);
+        }
     }
 
     /**
@@ -160,11 +212,19 @@ public final class ProfileTracker {
      * with a positive-only scoreboard fallback for Ironman markers while in confirmed SkyBlock.
      */
     public void pollProfileMode() {
-        if (this.server.isEmpty() || !this.enabled.getAsBoolean()) {
+        if (this.server.isEmpty()) {
             return;
         }
         List<String> tabLines = this.tabListLines.get();
         if (tabLines != null && !tabLines.isEmpty()) {
+            var nameFromTab = detectNameFromTabList(tabLines);
+            if (nameFromTab.isPresent() && !nameFromTab.get().equals(this.detectedProfileName)) {
+                this.detectedProfileName = nameFromTab.get();
+                this.publishScope();
+            }
+            if (!this.enabled.getAsBoolean()) {
+                return;
+            }
             var fromTab = detectModeFromTabList(tabLines);
             if (fromTab.isPresent()) {
                 var candidate = fromTab.get();
@@ -176,6 +236,10 @@ public final class ProfileTracker {
                 }
                 return;
             }
+        }
+
+        if (!this.enabled.getAsBoolean()) {
+            return;
         }
 
         // Scoreboard fallback only affirms Ironman; ordinary scoreboard lines never downgrade Ironman.
@@ -203,6 +267,26 @@ public final class ProfileTracker {
         return Optional.ofNullable(this.detectedMode);
     }
 
+    public Optional<String> detectedProfileName() {
+        return Optional.ofNullable(this.detectedProfileName);
+    }
+
+    public Optional<UUID> verifiedProfileId() {
+        return this.verification == Verification.Verified ? this.profileId : Optional.empty();
+    }
+
+    public ProfileConfig.Scope activeScope() {
+        return switch (this.verification) {
+            case Inactive -> ProfileConfig.Scope.OutsideSkyBlock.INSTANCE;
+            case Disabled -> this.server.isPresent()
+                ? ProfileConfig.Scope.Unverified.INSTANCE
+                : ProfileConfig.Scope.OutsideSkyBlock.INSTANCE;
+            case WaitingForMessage, WaitingForReply, Failed -> ProfileConfig.Scope.Unverified.INSTANCE;
+            case Verified -> this.profileId.<ProfileConfig.Scope>map(ProfileConfig.Scope.Verified::new)
+                .orElse(ProfileConfig.Scope.Unverified.INSTANCE);
+        };
+    }
+
     public ProfileMode.Preference preference() {
         return this.resolvePreference();
     }
@@ -220,7 +304,10 @@ public final class ProfileTracker {
         this.resetSession.run();
         this.notifyPlayer.accept(new Notice(recheck
             ? "Session state reset. Rechecking your SkyBlock profile."
-            : "Session state reset. Profile verification is currently inactive.", false));
+            : this.server.isPresent()
+                ? "Session state reset. Run /profileid to confirm your SkyBlock profile while BtrBz is disabled."
+                : "Session state reset. Profile verification is currently inactive.",
+            false));
         if (recheck) {
             this.pollProfileMode();
             this.sendRequest(this.verificationGeneration);
@@ -234,6 +321,30 @@ public final class ProfileTracker {
             this.effectiveMode,
             Optional.ofNullable(this.detectedMode),
             this.resolvePreference());
+    }
+
+    static Optional<String> detectNameFromTabList(List<String> lines) {
+        for (String raw : lines) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String line = Utils.cleanDisplayName(raw);
+            if (!line.startsWith(TAB_PROFILE_PREFIX)) {
+                continue;
+            }
+            String rest = line.substring(TAB_PROFILE_PREFIX.length()).trim();
+            if (rest.isEmpty()) {
+                continue;
+            }
+            int symbolIdx = rest.indexOf(IRONMAN_SYMBOL);
+            String candidate = symbolIdx >= 0 ? rest.substring(0, symbolIdx).trim() : rest;
+            int spaceIdx = candidate.indexOf(' ');
+            String name = spaceIdx >= 0 ? candidate.substring(0, spaceIdx).trim() : candidate;
+            if (!name.isEmpty()) {
+                return Optional.of(name);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -279,13 +390,30 @@ public final class ProfileTracker {
         this.profileId = Optional.empty();
         this.verification = next;
         this.clearDetectedMode();
+        this.publishScope();
     }
 
     private void clearDetectedMode() {
         this.detectedMode = null;
+        this.detectedProfileName = null;
         this.detectedEvidence = ModeEvidence.None;
         this.detectedGeneration = -1L;
         this.recomputeEffectiveMode("detected profile mode cleared");
+    }
+
+    private void publishScope() {
+        var nextScope = this.activeScope();
+        String nextName = nextScope instanceof ProfileConfig.Scope.Verified ? this.detectedProfileName : null;
+        if (nextScope.equals(this.publishedScope) && Objects.equals(nextName, this.publishedProfileName)) {
+            return;
+        }
+        this.publishedScope = nextScope;
+        this.publishedProfileName = nextName;
+        try {
+            this.onScopeChanged.accept(nextScope, Optional.ofNullable(nextName));
+        } catch (RuntimeException err) {
+            log.error("Profile scope change listener failed for scope {}", nextScope, err);
+        }
     }
 
     private ProfileMode.Preference resolvePreference() {
@@ -316,6 +444,7 @@ public final class ProfileTracker {
     private void beginVerification() {
         long generation = ++this.verificationGeneration;
         this.verification = Verification.WaitingForMessage;
+        this.publishScope();
         this.schedule.accept(AUTOMATIC_MESSAGE_TICKS, () -> this.sendRequest(generation));
     }
 
@@ -349,6 +478,7 @@ public final class ProfileTracker {
             return;
         }
         this.verification = Verification.Failed;
+        this.publishScope();
         log.warn("SkyBlock profile verification failed: server={}, lastKnownId={}",
             this.server.orElseThrow(), this.profileId);
         this.notifyPlayer.accept(new Notice(
@@ -379,7 +509,7 @@ public final class ProfileTracker {
                 : "Mode: " + this.effectiveMode.label() + " (manual override). ";
             return identity + modeDetail + switch (this.verification) {
                 case Inactive -> "Tracking inactive outside confirmed SkyBlock.";
-                case Disabled -> "Profile tracking disabled with the mod.";
+                case Disabled -> "Passive tracking while BtrBz is disabled. Run /profileid to confirm manually.";
                 case WaitingForMessage -> "Awaiting automatic profile confirmation.";
                 case WaitingForReply -> "Awaiting /profileid reply.";
                 case Verified -> "Verified on the current server.";

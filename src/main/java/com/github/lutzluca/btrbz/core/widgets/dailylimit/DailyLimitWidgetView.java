@@ -53,23 +53,45 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
         WidgetSession session,
         Consumer<Void> actions
     ) {
-        double fraction = data.limit() > 0 ? data.used() / (double) data.limit() : 0.0;
-        int percent = (int) Math.round(fraction * 100.0);
-        int barColor = percent >= 90
-            ? UiTokens.colors().error()
-            : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().accent();
-        int pctColor = percent >= 75 ? barColor : UiTokens.colors().textMuted();
-        String display = formattedValue(data, config.numberStyle) + "|" + percent;
-        var valueText = Component.literal(number(data.used(), config.numberStyle)).withStyle(UiStyles.money())
-            .append(Component.literal(" / " + number(data.limit(), config.numberStyle)).withStyle(UiStyles.muted()));
-        var headerText = Component.literal("Daily Limit ").withStyle(UiStyles.heading())
-            .append(Component.literal("(" + percent + "%)").withStyle(UiStyles.color(pctColor)));
-        this.header.text(headerText);
-        this.value.text(valueText);
-        this.progress.progress(fraction).fillColor(barColor);
-        this.root.setChildren(config.showProgressBar
-            ? List.of(this.header, this.value, this.progress)
-            : List.of(this.header, this.value));
+        Component headerText;
+        Component valueText;
+        String display;
+        if (!data.usageAvailable()) {
+            headerText = Component.literal("Daily Limit").withStyle(UiStyles.heading());
+            valueText = Component.literal("Profile unverified / " + number(data.limit(), config.numberStyle))
+                .withStyle(UiStyles.muted());
+            display = "unverified|" + number(data.limit(), config.numberStyle);
+            this.header.text(headerText);
+            this.value.text(valueText);
+            this.progress.progress(0.0).fillColor(UiTokens.colors().textMuted());
+            this.root.setChildren(List.of(this.header, this.value));
+            this.root.tooltip(WidgetTooltips.wrapped(
+                "Daily Bazaar usage is tracked separately per verified SkyBlock profile. "
+                    + "Waiting for Hypixel to confirm your active profile."));
+        } else {
+            double fraction = data.limit() > 0 ? data.used() / (double) data.limit() : 0.0;
+            int percent = (int) Math.round(fraction * 100.0);
+            int barColor = percent >= 90
+                ? UiTokens.colors().error()
+                : percent >= 75 ? UiTokens.colors().warning() : UiTokens.colors().accent();
+            int pctColor = percent >= 75 ? barColor : UiTokens.colors().textMuted();
+            display = formattedValue(data, config.numberStyle) + "|" + percent;
+            valueText = Component.literal(number(data.used(), config.numberStyle)).withStyle(UiStyles.money())
+                .append(
+                    Component.literal(" / " + number(data.limit(), config.numberStyle)).withStyle(UiStyles.muted()));
+            headerText = Component.literal("Daily Limit ").withStyle(UiStyles.heading())
+                .append(Component.literal("(" + percent + "%)").withStyle(UiStyles.color(pctColor)));
+            this.header.text(headerText);
+            this.value.text(valueText);
+            this.progress.progress(fraction).fillColor(barColor);
+            this.root.setChildren(config.showProgressBar
+                ? List.of(this.header, this.value, this.progress)
+                : List.of(this.header, this.value));
+            this.root.tooltip(WidgetTooltips.wrapped(
+                "Estimated from Bazaar transactions observed on this verified SkyBlock profile. "
+                    + "Hypixel does not expose daily limit usage in-game or via keyless API, "
+                    + "and Community Shop upgrades do not increase the cap."));
+        }
 
         if (!display.equals(this.displayedValue)) {
             this.displayedValue = display;

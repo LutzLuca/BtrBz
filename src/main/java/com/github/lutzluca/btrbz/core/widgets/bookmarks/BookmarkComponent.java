@@ -1,7 +1,9 @@
 package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetConfig.BookmarkedProduct;
 import com.github.lutzluca.btrbz.data.BazaarData;
@@ -33,7 +35,7 @@ public final class BookmarkComponent {
     private final BazaarProductContext productContext;
     private final TrackedOrderManager trackedOrders;
     private final Supplier<BookmarksWidgetConfig> config;
-    private final Runnable save;
+    private final ProfileConfig profileConfig;
     private final Predicate<String> canTradeOnBazaar;
     private final BooleanSupplier remoteBazaarAccess;
 
@@ -49,43 +51,19 @@ public final class BookmarkComponent {
         BazaarProductContext productContext,
         TrackedOrderManager trackedOrders,
         Supplier<BookmarksWidgetConfig> config,
-        Runnable save
-    ) {
-        this(bazaarData, productContext, trackedOrders, config, save, _ -> true, () -> true);
-    }
-
-    public BookmarkComponent(
-        BazaarData bazaarData,
-        BazaarProductContext productContext,
-        TrackedOrderManager trackedOrders,
-        Supplier<BookmarksWidgetConfig> config,
-        Runnable save,
-        Predicate<String> canTradeOnBazaar
-    ) {
-        this(bazaarData, productContext, trackedOrders, config, save, canTradeOnBazaar, () -> true);
-    }
-
-    public BookmarkComponent(
-        BazaarData bazaarData,
-        BazaarProductContext productContext,
-        TrackedOrderManager trackedOrders,
-        Supplier<BookmarksWidgetConfig> config,
-        Runnable save,
+        ProfileConfig profileConfig,
         Predicate<String> canTradeOnBazaar,
         BooleanSupplier remoteBazaarAccess
     ) {
-        this.bazaarData = bazaarData;
-        this.productContext = productContext;
-        this.trackedOrders = trackedOrders;
-        this.config = config;
-        this.save = save;
+        this.bazaarData = Objects.requireNonNull(bazaarData, "bazaarData");
+        this.productContext = Objects.requireNonNull(productContext, "productContext");
+        this.trackedOrders = Objects.requireNonNull(trackedOrders, "trackedOrders");
+        this.config = Objects.requireNonNull(config, "config");
+        this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig");
         this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
         this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
 
-        if (this.bookmarks().removeIf(Objects::isNull)) {
-            this.save.run();
-        }
-
+        this.profileConfig.cleanNullBookmarks();
         this.rebuildOrderCache();
 
         trackedOrders.addOnOrderAddedListener(_ -> this.rebuildOrderCache());
@@ -97,8 +75,16 @@ public final class BookmarkComponent {
         SlotHookRegistry.register(new BookmarkHook());
     }
 
+    public CacheDependencies dataDependencies() {
+        return CacheDependencies.of(this.dataChanges, this.profileConfig.bookmarksChanges());
+    }
+
     public void onProfileModeChanged() {
         this.dataChanges.invalidate("profile mode changed");
+    }
+
+    public void onProfileScopeChanged() {
+        this.dataChanges.invalidate("profile scope changed");
     }
 
     public void onRemoteAccessChanged() {
@@ -143,86 +129,70 @@ public final class BookmarkComponent {
     }
 
     public boolean remove(String productId) {
-        boolean changed = this.bookmarks().removeIf(bookmark -> bookmark.product().productId().equals(productId));
-
-        if (changed) {
+        var result = this.profileConfig.mutateBookmarks(
+            bookmarks -> bookmarks.removeIf(bookmark -> bookmark.product().productId().equals(productId)));
+        if (result.applied()) {
             this.dataChanges.invalidate("bookmark removed");
-            this.save.run();
+            return true;
         }
-
-        return changed;
+        return false;
     }
 
     /** Uses a drop-boundary insertion index in {@code 0..size}. */
     public boolean reorder(String productId, int insertionIndex) {
-        var bookmarks = this.bookmarks();
-
-        if (insertionIndex < 0 || insertionIndex > bookmarks.size()) {
-            return false;
-        }
-
-        int source = -1;
-
-        for (int i = 0; i < bookmarks.size(); i++) {
-            if (bookmarks.get(i).product().productId().equals(productId)) {
-                source = i;
-                break;
+        var result = this.profileConfig.mutateBookmarks(bookmarks -> {
+            if (insertionIndex < 0 || insertionIndex > bookmarks.size()) {
+                return false;
             }
+            int source = -1;
+            for (int i = 0; i < bookmarks.size(); i++) {
+                if (bookmarks.get(i).product().productId().equals(productId)) {
+                    source = i;
+                    break;
+                }
+            }
+            if (source < 0) {
+                return false;
+            }
+            var bookmark = bookmarks.remove(source);
+            int target = insertionIndex > source ? insertionIndex - 1 : insertionIndex;
+            bookmarks.add(Math.min(target, bookmarks.size()), bookmark);
+            return true;
+        });
+        if (result.applied()) {
+            this.dataChanges.invalidate("bookmarks reordered");
+            return true;
         }
-
-        if (source < 0) {
-            return false;
-        }
-
-        var bookmark = bookmarks.remove(source);
-        int target = insertionIndex > source ? insertionIndex - 1 : insertionIndex;
-
-        bookmarks.add(Math.min(target, bookmarks.size()), bookmark);
-
-        this.dataChanges.invalidate("bookmarks reordered");
-        this.save.run();
-
-        return true;
+        return false;
     }
 
     private boolean toggle() {
         var product = this.productContext.openedProduct();
-
-        if (product == null) {
-            return false;
+        if (product == null || !this.profileConfig.canWriteActiveScope()) {
+            return product != null && this.contains(product.productId());
         }
 
         if (this.contains(product.productId())) {
             this.remove(product.productId());
-            return false;
+            return this.contains(product.productId());
         }
 
-        this.bookmarks().add(new BookmarkedProduct(product));
-
-        this.dataChanges.invalidate("bookmark added");
-        this.save.run();
-
-        return true;
+        var result = this.profileConfig.mutateBookmarks(bookmarks -> {
+            if (bookmarks.stream().anyMatch(entry -> entry.product().productId().equals(product.productId()))) {
+                return false;
+            }
+            bookmarks.add(new BookmarkedProduct(product));
+            return true;
+        });
+        if (result.applied()) {
+            this.dataChanges.invalidate("bookmark added");
+        }
+        return this.contains(product.productId());
     }
 
     private void refreshProducts() {
-        boolean changed = false;
-        var iterator = this.bookmarks().listIterator();
-
-        while (iterator.hasNext()) {
-            var product = iterator.next().product();
-            var refreshed = this.bazaarData.refreshIndexedProduct(product);
-
-            if (!refreshed.equals(product)) {
-                iterator.set(new BookmarkedProduct(refreshed));
-                changed = true;
-            }
-        }
-
+        this.profileConfig.refreshAllBookmarkProducts(this.bazaarData::refreshIndexedProduct);
         this.dataChanges.invalidate("bookmark conversion index refreshed");
-        if (changed) {
-            this.save.run();
-        }
     }
 
     private void rebuildOrderCache() {
@@ -240,7 +210,7 @@ public final class BookmarkComponent {
     }
 
     private List<BookmarkedProduct> bookmarks() {
-        return this.config.get().products;
+        return this.profileConfig.effectiveBookmarks();
     }
 
     public record Snapshot(
