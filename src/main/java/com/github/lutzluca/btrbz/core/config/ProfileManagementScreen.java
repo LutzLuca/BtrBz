@@ -658,9 +658,13 @@ public final class ProfileManagementScreen extends UiScreen {
                 yield count + (count == 1 ? " item" : " items");
             }
             case OrderPresets -> {
-                int count = OrderPresetsComponent.normalizeConfiguredVolumes(
-                    this.profileConfig.orderPresetsFor(profileId).volumes()).size();
-                yield count + (count == 1 ? " amount" : " amounts");
+                var data = this.profileConfig.orderPresetsFor(profileId);
+                int count = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes()).size();
+                int groups = data.safeSets().size();
+                if (groups == 0) {
+                    yield count + (count == 1 ? " amount" : " amounts");
+                }
+                yield count + " default, " + groups + (groups == 1 ? " group" : " groups");
             }
         };
     }

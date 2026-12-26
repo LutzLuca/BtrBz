@@ -24,6 +24,7 @@ public class Commands {
         AlertManager alertManager,
         Runnable openAlertScreen,
         Runnable openProfileManagement,
+        Runnable openPresetSetsScreen,
         Consumer<String> openItemInfo,
         Runnable openConfigScreen,
         Function<Boolean, String> setEnabled
@@ -47,7 +48,7 @@ public class Commands {
         rootCommand.then(TrackedOrderCommand.build(orderManager));
         rootCommand.then(ProfileCommand.build(profileConfig, profileTracker, openProfileManagement));
         rootCommand.then(TaxCommand.build(profileConfig));
-        rootCommand.then(PresetCommand.build(widgetRuntime, profileConfig));
+        rootCommand.then(PresetCommand.build(widgetRuntime, profileConfig, openPresetSetsScreen));
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(rootCommand);

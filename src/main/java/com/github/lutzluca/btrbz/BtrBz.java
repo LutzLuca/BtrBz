@@ -26,6 +26,7 @@ import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.core.commands.Commands;
 import com.github.lutzluca.btrbz.core.commands.ProfileCommand;
+import com.github.lutzluca.btrbz.core.config.Config;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.config.ConfigScreen;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig;
@@ -43,6 +44,8 @@ import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.ordervalue.OrderValueWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.presets.PresetSetsScreen;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.data.OrdersWidgetData;
@@ -87,6 +90,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -436,7 +440,10 @@ public class BtrBz implements ClientModInitializer {
         var bookmarksWidgetDefinition = BookmarksWidgetDefinition.create(
             this.bookmarks, () -> configStore.config().widgets.bookmarks);
         var orderPresetsWidgetDefinition = OrderPresetsWidgetDefinition.create(
-            this.orderPresets, () -> configStore.config().widgets.orderPresets, this.profileConfig);
+            this.orderPresets,
+            () -> configStore.config().widgets.orderPresets,
+            this.profileConfig,
+            this::openPresetSetsFromWidgetManager);
         var dailyLimitWidgetDefinition = DailyLimitWidgetDefinition.create(
             dailyLimit, () -> configStore.config().widgets.orderLimit, this.profileConfig);
         var productContextWidgetDefinition = ProductContextWidgetDefinition.create(
@@ -487,7 +494,8 @@ public class BtrBz implements ClientModInitializer {
             this.profileTracker,
             this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
-            this::createAlertScreen);
+            this::createAlertScreen,
+            parent -> this.createPresetSetsScreen(() -> parent, false));
         var hudHint = new BazaarHudHintController(
             bazaarOrdersWidgetDefinition.getConfigHandle(),
             toggleHudKey::getTranslatedKeyMessage,
@@ -501,6 +509,7 @@ public class BtrBz implements ClientModInitializer {
             this.alertManager,
             () -> this.scheduleAlertScreen(_ -> {}),
             this::scheduleProfileManagementScreen,
+            this::schedulePresetSetsScreen,
             this.itemInfoController::openFromCommand,
             this.configScreen::open,
             this::setEnabled);
@@ -677,6 +686,37 @@ public class BtrBz implements ClientModInitializer {
                     this.profileTracker.refreshModePreference();
                 }
             })));
+    }
+
+    private PresetSetsScreen createPresetSetsScreen(Supplier<@Nullable Screen> returnScreenFactory, boolean isolated) {
+        var config = isolated ? ProfileConfig.isolated(new Config()) : this.profileConfig;
+        Runnable onMutated = isolated
+            ? () -> {}
+            : () -> this.widgetRuntime.invalidateWidgetContent(
+                OrderPresetsWidgetDefinition.ID,
+                "preset groups updated in editor");
+        return new PresetSetsScreen(returnScreenFactory, this.bazaarData, config, onMutated);
+    }
+
+    private void openPresetSetsFromWidgetManager(boolean isolated) {
+        var current = GameUtils.screen();
+        Supplier<@Nullable Screen> returnFactory = current instanceof WidgetManagementScreen manager
+            ? () -> manager.recreateForWidget(OrderPresetsWidgetDefinition.ID)
+            : () -> containerReturnScreen(current);
+        GameUtils.setScreen(this.createPresetSetsScreen(returnFactory, isolated));
+    }
+
+    private static @Nullable Screen containerReturnScreen(@Nullable Screen screen) {
+        if (!(screen instanceof AbstractContainerScreen<?> container)) {
+            return null;
+        }
+        var player = Minecraft.getInstance().player;
+        return player != null && player.containerMenu == container.getMenu() ? container : null;
+    }
+
+    private void schedulePresetSetsScreen() {
+        Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
+            this.createPresetSetsScreen(() -> null, false)));
     }
 
     private void initializeDataComponents() {
