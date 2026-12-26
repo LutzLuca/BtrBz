@@ -9,6 +9,7 @@ import net.minecraft.network.chat.ClickEvent.RunCommand;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent.ShowText;
 import net.minecraft.network.chat.MutableComponent;
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.InstantBuySpendExceeded;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationResult;
 
 @Slf4j
@@ -34,7 +35,8 @@ public class Notifier {
     }
 
     public static void sendBlockedOrderMessage(ValidationResult validation) {
-        var reason = "Order blocked: " + validation.reasonLines().stream()
+        String prefix = validation instanceof InstantBuySpendExceeded ? "Instant buy blocked: " : "Order blocked: ";
+        var reason = prefix + validation.reasonLines().stream()
             .map(Component::getString).collect(Collectors.joining(" "));
 
         var msg = Component
