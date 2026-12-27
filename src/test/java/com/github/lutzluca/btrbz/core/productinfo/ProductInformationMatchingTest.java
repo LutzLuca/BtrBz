@@ -1,9 +1,9 @@
 package com.github.lutzluca.btrbz.core.productinfo;
 
+import com.github.lutzluca.btrbz.core.productinfo.ProductInfoMatching.MenuEntry;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
-import java.util.Arrays;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -38,20 +38,24 @@ class ProductInformationMatchingTest {
         var pufferfish = new IndexedProduct("RAW_FISH:3", "Pufferfish");
         Assertions.assertTrue(ProductInfoMatching.matchesDisplayedName("§ePufferfish", pufferfish, false));
 
-        for (var menuType : Arrays.asList(BazaarMenuType.Main, BazaarMenuType.ItemGroup, null)) {
-            Assertions.assertFalse(ProductInfoMatching.allowsMenuProductResolution(List.of(
-                Component.literal("§72 products"), Component.literal(" §eClick to view products! ")), menuType),
+        var navigation = List.<Component>of(Component.literal("§72 products"),
+            Component.literal(" §eClick to view products! "));
+        var details = List.<Component>of(Component.literal("Rare commodity"),
+            Component.literal("§eClick to view details!"));
+        for (var menuType : List.of(BazaarMenuType.Main, BazaarMenuType.ItemGroup)) {
+            Assertions.assertEquals(MenuEntry.Skip, ProductInfoMatching.menuEntry(navigation, menuType),
                 "Same-name Pufferfish group in " + menuType);
-            Assertions.assertTrue(ProductInfoMatching.allowsMenuProductResolution(List.of(
+            Assertions.assertEquals(MenuEntry.DirectProduct, ProductInfoMatching.menuEntry(List.of(
                 Component.literal("1 product"), Component.literal("§eClick to view product!")), menuType));
-            Assertions.assertTrue(ProductInfoMatching.allowsMenuProductResolution(List.of(
-                Component.literal("Rare commodity"), Component.literal("§eClick to view details!")), menuType));
+            Assertions.assertEquals(MenuEntry.DirectProduct, ProductInfoMatching.menuEntry(details, menuType));
         }
 
-        Assertions.assertFalse(ProductInfoMatching.allowsMenuProductResolution(
+        Assertions.assertEquals(MenuEntry.Skip, ProductInfoMatching.menuEntry(
             List.of(Component.literal("1 product")), BazaarMenuType.Main));
-        Assertions.assertTrue(ProductInfoMatching.allowsMenuProductResolution(List.of(), BazaarMenuType.ItemGroup));
-        Assertions.assertTrue(ProductInfoMatching.allowsMenuProductResolution(List.of(), null));
+        Assertions.assertEquals(MenuEntry.Other, ProductInfoMatching.menuEntry(List.of(), BazaarMenuType.ItemGroup));
+        Assertions.assertEquals(MenuEntry.Skip, ProductInfoMatching.menuEntry(navigation, null));
+        Assertions.assertEquals(MenuEntry.Other, ProductInfoMatching.menuEntry(details, null));
+        Assertions.assertEquals(MenuEntry.Other, ProductInfoMatching.menuEntry(details, BazaarMenuType.Settings));
     }
 
     @Test

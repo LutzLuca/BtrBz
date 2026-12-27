@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionStatus;
+import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -145,12 +146,28 @@ public class BazaarData implements AutoCloseable {
         return this.conversionIndexService.resolveProduct(stack, displayNameEvidence);
     }
 
-    public ProductIdentity resolveProduct(
+    /** Only for a direct Bazaar listing or a successfully parsed order. */
+    public ProductIdentity resolveMenuProduct(ItemStack stack) {
+        return this.withMenuNameFallback(stack, this.resolveProduct(stack));
+    }
+
+    ProductIdentity resolveMenuProduct(
         ItemStack stack,
         String displayNameEvidence,
         @Nullable String formattedNameEvidence
     ) {
-        return this.conversionIndexService.resolveProduct(stack, displayNameEvidence, formattedNameEvidence);
+        var product = this.conversionIndexService.resolveProduct(stack, displayNameEvidence, formattedNameEvidence);
+        return this.withMenuNameFallback(stack, product);
+    }
+
+    private ProductIdentity withMenuNameFallback(ItemStack stack, ProductIdentity product) {
+        // Keep menu-only evidence out of the ordinary stack cache and respect explicit family IDs.
+        if (product.bazaarProductId().isPresent() || GameUtils.customDataId(stack).isPresent()) {
+            return product;
+        }
+        return this.conversionIndexService.currentIndex().uniqueProductByName(product.strippedName())
+            .map(ProductIdentity::fromIndex)
+            .orElse(product);
     }
 
     public ProductIdentity resolveProduct(@Nullable String rawProductId, String displayName) {
