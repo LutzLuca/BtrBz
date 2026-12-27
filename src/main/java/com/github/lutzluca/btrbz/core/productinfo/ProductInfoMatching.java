@@ -68,18 +68,25 @@ final class ProductInfoMatching {
             ? Optional.of(name.substring(0, name.length() - suffix.length())) : Optional.empty();
     }
 
-    static boolean allowsMenuProductResolution(List<Component> lore, @Nullable BazaarMenuType menuType) {
+    enum MenuEntry {
+        DirectProduct, Skip, Other
+    }
+
+    static MenuEntry menuEntry(List<Component> lore, @Nullable BazaarMenuType menuType) {
         var productEntry = false;
         for (var line : lore) {
             var text = Utils.cleanDisplayName(line.getString());
             if ("Click to view products!".equals(text)) {
-                return false;
+                return MenuEntry.Skip;
             }
             if ("Click to view product!".equals(text) || "Click to view details!".equals(text)) {
                 productEntry = true;
             }
         }
-        return menuType != BazaarMenuType.Main || productEntry;
+        if (productEntry && (menuType == BazaarMenuType.Main || menuType == BazaarMenuType.ItemGroup)) {
+            return MenuEntry.DirectProduct;
+        }
+        return menuType == BazaarMenuType.Main ? MenuEntry.Skip : MenuEntry.Other;
     }
 
 }

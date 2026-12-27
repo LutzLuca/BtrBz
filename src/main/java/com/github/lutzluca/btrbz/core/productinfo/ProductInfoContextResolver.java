@@ -31,14 +31,15 @@ final class ProductInfoContextResolver {
         }
         if (menu != null) {
             var item = new MenuItem(stack, menu, requireMatchingName);
-            if (!ProductInfoMatching.allowsMenuProductResolution(item.lore(), menu.bazaarMenu())) {
+            var entry = ProductInfoMatching.menuEntry(item.lore(), menu.bazaarMenu());
+            if (entry == ProductInfoMatching.MenuEntry.Skip) {
                 return null;
+            }
+            if (entry == ProductInfoMatching.MenuEntry.DirectProduct) {
+                return this.resolveStack(stack, this.bazaarData.resolveMenuProduct(stack), requireMatchingName);
             }
 
             var title = menu.title();
-            if (menu.bazaarMenu() == BazaarMenuType.Main) {
-                return this.resolveStack(stack, requireMatchingName);
-            }
             if (menu.bazaarMenu() == BazaarMenuType.Orders && ProductInfoMatching.isOrderStack(stack)) {
                 return this.resolveOrder(item);
             }
@@ -75,7 +76,7 @@ final class ProductInfoContextResolver {
                 return this.resolveSack(item);
             }
         }
-        return this.resolveStack(stack, requireMatchingName);
+        return this.resolveStack(stack, this.bazaarData.resolveProduct(stack), requireMatchingName);
     }
 
     @Nullable
@@ -95,8 +96,11 @@ final class ProductInfoContextResolver {
             type + " Essence");
     }
 
-    private @Nullable ResolvedProduct resolveStack(ItemStack stack, boolean requireMatchingName) {
-        var product = this.bazaarData.resolveProduct(stack);
+    private @Nullable ResolvedProduct resolveStack(
+        ItemStack stack,
+        ProductIdentity product,
+        boolean requireMatchingName
+    ) {
         return this.matchesName(stack.getHoverName().getString(), stack, product, requireMatchingName)
             ? new ResolvedProduct(product, stackQuantity(stack, product)) : null;
     }
