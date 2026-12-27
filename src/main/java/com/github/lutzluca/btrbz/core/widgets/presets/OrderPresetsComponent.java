@@ -43,7 +43,7 @@ public final class OrderPresetsComponent {
 
     private final CacheToken stateChanges = CacheToken.named("order-presets.state");
 
-    private int maximumVolume = GameUtils.GLOBAL_MAX_ORDER_VOLUME;
+    private @Nullable Integer maximumVolume;
     private int pendingVolume = -1;
 
     private boolean pendingPreset;
@@ -74,14 +74,9 @@ public final class OrderPresetsComponent {
 
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.BuyOrderSetupVolume),
-            (info, inventory) -> {
-                if (ScreenTracker.get().getPrevInfo().inMenu(BazaarMenuType.BuyOrderSetupPrice)) {
-                    return;
-                }
-
-                inventory.getItem(CUSTOM_AMOUNT_SLOT).map(GameUtils::getLore)
-                    .ifPresent(this::onMaximumVolumeLoaded);
-            });
+            (info, inventory) -> inventory.getItem(CUSTOM_AMOUNT_SLOT)
+                .map(GameUtils::getLore)
+                .ifPresent(this::onMaximumVolumeLoaded));
     }
 
     public State currentState() {
@@ -93,7 +88,7 @@ public final class OrderPresetsComponent {
             .orElse(Double.NaN);
 
         return new State(
-            this.maximumVolume,
+            this.maximumVolume == null ? OptionalInt.empty() : OptionalInt.of(this.maximumVolume),
             this.inTransaction,
             this.clipboardTracker.value(),
             this.purseTracker.value().orElse(Double.NaN),
@@ -123,7 +118,8 @@ public final class OrderPresetsComponent {
 
         if (!state.clipboard().isBlank()) {
             var parsed = Utils.parseUsFormattedInt(state.clipboard());
-            if (parsed.isPresent() && parsed.getAsInt() > 0 && parsed.getAsInt() <= state.maximumVolume()) {
+            int cap = state.maximumVolume().orElse(GameUtils.GLOBAL_MAX_ORDER_VOLUME);
+            if (parsed.isPresent() && parsed.getAsInt() > 0 && parsed.getAsInt() <= cap) {
                 clipboard = parsed;
             }
         }
@@ -143,13 +139,24 @@ public final class OrderPresetsComponent {
         Optional<Double> pricePerUnit,
         Optional<Double> purse
     ) {
+        return resolvePresets(configuredVolumes, OptionalInt.of(maximumVolume), clipboardVolume, pricePerUnit, purse);
+    }
+
+    public static List<PresetState> resolvePresets(
+        List<Integer> configuredVolumes,
+        OptionalInt maximumVolume,
+        OptionalInt clipboardVolume,
+        Optional<Double> pricePerUnit,
+        Optional<Double> purse
+    ) {
+        int cap = maximumVolume.orElse(GameUtils.GLOBAL_MAX_ORDER_VOLUME);
         List<OrderPreset> presets = normalizeConfiguredVolumes(configuredVolumes).stream()
-            .filter(value -> value <= maximumVolume)
+            .filter(value -> value <= cap)
             .map(value -> (OrderPreset) new OrderPreset.Fixed(value))
             .collect(Collectors.toCollection(ArrayList::new));
         presets.addFirst(new OrderPreset.Maximum());
 
-        if (clipboardVolume.isPresent()) {
+        if (clipboardVolume.isPresent() && clipboardVolume.getAsInt() <= cap) {
             presets.add(1, new OrderPreset.Clipboard(clipboardVolume.getAsInt()));
         }
 
@@ -222,6 +229,9 @@ public final class OrderPresetsComponent {
         }
         int volume = switch (preset) {
             case OrderPreset.Maximum _ -> {
+                if (this.maximumVolume == null) {
+                    yield 0;
+                }
                 var product = this.currentProduct();
 
                 if (product == null) {
@@ -235,15 +245,17 @@ public final class OrderPresetsComponent {
                     yield 0;
                 }
 
+                int cap = this.maximumVolume;
                 yield GameUtils.getPurse()
-                    .map(purse -> calculateMaximum(purse, price.get(), this.maximumVolume))
+                    .map(purse -> calculateMaximum(purse, price.get(), cap))
                     .orElse(0);
             }
             case OrderPreset.Clipboard clipboard -> clipboard.amount();
             case OrderPreset.Fixed fixed -> fixed.amount();
         };
 
-        if (volume <= 0) {
+        int cap = this.maximumVolume == null ? GameUtils.GLOBAL_MAX_ORDER_VOLUME : this.maximumVolume;
+        if (volume <= 0 || volume > cap) {
             return false;
         }
 
@@ -281,9 +293,11 @@ public final class OrderPresetsComponent {
     void onScreenSwitch(ScreenInfo current, ScreenInfo previous) {
         if (current.inMenu(BazaarMenuType.BuyOrderSetupVolume)
             && previous.inMenu(BazaarMenuType.Item)) {
-            this.maximumVolume = current.getItemStack(CUSTOM_AMOUNT_SLOT)
-                .map(GameUtils::getLore).flatMap(OrderPresetsComponent::readMaximumVolume)
-                .orElse(GameUtils.GLOBAL_MAX_ORDER_VOLUME);
+            var parsed = current.getItemStack(CUSTOM_AMOUNT_SLOT)
+                .map(GameUtils::getLore)
+                .map(OrderPresetsComponent::readMaximumVolume)
+                .orElse(OptionalInt.empty());
+            this.maximumVolume = parsed.isPresent() ? parsed.getAsInt() : null;
             this.inTransaction = true;
             this.stateChanges.invalidate("order preset transaction started");
             return;
@@ -293,7 +307,10 @@ public final class OrderPresetsComponent {
             && current.getScreen() instanceof SignEditScreen sign
             && this.pendingPreset
             && this.pendingVolume > 0) {
-            GameUtils.submitSignValue(sign, String.valueOf(this.pendingVolume));
+            int cap = this.maximumVolume == null ? GameUtils.GLOBAL_MAX_ORDER_VOLUME : this.maximumVolume;
+            if (this.pendingVolume <= cap) {
+                GameUtils.submitSignValue(sign, String.valueOf(this.pendingVolume));
+            }
             this.pendingPreset = false;
             this.pendingVolume = -1;
             return;
@@ -320,7 +337,7 @@ public final class OrderPresetsComponent {
     public void cancelTransaction() {
         this.cancelPendingPreset();
         this.inTransaction = false;
-        this.maximumVolume = GameUtils.GLOBAL_MAX_ORDER_VOLUME;
+        this.maximumVolume = null;
         this.stateChanges.invalidate("order preset transaction ended");
     }
 
@@ -338,7 +355,7 @@ public final class OrderPresetsComponent {
     }
 
     private void setMaximumVolume(int value, String reason) {
-        if (this.maximumVolume == value) {
+        if (this.maximumVolume != null && this.maximumVolume == value) {
             return;
         }
 
@@ -346,12 +363,34 @@ public final class OrderPresetsComponent {
         this.stateChanges.invalidate(reason);
     }
 
-    private static Optional<Integer> readMaximumVolume(List<String> lore) {
-        return lore.stream()
-            .filter(line -> line.startsWith("Buy up to"))
-            .findFirst()
-            .map(line -> line.replaceFirst("Buy up to", "").replaceAll("x+", ""))
-            .flatMap(value -> Utils.parseUsFormattedNumber(value).map(Number::intValue));
+    static OptionalInt readMaximumVolume(List<String> lore) {
+        if (lore == null) {
+            return OptionalInt.empty();
+        }
+        for (String rawLine : lore) {
+            if (rawLine == null) {
+                continue;
+            }
+            String cleaned = Utils.cleanDisplayName(rawLine);
+            if (!cleaned.startsWith("Buy up to ")) {
+                continue;
+            }
+            String value = cleaned.substring("Buy up to ".length()).trim();
+            if (value.endsWith(".")) {
+                value = value.substring(0, value.length() - 1).trim();
+            }
+            if (value.endsWith("x") || value.endsWith("X")) {
+                value = value.substring(0, value.length() - 1).trim();
+            }
+            var parsed = Utils.parseUsFormattedInt(value);
+            if (parsed.isPresent()) {
+                int amount = parsed.getAsInt();
+                if (amount >= 1 && amount <= GameUtils.GLOBAL_MAX_ORDER_VOLUME) {
+                    return OptionalInt.of(amount);
+                }
+            }
+        }
+        return OptionalInt.empty();
     }
 
     private static PresetState resolveAmount(
@@ -377,10 +416,14 @@ public final class OrderPresetsComponent {
 
     private static PresetState resolveMaximum(
         OrderPreset preset,
-        int maximumVolume,
+        OptionalInt maximumVolume,
         Optional<Double> price,
         Optional<Double> purse
     ) {
+        if (maximumVolume.isEmpty()) {
+            return new PresetState.MaximumUnavailable(preset);
+        }
+
         if (price.isEmpty()) {
             return new PresetState.PriceUnavailable(preset);
         }
@@ -389,7 +432,7 @@ public final class OrderPresetsComponent {
             return new PresetState.PurseUnavailable(preset);
         }
 
-        int volume = calculateMaximum(purse.get(), price.get(), maximumVolume);
+        int volume = calculateMaximum(purse.get(), price.get(), maximumVolume.getAsInt());
 
         if (volume <= 0) {
             return new PresetState.CannotAffordSingleItem(preset, price.get() - purse.get());
@@ -407,8 +450,10 @@ public final class OrderPresetsComponent {
 
         record Available(OrderPreset preset, int resolvedVolume) implements PresetState {}
 
-        sealed interface Unavailable extends PresetState permits PriceUnavailable,
+        sealed interface Unavailable extends PresetState permits MaximumUnavailable, PriceUnavailable,
             PurseUnavailable, InsufficientCoins, CannotAffordSingleItem {}
+
+        record MaximumUnavailable(OrderPreset preset) implements Unavailable {}
 
         record PriceUnavailable(OrderPreset preset) implements Unavailable {}
 
@@ -420,7 +465,7 @@ public final class OrderPresetsComponent {
     }
 
     public record State(
-        int maximumVolume,
+        OptionalInt maximumVolume,
         boolean inTransaction,
         String clipboard,
         double purse,

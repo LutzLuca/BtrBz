@@ -46,6 +46,7 @@ public final class OrderPresetsWidgetData implements WidgetDataSource<OrderPrese
                     preset instanceof OrderPreset.Maximum
                         ? BazaarWidgetViewData.formatInt(available.resolvedVolume()) + " items"
                         : preset instanceof OrderPreset.Clipboard ? "Clipboard" : "";
+                case OrderPresetsComponent.PresetState.MaximumUnavailable _ -> "Reading order limit...";
                 case OrderPresetsComponent.PresetState.PriceUnavailable _ -> "Price unavailable";
                 case OrderPresetsComponent.PresetState.PurseUnavailable _ -> "Purse unavailable";
                 case OrderPresetsComponent.PresetState.InsufficientCoins _ -> "Insufficient coins";

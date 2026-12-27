@@ -28,17 +28,42 @@ class OrderPresetsComponentTest {
         var presets = new OrderPresetsComponent(data, new BazaarProductContext(data), clipboard,
             new PurseTracker(Optional::empty), () -> config, () -> {});
         presets.onScreenSwitch(menu(BazaarMenuType.BuyOrderSetupVolume), menu(BazaarMenuType.Item));
-        presets.onMaximumVolumeLoaded(List.of("Buy up to 128x"));
+        Assertions.assertTrue(presets.currentState().maximumVolume().isEmpty());
+        presets.onMaximumVolumeLoaded(List.of("Buy up to 128x."));
 
         presets.cancelPendingPreset();
 
         Assertions.assertTrue(presets.inTransaction());
-        Assertions.assertEquals(128, presets.currentState().maximumVolume());
+        Assertions.assertEquals(OptionalInt.of(128), presets.currentState().maximumVolume());
 
         presets.cancelTransaction();
 
         Assertions.assertFalse(presets.inTransaction());
-        Assertions.assertEquals(GameUtils.GLOBAL_MAX_ORDER_VOLUME, presets.currentState().maximumVolume());
+        Assertions.assertTrue(presets.currentState().maximumVolume().isEmpty());
+    }
+
+    @Test
+    void parsesHypixelMaximumVolumeLoreWithOrWithoutTrailingPeriodAndDisablesMaxUntilLoaded() {
+        Assertions.assertEquals(OptionalInt.of(256), OrderPresetsComponent.readMaximumVolume(
+            List.of("Buy Order Quantity", "Buy up to 256x.", "Click to specify!")));
+        Assertions.assertEquals(OptionalInt.of(128), OrderPresetsComponent.readMaximumVolume(
+            List.of("Buy up to 128x")));
+        Assertions.assertEquals(OptionalInt.of(71_680), OrderPresetsComponent.readMaximumVolume(
+            List.of("§7Buy up to §a71,680x.")));
+        Assertions.assertTrue(OrderPresetsComponent.readMaximumVolume(List.of("Buy up to 0x.")).isEmpty());
+        Assertions.assertTrue(OrderPresetsComponent.readMaximumVolume(List.of("Buy up to 99,999x.")).isEmpty());
+        Assertions.assertTrue(OrderPresetsComponent.readMaximumVolume(List.of("Buy up to many.")).isEmpty());
+        Assertions.assertTrue(OrderPresetsComponent.readMaximumVolume(List.of("Click to specify!")).isEmpty());
+
+        var unread = OrderPresetsComponent.resolvePresets(
+            List.of(64, 1024), OptionalInt.empty(), OptionalInt.empty(), Optional.of(10.0), Optional.of(50_000.0));
+        Assertions.assertInstanceOf(PresetState.MaximumUnavailable.class, unread.getFirst());
+
+        var capped = OrderPresetsComponent.resolvePresets(
+            List.of(64, 1024), OptionalInt.of(256), OptionalInt.of(500), Optional.of(10.0), Optional.of(50_000.0));
+        Assertions.assertEquals(List.of(
+            new PresetState.Available(new OrderPreset.Maximum(), 256),
+            new PresetState.Available(new OrderPreset.Fixed(64), 64)), capped);
     }
 
     @Test
