@@ -60,6 +60,7 @@ public final class NpcPricingService implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private volatile NpcItemCatalog itemCatalog = NpcItemCatalog.empty();
+    private volatile @Nullable String lastFailure;
 
     private boolean initialLoadCompleted;
     private int failedRefreshAttempts;
@@ -205,12 +206,14 @@ public final class NpcPricingService implements AutoCloseable {
                 }
                 if (finalFailure == null && finalFetched != null) {
                     this.failedRefreshAttempts = 0;
+                    this.lastFailure = null;
                     this.itemCatalog = finalFetched;
                     this.changes.invalidate("hypixel items refreshed");
                     log.debug("Refreshed Hypixel SkyBlock item catalog ({} items)", finalFetched.size());
                     this.scheduleNextFreshnessCheck();
                 } else {
                     this.failedRefreshAttempts++;
+                    this.lastFailure = shortFailureMessage(finalFailure);
                     log.warn("Failed to refresh Hypixel SkyBlock items (attempt {})",
                         this.failedRefreshAttempts, finalFailure);
                     this.scheduleRetryIfRunning();
@@ -222,6 +225,22 @@ public final class NpcPricingService implements AutoCloseable {
 
     public NpcItemCatalog items() {
         return this.itemCatalog;
+    }
+
+    public boolean isRefreshInFlight() {
+        return this.itemsRefreshInFlight.get();
+    }
+
+    public Optional<String> lastFailure() {
+        return Optional.ofNullable(this.lastFailure);
+    }
+
+    private static String shortFailureMessage(@Nullable Exception err) {
+        if (err == null) {
+            return "unknown error";
+        }
+        String msg = err.getMessage();
+        return msg != null && !msg.isBlank() ? msg : err.getClass().getSimpleName();
     }
 
     public Optional<Double> npcSellPrice(@Nullable String rawItemId) {
