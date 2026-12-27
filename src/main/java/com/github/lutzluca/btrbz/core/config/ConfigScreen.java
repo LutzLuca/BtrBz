@@ -36,6 +36,7 @@ public class ConfigScreen {
     private final ProfileTracker profileTracker;
     private final OrderTooltipProvider tooltipProvider;
     private final Function<Screen, Screen> alertScreenFactory;
+    private final Function<Screen, Screen> presetSetsScreenFactory;
 
     public ConfigScreen(
         WidgetRuntime widgetRuntime,
@@ -44,7 +45,8 @@ public class ConfigScreen {
         ProfileTracker profileTracker,
         OrderTooltipProvider tooltipProvider,
         Runnable orderBookHintsChanged,
-        Function<Screen, Screen> alertScreenFactory
+        Function<Screen, Screen> alertScreenFactory,
+        Function<Screen, Screen> presetSetsScreenFactory
     ) {
         this.widgetRuntime = Objects.requireNonNull(widgetRuntime, "widgetRuntime cannot be null");
         this.orderBookHintsChanged = Objects.requireNonNull(orderBookHintsChanged, "orderBookHintsChanged");
@@ -53,6 +55,8 @@ public class ConfigScreen {
         this.profileTracker = Objects.requireNonNull(profileTracker, "profileTracker cannot be null");
         this.tooltipProvider = Objects.requireNonNull(tooltipProvider, "tooltipProvider cannot be null");
         this.alertScreenFactory = Objects.requireNonNull(alertScreenFactory, "alertScreenFactory cannot be null");
+        this.presetSetsScreenFactory = Objects.requireNonNull(
+            presetSetsScreenFactory, "presetSetsScreenFactory cannot be null");
     }
 
     public void open() {
@@ -346,6 +350,14 @@ public class ConfigScreen {
                 this.widgetRuntime.createManagementScreen(screen)))
             .build();
 
+        var managePresetGroups = ButtonOption.createBuilder()
+            .name(Component.literal("Quantity Presets"))
+            .text(Component.literal("Manage"))
+            .description(ConfigUi.createDescription(
+                "Edit default quantities, create named preset groups, and search items by name to assign them."))
+            .action((screen, _) -> GameUtils.setScreen(this.presetSetsScreenFactory.apply(screen)))
+            .build();
+
         var resetPosition = ButtonOption.createBuilder()
             .name(Component.literal("Reset Widget Manager Button Position"))
             .text(Component.literal("Reset"))
@@ -354,7 +366,7 @@ public class ConfigScreen {
             .action((_, _) -> this.widgetRuntime.stateStore().commit(WidgetStateStore::resetManagerLauncherPosition))
             .build();
 
-        return List.of(openManager, resetPosition);
+        return List.of(openManager, managePresetGroups, resetPosition);
     }
 
     private static ButtonOption widgetOption(

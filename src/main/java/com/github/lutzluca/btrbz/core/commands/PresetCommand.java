@@ -28,128 +28,55 @@ public class PresetCommand {
 
     public static LiteralArgumentBuilder<FabricClientCommandSource> build(
         WidgetRuntime widgetRuntime,
-        ProfileConfig profileConfig
+        ProfileConfig profileConfig,
+        Runnable openPresetGroupsScreen
     ) {
         return ClientCommands.literal("preset")
+            .executes(_ -> {
+                openPresetGroupsScreen.run();
+                return 1;
+            })
             .then(ClientCommands.literal("add").then(ClientCommands
-                .argument(
-                    "volume",
-                    IntegerArgumentType.integer(1, GameUtils.GLOBAL_MAX_ORDER_VOLUME))
-                .executes(ctx -> {
-                    int volume = IntegerArgumentType.getInteger(ctx, "volume");
-                    var result = mutateVolumes(
-                        widgetRuntime,
-                        profileConfig,
-                        "preset volume added by command",
-                        volumes -> OrderPresetsComponent.addVolume(volumes, volume));
-
-                    if (result.rejected()) {
-                        notifyBlocked();
-                        return 0;
-                    }
-                    if (result.applied()) {
-                        Notifier.notifyPlayer(Notifier
-                            .prefix()
-                            .append(Component.literal("Added preset ").withStyle(UiStyles.label()))
-                            .append(Component
-                                .literal(String.valueOf(volume))
-                                .withStyle(UiStyles.quantity())));
-                    } else {
-                        Notifier.notifyPlayer(Notifier
-                            .prefix()
-                            .append(Component.literal("Preset ").withStyle(UiStyles.label()))
-                            .append(Component
-                                .literal(String.valueOf(volume))
-                                .withStyle(UiStyles.quantity()))
-                            .append(Component
-                                .literal(" already exists")
-                                .withStyle(UiStyles.label())));
-                    }
-
-                    return 1;
-                })))
-
-            .then(ClientCommands
-                .literal("remove")
-                .then(ClientCommands
-                    .argument("volume", IntegerArgumentType.integer())
+                .argument("volume", IntegerArgumentType.integer(1, GameUtils.GLOBAL_MAX_ORDER_VOLUME))
+                .executes(ctx -> addVolume(
+                    widgetRuntime, profileConfig, IntegerArgumentType.getInteger(ctx, "volume")))))
+            .then(ClientCommands.literal("remove").then(ClientCommands
+                .argument("volume", IntegerArgumentType.integer())
+                .executes(ctx -> removeVolume(
+                    widgetRuntime, profileConfig, IntegerArgumentType.getInteger(ctx, "volume"), null))
+                .then(ClientCommands.argument("scope", StringArgumentType.word())
                     .executes(ctx -> removeVolume(
                         widgetRuntime,
                         profileConfig,
                         IntegerArgumentType.getInteger(ctx, "volume"),
-                        null))
-                    .then(ClientCommands.argument("scope", StringArgumentType.word())
-                        .executes(ctx -> removeVolume(
-                            widgetRuntime,
-                            profileConfig,
-                            IntegerArgumentType.getInteger(ctx, "volume"),
-                            StringArgumentType.getString(ctx, "scope"))))))
+                        StringArgumentType.getString(ctx, "scope"))))))
+            .then(ClientCommands.literal("list")
+                .executes(_ -> listVolumes(profileConfig)))
+            .then(ClientCommands.literal("clear")
+                .executes(_ -> clearVolumes(widgetRuntime, profileConfig)));
+    }
 
-            .then(ClientCommands.literal("list").executes(ctx -> {
-                var presets = OrderPresetsComponent.normalizeConfiguredVolumes(
-                    profileConfig.effectiveOrderPresets().volumes());
-
-                if (presets.isEmpty()) {
-                    Notifier.notifyPlayer(Notifier
-                        .prefix()
-                        .append(Component.literal("No presets configured").withStyle(UiStyles.label())));
-                    return 1;
-                }
-
-                var builder = Notifier
-                    .prefix()
-                    .append(Component.literal("Order Presets (").withStyle(UiStyles.heading()))
-                    .append(Component
-                        .literal(String.valueOf(presets.size()))
-                        .withStyle(UiStyles.quantity()))
-                    .append(Component.literal("):").withStyle(UiStyles.heading()))
-                    .append(Component.literal("\n"));
-
-                String scopeToken = scopeTokenFor(profileConfig.scope());
-                for (int i = 0; i < presets.size(); i++) {
-                    if (i > 0) {
-                        builder.append(Component.literal("  ").withStyle(UiStyles.muted()));
-                    }
-                    int volume = presets.get(i);
-
-                    builder.append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.quantity()));
-                    if (scopeToken != null) {
-                        builder.append(Component.literal(" "));
-                        builder.append(Component
-                            .literal("[x]")
-                            .withStyle(UiStyles.color(UiColor.Error))
-                            .withStyle(style -> style
-                                .withClickEvent(new RunCommand("/btrbz preset remove " + volume + " " + scopeToken))
-                                .withHoverEvent(new ShowText(Component.literal("Remove preset for " + volume)))));
-                    }
-                }
-
-                Notifier.notifyPlayer(builder);
-                return 1;
-            }))
-
-            .then(ClientCommands.literal("clear").executes(ctx -> {
-                int count = OrderPresetsComponent.normalizeConfiguredVolumes(
-                    profileConfig.effectiveOrderPresets().volumes()).size();
-                var result = mutateVolumes(
-                    widgetRuntime,
-                    profileConfig,
-                    "preset volumes cleared by command",
-                    OrderPresetsComponent::clearVolumes);
-
-                if (result.rejected()) {
-                    notifyBlocked();
-                    return 0;
-                }
-
-                Notifier.notifyPlayer(Notifier
-                    .prefix()
-                    .append(Component.literal("Cleared ").withStyle(UiStyles.label()))
-                    .append(Component.literal(String.valueOf(count)).withStyle(UiStyles.quantity()))
-                    .append(Component.literal(" preset(s)").withStyle(UiStyles.label())));
-
-                return 1;
-            }));
+    private static int addVolume(WidgetRuntime widgetRuntime, ProfileConfig profileConfig, int volume) {
+        var result = mutateDefaultVolumes(
+            widgetRuntime,
+            profileConfig,
+            "preset volume added by command",
+            volumes -> OrderPresetsComponent.addVolume(volumes, volume));
+        if (result.rejected()) {
+            notifyBlocked();
+            return 0;
+        }
+        if (result.applied()) {
+            Notifier.notifyPlayer(Notifier.prefix()
+                .append(Component.literal("Added Default preset ").withStyle(UiStyles.label()))
+                .append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.quantity())));
+        } else {
+            Notifier.notifyPlayer(Notifier.prefix()
+                .append(Component.literal("Default preset ").withStyle(UiStyles.label()))
+                .append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.quantity()))
+                .append(Component.literal(" already exists").withStyle(UiStyles.label())));
+        }
+        return 1;
     }
 
     private static int removeVolume(
@@ -160,7 +87,7 @@ public class PresetCommand {
     ) {
         WriteResult result;
         if (rawScope == null) {
-            result = mutateVolumes(
+            result = mutateDefaultVolumes(
                 widgetRuntime,
                 profileConfig,
                 "preset volume removed by command",
@@ -173,7 +100,7 @@ public class PresetCommand {
             }
             result = profileConfig.mutateOrderPresetsFor(
                 expectedScope.get(),
-                data -> OrderPresetsComponent.removeVolume(data.volumes(), volume));
+                data -> data.mutateSetVolumes(null, volumes -> OrderPresetsComponent.removeVolume(volumes, volume)));
             if (result.applied()) {
                 widgetRuntime.invalidateWidgetContent(
                     OrderPresetsWidgetDefinition.ID,
@@ -189,27 +116,87 @@ public class PresetCommand {
             return 0;
         }
         if (result.applied()) {
-            Notifier.notifyPlayer(Notifier
-                .prefix()
-                .append(Component.literal("Removed preset ").withStyle(UiStyles.label()))
-                .append(Component
-                    .literal(String.valueOf(volume))
-                    .withStyle(UiStyles.quantity())));
+            Notifier.notifyPlayer(Notifier.prefix()
+                .append(Component.literal("Removed Default preset ").withStyle(UiStyles.label()))
+                .append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.quantity())));
         } else {
-            Notifier.notifyPlayer(Notifier
-                .prefix()
-                .append(Component.literal("Preset ").withStyle(UiStyles.label()))
-                .append(Component
-                    .literal(String.valueOf(volume))
-                    .withStyle(UiStyles.color(UiColor.Error)))
+            Notifier.notifyPlayer(Notifier.prefix()
+                .append(Component.literal("Default preset ").withStyle(UiStyles.label()))
+                .append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.color(UiColor.Error)))
                 .append(Component.literal(" not found").withStyle(UiStyles.label())));
         }
         return 1;
     }
 
+    private static int listVolumes(ProfileConfig profileConfig) {
+        var data = profileConfig.effectiveOrderPresets();
+        var presets = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes());
+
+        if (presets.isEmpty()) {
+            Notifier.notifyPlayer(Notifier.prefix()
+                .append(Component.literal("No Default presets configured. Run /btrbz preset to manage groups.")
+                    .withStyle(UiStyles.label())));
+            return 1;
+        }
+
+        var builder = Notifier.prefix()
+            .append(Component.literal("Default Presets (").withStyle(UiStyles.heading()))
+            .append(Component.literal(String.valueOf(presets.size())).withStyle(UiStyles.quantity()))
+            .append(Component.literal("):").withStyle(UiStyles.heading()))
+            .append(Component.literal("\n"));
+
+        String scopeToken = scopeTokenFor(profileConfig.scope());
+        for (int i = 0; i < presets.size(); i++) {
+            if (i > 0) {
+                builder.append(Component.literal("  ").withStyle(UiStyles.muted()));
+            }
+            int volume = presets.get(i);
+            builder.append(Component.literal(String.valueOf(volume)).withStyle(UiStyles.quantity()));
+            if (scopeToken != null) {
+                builder.append(Component.literal(" "));
+                builder.append(Component.literal("[x]")
+                    .withStyle(UiStyles.color(UiColor.Error))
+                    .withStyle(style -> style
+                        .withClickEvent(new RunCommand("/btrbz preset remove " + volume + " " + scopeToken))
+                        .withHoverEvent(new ShowText(Component.literal("Remove Default preset " + volume)))));
+            }
+        }
+
+        int customGroups = data.safeSets().size();
+        if (customGroups > 0) {
+            builder.append(Component.literal("\n"))
+                .append(Component.literal(customGroups
+                    + (customGroups == 1 ? " custom group configured. " : " custom groups configured. ")
+                    + "Run /btrbz preset to edit groups and item assignments.")
+                    .withStyle(UiStyles.muted()));
+        }
+
+        Notifier.notifyPlayer(builder);
+        return 1;
+    }
+
+    private static int clearVolumes(WidgetRuntime widgetRuntime, ProfileConfig profileConfig) {
+        int count = OrderPresetsComponent.normalizeConfiguredVolumes(
+            profileConfig.effectiveOrderPresets().volumes()).size();
+        var result = mutateDefaultVolumes(
+            widgetRuntime,
+            profileConfig,
+            "preset volumes cleared by command",
+            OrderPresetsComponent::clearVolumes);
+        if (result.rejected()) {
+            notifyBlocked();
+            return 0;
+        }
+        Notifier.notifyPlayer(Notifier.prefix()
+            .append(Component.literal("Cleared ").withStyle(UiStyles.label()))
+            .append(Component.literal(String.valueOf(count)).withStyle(UiStyles.quantity()))
+            .append(Component.literal(" Default preset(s)").withStyle(UiStyles.label())));
+        return 1;
+    }
+
     private static void notifyBlocked() {
         Notifier.notifyPlayer(Notifier.prefix().append(Component.literal(
-            "Cannot modify presets while SkyBlock profile verification is pending.")
+            "Your SkyBlock profile hasn't been confirmed. Run /profileid, then try again.")
             .withStyle(UiStyles.color(UiColor.Warning))));
     }
 
@@ -238,13 +225,13 @@ public class PresetCommand {
         }
     }
 
-    private static WriteResult mutateVolumes(
+    private static WriteResult mutateDefaultVolumes(
         WidgetRuntime widgetRuntime,
         ProfileConfig profileConfig,
         String reason,
         Predicate<List<Integer>> mutation
     ) {
-        var result = profileConfig.mutateOrderPresets(data -> mutation.test(data.volumes()));
+        var result = profileConfig.mutateOrderPresets(data -> data.mutateSetVolumes(null, mutation));
         if (result.applied()) {
             widgetRuntime.invalidateWidgetContent(OrderPresetsWidgetDefinition.ID, reason);
         }
