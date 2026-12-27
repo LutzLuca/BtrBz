@@ -99,7 +99,8 @@ public final class DataCommand {
                 + ", running=" + neu.refreshInFlight())
                 .withStyle(UiStyles.label()))
             .append(Component.literal("\nHypixel NPC items: " + npcItems.size() + " items ("
-                + pricedNpc + " with sell price, stale=" + npcPricing.isItemsStale() + ")")
+                + pricedNpc + " with sell price, stale=" + npcPricing.isItemsStale()
+                + ", running=" + npcPricing.isRefreshInFlight() + ")")
                 .withStyle(UiStyles.label()));
 
         conv.lastFailure().ifPresent(failure -> message.append(Component
@@ -111,6 +112,9 @@ public final class DataCommand {
         neu.lastPersistFailure().ifPresent(failure -> message.append(Component
             .literal("\nNEU cache persist failure: " + failure)
             .withStyle(UiStyles.color(UiColor.Warning))));
+        npcPricing.lastFailure().ifPresent(failure -> message.append(Component
+            .literal("\nNPC items failure: " + failure)
+            .withStyle(UiStyles.color(UiColor.Error))));
 
         Notifier.notifyPlayer(message);
     }

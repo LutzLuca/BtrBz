@@ -70,10 +70,10 @@ final class NeuIndexStore {
             throw new IOException("Refusing to persist incomplete NEU index");
         }
         var snapshot = Snapshot.fromIndex(index);
-        return atomicWriteJson(this.cachePath, snapshot);
+        return atomicWriteJson(this.cachePath, snapshot, this.maxCacheBytes);
     }
 
-    private static Path atomicWriteJson(Path target, Object payload) throws IOException {
+    private static Path atomicWriteJson(Path target, Object payload, long maxBytes) throws IOException {
         var abs = target.toAbsolutePath();
         var parent = abs.getParent();
         if (parent != null) {
@@ -85,6 +85,12 @@ final class NeuIndexStore {
         try {
             try (var writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(payload, writer);
+            }
+            long writtenSize = Files.size(tmp);
+            if (writtenSize > maxBytes) {
+                throw new IOException(
+                    "Serialized NEU index exceeds maximum cache size of " + maxBytes + " bytes ("
+                        + writtenSize + " bytes)");
             }
             try {
                 return Files.move(tmp, abs, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

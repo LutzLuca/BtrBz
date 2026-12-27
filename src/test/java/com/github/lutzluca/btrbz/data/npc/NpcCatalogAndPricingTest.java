@@ -108,7 +108,8 @@ class NpcCatalogAndPricingTest {
         var calls = new AtomicInteger();
 
         NpcPricingService.ItemsFetcher fetcher = instant -> {
-            if (calls.incrementAndGet() == 1) {
+            int attempt = calls.incrementAndGet();
+            if (attempt == 1 || attempt == 3) {
                 throw new IOException("temporary outage");
             }
             return new NpcItemCatalog(1234L, instant, Map.of(
@@ -121,16 +122,20 @@ class NpcCatalogAndPricingTest {
         ) {
             long rev0 = service.changes().revision();
 
-            // First attempt fails and schedules deterministic retry.
+            // First attempt fails, reports failure state, and schedules deterministic retry.
+            Assertions.assertFalse(service.isRefreshInFlight());
             Assertions.assertTrue(service.refreshItemsNow());
+            Assertions.assertTrue(service.isRefreshInFlight());
             Assertions.assertEquals(1, scheduler.recordedTasks().size());
             scheduler.recordedTasks().get(0).run();
             drainClient(clientQueue);
+            Assertions.assertFalse(service.isRefreshInFlight());
             Assertions.assertEquals(1, calls.get());
             Assertions.assertTrue(service.items().isEmpty());
+            Assertions.assertEquals(java.util.Optional.of("temporary outage"), service.lastFailure());
             Assertions.assertEquals(2, scheduler.recordedTasks().size());
 
-            // Run retry timer -> queues second fetch -> succeeds, publishes catalog, and writes local cache.
+            // Run retry timer -> queues second fetch -> succeeds, clears failure, publishes catalog, and writes cache.
             scheduler.recordedTasks().get(1).run();
             drainClient(clientQueue);
             Assertions.assertEquals(3, scheduler.recordedTasks().size());
@@ -138,8 +143,17 @@ class NpcCatalogAndPricingTest {
             drainClient(clientQueue);
             Assertions.assertEquals(2, calls.get());
             Assertions.assertEquals(2.5, service.npcSellPrice("WHEAT").orElseThrow());
+            Assertions.assertTrue(service.lastFailure().isEmpty());
             Assertions.assertTrue(service.changes().revision() > rev0);
             Assertions.assertFalse(service.isItemsStale());
+
+            // Manual refresh failure while fresh retains the previous catalog and exposes lastFailure.
+            Assertions.assertTrue(service.refreshItemsNow());
+            scheduler.recordedTasks().get(4).run();
+            drainClient(clientQueue);
+            Assertions.assertEquals(3, calls.get());
+            Assertions.assertEquals(2.5, service.npcSellPrice("WHEAT").orElseThrow());
+            Assertions.assertEquals(java.util.Optional.of("temporary outage"), service.lastFailure());
 
             // Advances past 6-hour TTL -> becomes stale again.
             now.set(now.get().plusSeconds(6 * 3600));

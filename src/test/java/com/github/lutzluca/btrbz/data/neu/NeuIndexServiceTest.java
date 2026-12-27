@@ -57,10 +57,13 @@ class NeuIndexServiceTest {
             StandardCharsets.UTF_8);
         Assertions.assertThrows(IOException.class, store::load);
 
-        // Oversized cache file is rejected before reading into memory.
+        // Oversized cache file is rejected before reading into memory and before replacing an existing cache.
         Files.writeString(store.cachePath(), validJson, StandardCharsets.UTF_8);
         var tinyStore = new NeuIndexStore(cacheDir, 128);
         Assertions.assertThrows(IOException.class, tinyStore::load);
+        Assertions.assertThrows(IOException.class, () -> tinyStore.persist(original));
+        Assertions.assertEquals(validJson, Files.readString(store.cachePath(), StandardCharsets.UTF_8));
+        Assertions.assertNotNull(store.load());
     }
 
     @Test

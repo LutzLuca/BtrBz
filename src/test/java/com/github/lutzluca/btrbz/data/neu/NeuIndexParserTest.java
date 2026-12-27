@@ -62,7 +62,8 @@ class NeuIndexParserTest {
                   "type": "crafting",
                   "B1": "TRANSMISSION_TUNER:1", "B2": "ASPECT_OF_THE_LEECH_1:1", "B3": "TRANSMISSION_TUNER:1",
                   "count": 1,
-                  "overrideOutputId": "ASPECT_OF_THE_LEECH_2"
+                  "overrideOutputId": "ASPECT_OF_THE_LEECH_2",
+                  "supercraftable": false
                 }
               ]
             }
@@ -94,6 +95,33 @@ class NeuIndexParserTest {
             leech.getFirst().ingredients());
         Assertions.assertEquals(Optional.of("vampire_2"), leech.getFirst().slayerRequirementOptional());
         Assertions.assertEquals(Optional.of("mage_1000"), leech.getFirst().reputationRequirementOptional());
+        Assertions.assertEquals(Optional.of(Boolean.FALSE), leech.getFirst().supercraftableOptional());
+    }
+
+    @Test
+    void rejectsNarrowlyFractionalItemQuantitiesAndNumericFields() throws Exception {
+        Assertions.assertEquals(
+            Optional.of(new NeuCraftingRecipe.Ingredient("DIAMOND", 1)),
+            NeuIndexParser.parseIngredientToken("DIAMOND:1.0"));
+        Assertions.assertTrue(NeuIndexParser.parseIngredientToken("DIAMOND:1.5").isEmpty());
+        Assertions.assertTrue(NeuIndexParser.parseIngredientToken("DIAMOND:1.0000000000000001").isEmpty());
+
+        Assertions.assertTrue(NeuIndexParser.parseCostToken("DIAMOND:1.0").isPresent());
+        Assertions.assertTrue(NeuIndexParser.parseCostToken("DIAMOND:1.0000000000000001").isEmpty());
+        Assertions.assertTrue(NeuIndexParser.parseCostToken("SKYBLOCK_COIN:4.5").isPresent());
+
+        var entries = new LinkedHashMap<>(baseValidEntries());
+        entries.put("items/BAD_COUNT.json", """
+            {
+              "internalname": "BAD_COUNT",
+              "recipes": [
+                { "type": "crafting", "A1": "DIAMOND:1", "count": 1.0000000000000001 }
+              ]
+            }
+            """);
+        NeuIndex index = parseEntries(entries);
+        Assertions.assertTrue(index.craftingRecipesFor("BAD_COUNT").isEmpty());
+        Assertions.assertEquals(1, index.parseSummary().skippedMalformedRecipes());
     }
 
     @Test

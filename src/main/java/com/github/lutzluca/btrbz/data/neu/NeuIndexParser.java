@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,7 +52,7 @@ public final class NeuIndexParser {
         var forgeRecipes = new ArrayList<NeuForgeRecipe>();
         var npcShopOffers = new ArrayList<NeuNpcShopOffer>();
         var anomalySamples = new ArrayList<String>();
-        var seenCraftingKeys = new HashSet<NeuCraftingRecipe.DeduplicationKey>();
+        var seenCraftingIndex = new HashMap<NeuCraftingRecipe.DeduplicationKey, Integer>();
 
         int scannedItemFiles = 0;
         int skippedMalformedItems = 0;
@@ -102,9 +102,7 @@ public final class NeuIndexParser {
                     ? parseCraftingRecipe(el.getAsJsonObject(), internalName, craftText, slayerReq, reputationReq)
                     : Optional.<NeuCraftingRecipe>empty();
                 if (parsed.isPresent()) {
-                    if (seenCraftingKeys.add(parsed.get().deduplicationKey())) {
-                        craftingRecipes.add(parsed.get());
-                    } else {
+                    if (!addOrMergeCraftingRecipe(craftingRecipes, seenCraftingIndex, parsed.get())) {
                         deduplicatedCraftingRecipes++;
                     }
                 } else {
@@ -134,9 +132,7 @@ public final class NeuIndexParser {
                                 var parsed = parseCraftingRecipe(
                                     recipeObj, internalName, craftText, slayerReq, reputationReq);
                                 if (parsed.isPresent()) {
-                                    if (seenCraftingKeys.add(parsed.get().deduplicationKey())) {
-                                        craftingRecipes.add(parsed.get());
-                                    } else {
+                                    if (!addOrMergeCraftingRecipe(craftingRecipes, seenCraftingIndex, parsed.get())) {
                                         deduplicatedCraftingRecipes++;
                                     }
                                 } else {
@@ -207,6 +203,34 @@ public final class NeuIndexParser {
             npcShopOffers,
             stockToNeuId,
             summary);
+    }
+
+    private static boolean addOrMergeCraftingRecipe(
+        List<NeuCraftingRecipe> craftingRecipes,
+        Map<NeuCraftingRecipe.DeduplicationKey, Integer> seenCraftingIndex,
+        NeuCraftingRecipe candidate
+    ) {
+        var key = candidate.deduplicationKey();
+        Integer existingIndex = seenCraftingIndex.get(key);
+        if (existingIndex == null) {
+            seenCraftingIndex.put(key, craftingRecipes.size());
+            craftingRecipes.add(candidate);
+            return true;
+        }
+        var existing = craftingRecipes.get(existingIndex);
+        if (existing.supercraftable() == null && candidate.supercraftable() != null) {
+            craftingRecipes.set(
+                existingIndex,
+                new NeuCraftingRecipe(
+                    existing.outputItemId(),
+                    existing.outputCount(),
+                    existing.gridSlots(),
+                    existing.requirement(),
+                    existing.slayerRequirement(),
+                    existing.reputationRequirement(),
+                    candidate.supercraftable()));
+        }
+        return false;
     }
 
     private static void validateRequiredFamilies(
@@ -389,11 +413,7 @@ public final class NeuIndexParser {
         if (itemId.isEmpty() || qtyText.isEmpty()) {
             return Optional.empty();
         }
-        var qty = parseUnsignedDouble(qtyText);
-        if (qty.isEmpty()) {
-            return Optional.empty();
-        }
-        var exactInt = toExactInt(qty.getAsDouble(), 1);
+        var exactInt = parseExactInt(qtyText, 1);
         return exactInt.isPresent()
             ? Optional.of(new NeuCraftingRecipe.Ingredient(itemId, exactInt.getAsInt()))
             : Optional.empty();
@@ -417,11 +437,19 @@ public final class NeuIndexParser {
             if (id.isEmpty() || qtyText.isEmpty()) {
                 return Optional.empty();
             }
-            var parsed = parseUnsignedDouble(qtyText);
-            if (parsed.isEmpty()) {
-                return Optional.empty();
+            if (NeuCost.classify(id) == NeuCost.CostKind.Item) {
+                var parsedInt = parseExactInt(qtyText, 1);
+                if (parsedInt.isEmpty()) {
+                    return Optional.empty();
+                }
+                amount = parsedInt.getAsInt();
+            } else {
+                var parsed = parseUnsignedDouble(qtyText);
+                if (parsed.isEmpty()) {
+                    return Optional.empty();
+                }
+                amount = parsed.getAsDouble();
             }
-            amount = parsed.getAsDouble();
         }
 
         if (id.isEmpty()) {
@@ -465,18 +493,48 @@ public final class NeuIndexParser {
         if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
             return OptionalInt.empty();
         }
+        return parseExactInt(el.getAsJsonPrimitive().getAsString().strip(), min);
+    }
+
+    private static OptionalInt parseExactInt(String text, int min) {
+        if (text.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        int start = 0;
+        boolean negative = text.charAt(0) == '-';
+        if (negative) {
+            if (min >= 0 || text.length() == 1) {
+                return OptionalInt.empty();
+            }
+            start = 1;
+        }
+        int dot = text.indexOf('.', start);
+        String intPart = dot < 0 ? text.substring(start) : text.substring(start, dot);
+        if (dot >= 0) {
+            for (int i = dot + 1; i < text.length(); i++) {
+                if (text.charAt(i) != '0') {
+                    return OptionalInt.empty();
+                }
+            }
+        }
+        if (intPart.isEmpty() && (dot < 0 || dot == text.length() - 1)) {
+            return OptionalInt.empty();
+        }
+        for (int i = 0; i < intPart.length(); i++) {
+            char ch = intPart.charAt(i);
+            if (ch < '0' || ch > '9') {
+                return OptionalInt.empty();
+            }
+        }
+        if (intPart.isEmpty()) {
+            return 0 >= min ? OptionalInt.of(0) : OptionalInt.empty();
+        }
         try {
-            return toExactInt(el.getAsDouble(), min);
+            int value = Integer.parseInt(negative ? "-" + intPart : intPart);
+            return value >= min ? OptionalInt.of(value) : OptionalInt.empty();
         } catch (NumberFormatException _) {
             return OptionalInt.empty();
         }
-    }
-
-    private static OptionalInt toExactInt(double value, int min) {
-        if (!Double.isFinite(value) || value < min || value > Integer.MAX_VALUE || Math.rint(value) != value) {
-            return OptionalInt.empty();
-        }
-        return OptionalInt.of((int) value);
     }
 
     private static MerchantMeta extractMerchantMeta(JsonObject item, String internalName) {
