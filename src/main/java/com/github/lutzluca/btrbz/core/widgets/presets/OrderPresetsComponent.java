@@ -10,6 +10,7 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
+import com.github.lutzluca.btrbz.screen.ScreenInventoryTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.ScreenInfo;
@@ -74,9 +75,7 @@ public final class OrderPresetsComponent {
 
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.BuyOrderSetupVolume),
-            (info, inventory) -> inventory.getItem(CUSTOM_AMOUNT_SLOT)
-                .map(GameUtils::getLore)
-                .ifPresent(this::onMaximumVolumeLoaded));
+            (info, inventory) -> this.onVolumeMenuLoaded(inventory));
     }
 
     public State currentState() {
@@ -346,8 +345,10 @@ public final class OrderPresetsComponent {
         this.pendingVolume = -1;
     }
 
-    void onMaximumVolumeLoaded(List<String> lore) {
-        readMaximumVolume(lore).ifPresent(value -> this.setMaximumVolume(value, "maximum order volume loaded"));
+    void onVolumeMenuLoaded(ScreenInventoryTracker.Inventory inventory) {
+        // The server can replace the custom amount placeholder after the initial inventory load.
+        inventory.watchSlot(CUSTOM_AMOUNT_SLOT, stack -> readMaximumVolume(GameUtils.getLore(stack))
+            .ifPresent(value -> this.setMaximumVolume(value, "maximum order volume loaded")));
     }
 
     private @Nullable IndexedProduct currentProduct() {

@@ -1,7 +1,9 @@
 package com.github.lutzluca.btrbz.screen;
 
+import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -168,6 +170,7 @@ public class ScreenInventoryTracker {
         private final int syncId;
         private final int slotCount;
         private final BitSet receivedSlots = new BitSet();
+        private final List<SlotListener> slotListeners = new ArrayList<>();
         public boolean fullyLoaded;
 
         public Inventory(int syncId, String title, int slotCount) {
@@ -182,6 +185,12 @@ public class ScreenInventoryTracker {
             return Optional.ofNullable(this.items.get(idx));
         }
 
+        /** Observe the current stack and later changes for this opening only. */
+        public void watchSlot(int slot, Consumer<ItemStack> listener) {
+            this.slotListeners.add(new SlotListener(slot, listener));
+            this.getItem(slot).ifPresent(listener);
+        }
+
         boolean updateSlot(int slot, ItemStack itemStack) {
             if (itemStack.isEmpty()) {
                 this.items.remove(slot);
@@ -189,8 +198,21 @@ public class ScreenInventoryTracker {
                 this.items.put(slot, itemStack);
             }
             this.receivedSlots.set(slot);
+            for (int i = 0, size = this.slotListeners.size(); i < size; i++) {
+                var entry = this.slotListeners.get(i);
+                if (entry.slot() != slot) {
+                    continue;
+                }
+                try {
+                    entry.listener().accept(itemStack);
+                } catch (RuntimeException err) {
+                    log.error("Slot listener failed for '{}' slot {}", this.title, slot, err);
+                }
+            }
             return this.receivedSlots.cardinality() == this.slotCount;
         }
+
+        private record SlotListener(int slot, Consumer<ItemStack> listener) {}
 
         public boolean hasItem(int idx) {
             return this.items.containsKey(idx);
