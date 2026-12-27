@@ -33,6 +33,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
 
 final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, AlertsWidgetConfig, Action> {
     private static final int MAX_ROWS = 3;
@@ -81,14 +82,18 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
                 var name = UiStyles.productName(entry.nativeName(), false);
                 var condition = AlertNotice.conditionText(entry.condition());
                 var line = BazaarUi.line();
-                var item = new Link(width - 17, () -> actions.accept(new Action.Open(entry.id())));
-                item.gap(3);
-                item.child(new UiItem(entry.stack(), 12));
-                item.child(new Text(name, width - 32));
                 boolean current = session.inBazaarMenu(BazaarMenuType.Item)
                     && session.product().map(product -> product.productId().equals(entry.productId()))
                         .orElse(false);
-                item.tooltip(WidgetTooltips.wrapped(tooltip(entry, name, condition, current)));
+                boolean canOpen = entry.canTradeOnBazaar() && data.remoteAccessAvailable() && !current;
+                var item = new Link(
+                    width - 17,
+                    canOpen ? () -> actions.accept(new Action.Open(entry.id())) : null);
+                item.gap(3);
+                item.child(new UiItem(entry.stack(), 12));
+                item.child(new Text(name, width - 32));
+                item.tooltip(WidgetTooltips.wrapped(tooltip(
+                    entry, name, condition, current, data.remoteAccessAvailable())));
                 if (current) {
                     item.surface((graphics, node) -> graphics.fill(
                         node.x(), node.y(), node.x() + node.width(), node.y() + node.height(),
@@ -125,7 +130,8 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         AlertsWidgetData.Entry entry,
         Component name,
         Component condition,
-        boolean current
+        boolean current,
+        boolean remoteAccessAvailable
     ) {
         var lines = new ArrayList<Component>();
         lines.add(name);
@@ -135,30 +141,39 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         lines.add(Component.literal("Triggered " + TIME.format(Instant.ofEpochMilli(entry.reachedAt())))
             .withStyle(UiStyles.muted()));
         lines.add(AlertNotice.triggeredText(entry.observation()));
-        lines.add(current
-            ? Component.literal("Currently open in the Bazaar").withStyle(UiStyles.muted())
-            : Component.literal("Click to open in the Bazaar").withStyle(UiStyles.action()));
+        if (current) {
+            lines.add(Component.literal("Currently open in the Bazaar").withStyle(UiStyles.muted()));
+        } else if (!entry.canTradeOnBazaar()) {
+            lines.add(Component.literal("Unavailable on this profile mode").withStyle(UiStyles.muted()));
+        } else if (!remoteAccessAvailable) {
+            lines.add(Component.literal("Requires an active Booster Cookie to open via /bz")
+                .withStyle(UiStyles.muted()));
+        } else {
+            lines.add(Component.literal("Click to open in the Bazaar").withStyle(UiStyles.action()));
+        }
         return lines;
     }
 
     private static final class Link extends UiFlow {
-        private final Runnable action;
+        private final @Nullable Runnable action;
 
-        private Link(int width, Runnable action) {
+        private Link(int width, @Nullable Runnable action) {
             super(Axis.HORIZONTAL, UiSizing.fixed(Math.max(1, width)), UiSizing.fixed(14));
             this.action = action;
             this.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.cursor(CursorTypes.POINTING_HAND);
+            if (action != null) {
+                this.cursor(CursorTypes.POINTING_HAND);
+            }
         }
 
         @Override
         public boolean canFocus() {
-            return true;
+            return this.action != null;
         }
 
         @Override
         public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
-            if (InputCompat.isPrimaryClick(event)) {
+            if (this.action != null && InputCompat.isPrimaryClick(event)) {
                 this.action.run();
                 return true;
             }
@@ -167,7 +182,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
 
         @Override
         public boolean onKeyPress(KeyEvent event) {
-            if (InputCompat.isConfirmKey(event)) {
+            if (this.action != null && InputCompat.isConfirmKey(event)) {
                 this.action.run();
                 return true;
             }
@@ -176,7 +191,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
 
         @Override
         public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
-            if (this.isInBoundingBox(mouseX, mouseY) || this.isFocused()) {
+            if (this.action != null && (this.isInBoundingBox(mouseX, mouseY) || this.isFocused())) {
                 graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
             }
             super.draw(graphics, mouseX, mouseY, partialTick, delta);

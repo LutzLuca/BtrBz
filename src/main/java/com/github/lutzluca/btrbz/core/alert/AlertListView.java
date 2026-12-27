@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
@@ -35,6 +36,7 @@ final class AlertListView {
     private final BazaarData data;
     private final AlertManager manager;
     private final Predicate<String> canTradeOnBazaar;
+    private final BooleanSupplier remoteBazaarAccess;
     private final Callbacks callbacks;
     private final UiFlow rows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
     private final List<ActiveQuote> activeQuotes = new ArrayList<>();
@@ -45,11 +47,13 @@ final class AlertListView {
         BazaarData data,
         AlertManager manager,
         Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess,
         Callbacks callbacks
     ) {
         this.data = data;
         this.manager = manager;
         this.canTradeOnBazaar = canTradeOnBazaar;
+        this.remoteBazaarAccess = remoteBazaarAccess;
         this.callbacks = callbacks;
     }
 
@@ -147,7 +151,14 @@ final class AlertListView {
             current = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
             this.activeQuotes.add(new ActiveQuote(alert, current, true));
             if (this.canTradeOnBazaar.test(product.productId())) {
-                buttons.add(UiKitButton.primary("Open Bazaar", () -> this.callbacks.onOpenBazaar().accept(product)));
+                var openButton = UiKitButton.primary("Open Bazaar",
+                    () -> this.callbacks.onOpenBazaar().accept(product));
+                if (!this.remoteBazaarAccess.getAsBoolean()) {
+                    openButton.active(false);
+                    openButton.tooltip(WidgetTooltips.wrapped(
+                        "Requires an active Booster Cookie to open via /bz."));
+                }
+                buttons.add(openButton);
             }
             var done = UiKitButton.text("Dismiss", () -> this.callbacks.onDismiss().accept(entry.id()));
             done.tooltip(WidgetTooltips.wrapped(

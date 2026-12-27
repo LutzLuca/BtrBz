@@ -63,7 +63,7 @@ public final class BookmarksWidgetDefinition {
         }
         switch (action) {
             case Action.Open open -> {
-                if (bookmarks.contains(open.productId())) {
+                if (bookmarks.allowsRemoteAccess() && bookmarks.contains(open.productId())) {
                     bookmarks.open(open.productId());
                 }
             }
