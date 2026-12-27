@@ -189,7 +189,7 @@ public final class OrderInfoParser {
         }
         var info = parsed.get();
         try {
-            return Optional.of(info.withProduct(bazaarData.resolveProduct(
+            return Optional.of(info.withProduct(bazaarData.resolveMenuProduct(
                 item,
                 info.uiProductName(),
                 formattedProductNameFromOrderTitle(item.getHoverName(), info.uiProductName()).orElse(null))));
@@ -382,7 +382,7 @@ public final class OrderInfoParser {
 
     public static OutstandingOrderInfo parseSetOrderItem(ItemStack item, BazaarData bazaarData) {
         var info = parseSetOrderItem(item);
-        return info.withProduct(bazaarData.resolveProduct(
+        return info.withProduct(bazaarData.resolveMenuProduct(
             item,
             info.uiProductName(),
             formattedProductNameFromConfirmationLore(
