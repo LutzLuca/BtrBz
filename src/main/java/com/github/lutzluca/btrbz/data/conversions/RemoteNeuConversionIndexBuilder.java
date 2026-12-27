@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
 import com.github.lutzluca.btrbz.data.conversions.BazaarCatalogClient.BazaarMarketCatalog;
+import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,22 +25,12 @@ final class RemoteNeuConversionIndexBuilder {
 
     record BuildResult(ConversionIndex index, boolean changed) {}
 
-    static BuildResult build(ConversionIndex current) throws ConversionRefreshException {
-        return build(current, BASELINE_ITEM_DATA_VERSION, false);
-    }
-
-    static BuildResult build(ConversionIndex current, boolean allowPartial) throws ConversionRefreshException {
-        return build(current, BASELINE_ITEM_DATA_VERSION, allowPartial);
-    }
-
-    static BuildResult build(ConversionIndex current, int maxDataVersion) throws ConversionRefreshException {
-        return build(current, maxDataVersion, false);
-    }
-
     static BuildResult build(
         ConversionIndex current,
+        NeuRepositoryClient neuClient,
         int maxDataVersion,
-        boolean allowPartial
+        boolean allowPartial,
+        boolean bypassCommitTtl
     ) throws ConversionRefreshException {
         log.debug(
             "Checking remote Bazaar/NEU conversion sources (builderVersion={}, maxDataVersion={})",
@@ -51,7 +42,7 @@ final class RemoteNeuConversionIndexBuilder {
             "Fetched {} active product ids from the Hypixel Bazaar API (skipped {} inactive)",
             productIds.size(),
             catalog.skippedInactiveCount());
-        var neuCommit = NeuRepositoryArchive.fetchHeadCommit(HTTP_CLIENT);
+        var neuCommit = NeuRepositoryArchive.fetchHeadCommit(neuClient, bypassCommitTtl);
         log.debug("Resolved NEU repository head commit {}", neuCommit);
         var canReuseEntries = ConversionIndexReconciler.shouldReuseNeuEntries(
             current, neuCommit, productIds, catalog.liveOrderProductIds(), BUILDER_VERSION);
@@ -66,7 +57,7 @@ final class RemoteNeuConversionIndexBuilder {
             maxDataVersion);
 
         var products = NeuRepositoryArchive.fetchEntries(
-            HTTP_CLIENT, neuCommit, productIds, maxDataVersion, LOG_SAMPLE_LIMIT);
+            neuClient, neuCommit, productIds, maxDataVersion, LOG_SAMPLE_LIMIT);
 
         var prunedDuplicates = ConversionIndexReconciler.pruneStaleDuplicateNames(
             products, catalog.liveOrderProductIds());
