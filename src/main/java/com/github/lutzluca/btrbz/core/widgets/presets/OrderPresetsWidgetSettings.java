@@ -1,5 +1,9 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
+import com.github.lutzluca.btrbz.core.config.Config;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig.Domain;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig.Scope;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
@@ -22,7 +26,12 @@ import net.minecraft.network.chat.Component;
 public final class OrderPresetsWidgetSettings {
     private OrderPresetsWidgetSettings() {}
 
-    public static UiNode create(WidgetConfigHandle<OrderPresetsWidgetConfig> binding) {
+    public static UiNode create(
+        WidgetConfigHandle<OrderPresetsWidgetConfig> binding,
+        ProfileConfig liveProfileConfig
+    ) {
+        var profileConfig = binding.isIsolated() ? ProfileConfig.isolated(new Config()) : liveProfileConfig;
+        var capturedScope = profileConfig.scope();
         var panel = WidgetSettingsPanel.panel();
 
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
@@ -40,7 +49,9 @@ public final class OrderPresetsWidgetSettings {
             (c, v) -> c.showDisabled = v,
             "Show presets you cannot currently use. Hover one to see why it is unavailable.");
 
+        var scopeLabel = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
         panel.child(new UiLabel(Component.literal("Custom presets"), UiTokens.colors().textSecondary()));
+        panel.child(scopeLabel);
 
         var list = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(3);
         var input = new UiTextBox("Add preset (e.g. 64, 1k)")
@@ -51,11 +62,38 @@ public final class OrderPresetsWidgetSettings {
             "Enter a quantity between 1 and " + BazaarWidgetViewData.formatInt(GameUtils.GLOBAL_MAX_ORDER_VOLUME)
                 + ". Supports commas and k shorthand."));
 
+        var refreshRef = new Runnable[1];
+        var useShared = UiKitButton.text("Use shared default", () -> {
+            if (capturedScope instanceof Scope.Verified verified
+                && profileConfig.scope().equals(capturedScope)
+                && profileConfig.inherit(verified.profileId(), Domain.OrderPresets)) {
+                binding.invalidate("order presets reset to shared default");
+            }
+            if (refreshRef[0] != null) {
+                refreshRef[0].run();
+            }
+        });
+        useShared.sizing(UiSizing.fill(100), UiSizing.fixed(20));
+
+        var addButtonRef = new UiKitButton[1];
+
         Runnable refreshList = new Runnable() {
             @Override
             public void run() {
+                boolean writable = profileConfig.scope().equals(capturedScope) && profileConfig.canWriteActiveScope();
+                boolean overridden = capturedScope instanceof Scope.Verified verified
+                    && profileConfig.isOverridden(verified.profileId(), Domain.OrderPresets);
+                scopeLabel.text(Component.literal(scopeText(profileConfig, capturedScope, overridden)));
+                input.editable(writable);
+                if (addButtonRef[0] != null) {
+                    addButtonRef[0].active(writable);
+                }
+                useShared.visible(overridden && writable);
+                useShared.active(overridden && writable);
+
                 list.clearChildren();
-                var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(binding.current().volumes);
+                var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(
+                    profileConfig.effectiveOrderPresets().volumes());
                 if (volumes.isEmpty()) {
                     list.child(new UiLabel(Component.literal("No custom presets"), UiTokens.colors().textMuted()));
                     return;
@@ -67,9 +105,15 @@ public final class OrderPresetsWidgetSettings {
                         8,
                         Component.literal("Remove preset " + formatted),
                         () -> {
-                            binding.mutate(config -> OrderPresetsComponent.removeVolume(config.volumes, amount));
+                            var result = profileConfig.mutateOrderPresetsFor(
+                                capturedScope,
+                                data -> OrderPresetsComponent.removeVolume(data.volumes(), amount));
+                            if (result.applied()) {
+                                binding.invalidate("preset volume removed");
+                            }
                             this.run();
                         });
+                    remove.active(writable);
                     var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
                         .verticalAlignment(UiAlign.Vertical.CENTER)
                         .gap(4)
@@ -80,6 +124,7 @@ public final class OrderPresetsWidgetSettings {
                 }
             }
         };
+        refreshRef[0] = refreshList;
 
         Runnable submit = () -> {
             String raw = input.value();
@@ -93,7 +138,12 @@ public final class OrderPresetsWidgetSettings {
                 return;
             }
             int volume = parsed.getAsInt();
-            binding.mutate(config -> OrderPresetsComponent.addVolume(config.volumes, volume));
+            var result = profileConfig.mutateOrderPresetsFor(
+                capturedScope,
+                data -> OrderPresetsComponent.addVolume(data.volumes(), volume));
+            if (result.applied()) {
+                binding.invalidate("preset volume added");
+            }
             input.invalid(false);
             input.value("");
             refreshList.run();
@@ -104,6 +154,7 @@ public final class OrderPresetsWidgetSettings {
 
         var addButton = UiKitButton.primary("Add", submit);
         addButton.verticalSizing(UiSizing.fixed(22));
+        addButtonRef[0] = addButton;
         panel.child(UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(4)
@@ -112,8 +163,21 @@ public final class OrderPresetsWidgetSettings {
 
         refreshList.run();
         panel.child(list);
+        panel.child(useShared);
 
         return panel;
+    }
+
+    private static String scopeText(ProfileConfig profileConfig, Scope capturedScope, boolean overridden) {
+        if (!profileConfig.scope().equals(capturedScope)) {
+            return "Profile changed (reopen settings to edit)";
+        }
+        return switch (capturedScope) {
+            case Scope.OutsideSkyBlock _ -> "Editing shared defaults";
+            case Scope.Unverified _ -> "Verifying profile (editing disabled)";
+            case Scope.Verified verified -> profileConfig.displayLabel(verified.profileId())
+                + (overridden ? " (Custom)" : " (Shared defaults)");
+        };
     }
 
     static OptionalInt parsePresetVolume(String text) {

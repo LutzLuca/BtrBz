@@ -2,8 +2,6 @@ package com.github.lutzluca.btrbz.core.widgets.presets;
 
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetFrameConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
-import java.util.ArrayList;
-import java.util.List;
 
 public final class OrderPresetsWidgetConfig {
     public WidgetFrameConfig frame = new WidgetFrameConfig(
@@ -14,7 +12,6 @@ public final class OrderPresetsWidgetConfig {
     public int visibleRows = 5;
     public boolean clipboard = true;
     public boolean showDisabled = false;
-    public List<Integer> volumes = new ArrayList<>();
 
     public static void resetPreferences(OrderPresetsWidgetConfig current, OrderPresetsWidgetConfig defaults) {
         current.contentWidth = defaults.contentWidth;

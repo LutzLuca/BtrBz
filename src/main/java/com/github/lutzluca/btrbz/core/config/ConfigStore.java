@@ -24,6 +24,7 @@ public final class ConfigStore {
 
     private static final long SAVE_DEBOUNCE_MS = 250L;
 
+    private final Path path;
     private final ConfigClassHandler<Config> handler;
     private final boolean debounced;
     private final @Nullable ScheduledExecutorService debounceScheduler;
@@ -32,6 +33,8 @@ public final class ConfigStore {
     private final Object ioLock = new Object();
     private boolean dirty;
     private long scheduledGeneration;
+    private volatile boolean saveBlockedDueToFailedMigration;
+    private volatile boolean loggedBlockedSave;
     private @Nullable ScheduledFuture<?> pendingSave;
 
     public ConfigStore(Path path) {
@@ -57,6 +60,7 @@ public final class ConfigStore {
         Executor flushExecutor
     ) {
         Objects.requireNonNull(path, "path cannot be null");
+        this.path = path;
         this.debounced = debounceScheduler != null;
         this.debounceScheduler = debounceScheduler;
         this.flushExecutor = Objects.requireNonNull(flushExecutor, "flushExecutor cannot be null");
@@ -88,6 +92,16 @@ public final class ConfigStore {
     public boolean load() {
         boolean loaded;
         synchronized (this.ioLock) {
+            var status = LegacyProfileConfigMigrator.migrateIfNeeded(this.path);
+            boolean migrationFailed = status == LegacyProfileConfigMigrator.MigrationStatus.Failed;
+            this.saveBlockedDueToFailedMigration = migrationFailed;
+            this.loggedBlockedSave = false;
+            if (migrationFailed) {
+                log.warn(
+                    "Legacy config migration failed for {}; skipping load and disabling saves to preserve settings",
+                    this.path);
+                return false;
+            }
             loaded = this.handler.load();
         }
         if (loaded) {
@@ -99,6 +113,10 @@ public final class ConfigStore {
     }
 
     public void save() {
+        if (this.saveBlockedDueToFailedMigration) {
+            this.warnSaveBlockedOnce();
+            return;
+        }
         if (!this.debounced || this.debounceScheduler == null) {
             log.trace("Saving config");
             synchronized (this.ioLock) {
@@ -130,6 +148,10 @@ public final class ConfigStore {
             this.dirty = false;
         }
         if (shouldSave) {
+            if (this.saveBlockedDueToFailedMigration) {
+                this.warnSaveBlockedOnce();
+                return;
+            }
             log.trace("Flushing config synchronously");
             synchronized (this.ioLock) {
                 this.handler.save();
@@ -166,10 +188,21 @@ public final class ConfigStore {
             }
         }
         if (shouldSave) {
+            if (this.saveBlockedDueToFailedMigration) {
+                this.warnSaveBlockedOnce();
+                return;
+            }
             log.trace("Saving debounced config");
             synchronized (this.ioLock) {
                 this.handler.save();
             }
+        }
+    }
+
+    private void warnSaveBlockedOnce() {
+        if (!this.loggedBlockedSave) {
+            this.loggedBlockedSave = true;
+            log.warn("Skipping config save for {} because legacy migration failed", this.path);
         }
     }
 

@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.BtrBz;
 
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.cache.ClipboardTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
 import com.github.lutzluca.btrbz.data.BazaarData;
@@ -17,9 +18,9 @@ import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -38,8 +39,7 @@ public final class OrderPresetsComponent {
     private final BazaarProductContext productContext;
     private final ClipboardTracker clipboardTracker;
     private final PurseTracker purseTracker;
-    private final Supplier<OrderPresetsWidgetConfig> config;
-    private final Runnable save;
+    private final ProfileConfig profileConfig;
 
     private final CacheToken stateChanges = CacheToken.named("order-presets.state");
 
@@ -56,19 +56,15 @@ public final class OrderPresetsComponent {
         BazaarProductContext productContext,
         ClipboardTracker clipboardTracker,
         PurseTracker purseTracker,
-        Supplier<OrderPresetsWidgetConfig> config,
-        Runnable save
+        ProfileConfig profileConfig
     ) {
-        this.bazaarData = bazaarData;
-        this.productContext = productContext;
-        this.clipboardTracker = clipboardTracker;
-        this.purseTracker = purseTracker;
-        this.config = config;
-        this.save = save;
+        this.bazaarData = Objects.requireNonNull(bazaarData, "bazaarData");
+        this.productContext = Objects.requireNonNull(productContext, "productContext");
+        this.clipboardTracker = Objects.requireNonNull(clipboardTracker, "clipboardTracker");
+        this.purseTracker = Objects.requireNonNull(purseTracker, "purseTracker");
+        this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig");
 
-        if (normalizeInPlace(this.config.get().volumes)) {
-            this.save.run();
-        }
+        this.profileConfig.normalizeAllOrderPresets(data -> normalizeInPlace(data.volumes()));
 
         ScreenTracker.registerOnSwitch(current -> this.onScreenSwitch(current, ScreenTracker.get().getPrevInfo()));
 
@@ -82,6 +78,11 @@ public final class OrderPresetsComponent {
                 inventory.getItem(CUSTOM_AMOUNT_SLOT).map(GameUtils::getLore)
                     .ifPresent(this::onMaximumVolumeLoaded);
             });
+    }
+
+    public void onProfileScopeChanged() {
+        this.cancelPendingPreset();
+        this.stateChanges.invalidate("profile scope changed");
     }
 
     public State currentState() {
@@ -99,7 +100,7 @@ public final class OrderPresetsComponent {
             this.purseTracker.value().orElse(Double.NaN),
             product == null ? null : product.productId(),
             price,
-            List.copyOf(this.config.get().volumes));
+            List.copyOf(this.profileConfig.effectiveOrderPresets().volumes()));
     }
 
     public List<PresetState> currentPresets() {
@@ -109,6 +110,7 @@ public final class OrderPresetsComponent {
     public CacheDependencies dataDependencies() {
         return CacheDependencies.of(
             this.stateChanges,
+            this.profileConfig.presetsChanges(),
             this.clipboardTracker.changes(),
             this.purseTracker.changes(),
             this.productContext.changes(),

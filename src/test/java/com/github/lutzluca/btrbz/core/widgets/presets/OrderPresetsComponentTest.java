@@ -2,6 +2,8 @@ package com.github.lutzluca.btrbz.core.widgets.presets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.github.lutzluca.btrbz.core.config.Config;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsComponent.PresetState;
 import com.github.lutzluca.btrbz.core.widgets.cache.ClipboardTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
@@ -24,13 +26,19 @@ class OrderPresetsComponentTest {
         var data = new BazaarData();
         var clipboard = new ClipboardTracker(() -> "");
         clipboard.initialize();
-        var config = new OrderPresetsWidgetConfig();
+        var profileConfig = new ProfileConfig(Config::new, () -> {});
         var presets = new OrderPresetsComponent(data, new BazaarProductContext(data), clipboard,
-            new PurseTracker(Optional::empty), () -> config, () -> {});
+            new PurseTracker(Optional::empty), profileConfig);
         presets.onScreenSwitch(menu(BazaarMenuType.BuyOrderSetupVolume), menu(BazaarMenuType.Item));
         presets.onMaximumVolumeLoaded(List.of("Buy up to 128x"));
 
         presets.cancelPendingPreset();
+
+        Assertions.assertTrue(presets.inTransaction());
+        Assertions.assertEquals(128, presets.currentState().maximumVolume());
+
+        // Profile verification/scope updates preserve the active menu's quantity limit while clearing pending clicks.
+        presets.onProfileScopeChanged();
 
         Assertions.assertTrue(presets.inTransaction());
         Assertions.assertEquals(128, presets.currentState().maximumVolume());
