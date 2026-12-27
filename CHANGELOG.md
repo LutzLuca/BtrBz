@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2-alpha] - 2026-12-27
+
+### Fixed
+
+- Fixed the Max preset failing to parse item-specific buy order limits
+- Fixed Order Protection blocking Faction Rabbit orders as unknown products
+
 ## [0.18.1-alpha] - 2026-12-24
 
 ### Added
