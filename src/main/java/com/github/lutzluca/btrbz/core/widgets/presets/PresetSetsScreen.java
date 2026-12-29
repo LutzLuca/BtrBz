@@ -8,6 +8,7 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
@@ -19,6 +20,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
@@ -895,7 +897,8 @@ public final class PresetSetsScreen extends UiScreen {
                     this.itemsListHost.child(new ItemChecklistRow(
                         item.icon(),
                         item.formattedName(),
-                        "✓ Assigned",
+                        UiIcons.CHECK,
+                        "Assigned",
                         colors.accent(),
                         "Click to return " + item.strippedName() + " to Default",
                         this.currentItemsRowWidth,
@@ -913,26 +916,31 @@ public final class PresetSetsScreen extends UiScreen {
             } else {
                 for (var product : matches) {
                     var currentAssignedSet = data.resolvedSetId(product.productId()).orElse(null);
+                    UiDrawableIcon badgeIcon;
                     String badge;
                     int badgeColor;
                     String tip;
                     if (groupId.equals(currentAssignedSet)) {
-                        badge = "✓ Assigned";
+                        badgeIcon = UiIcons.CHECK;
+                        badge = "Assigned";
                         badgeColor = colors.accent();
                         tip = "In " + groupName + ". Click to return to Default.";
                     } else if (currentAssignedSet != null) {
                         String otherName = data.setDisplayName(currentAssignedSet);
-                        badge = "↪ " + otherName;
+                        badgeIcon = UiIcons.ARROW_RIGHT;
+                        badge = otherName;
                         badgeColor = colors.warning();
                         tip = "Currently in " + otherName + ". Click to move to " + groupName + ".";
                     } else {
-                        badge = "+ Add";
+                        badgeIcon = UiIcons.PLUS;
+                        badge = "Add";
                         badgeColor = colors.textMuted();
                         tip = "Click to assign " + product.strippedName() + " to " + groupName + ".";
                     }
                     this.itemsListHost.child(new ItemChecklistRow(
                         this.bazaarData.productStack(product),
                         product.formattedName(),
+                        badgeIcon,
                         badge,
                         badgeColor,
                         tip,
@@ -1190,6 +1198,7 @@ public final class PresetSetsScreen extends UiScreen {
         private ItemChecklistRow(
             Optional<ItemStack> icon,
             String formattedName,
+            @Nullable UiDrawableIcon statusIcon,
             String statusText,
             int statusColor,
             String tooltipText,
@@ -1209,14 +1218,18 @@ public final class PresetSetsScreen extends UiScreen {
             this.tooltip(WidgetTooltips.wrapped(tooltipText));
 
             var font = Minecraft.getInstance().font;
+            int badgeIconSpace = statusIcon != null ? 10 : 0;
             int badgeWidth = Math.min(100, font.width(statusText) + 4);
             int iconSpace = icon.isPresent() ? 22 : 0;
-            int nameWidth = Math.max(50, availableWidth - iconSpace - badgeWidth - 20);
+            int nameWidth = Math.max(50, availableWidth - iconSpace - badgeWidth - badgeIconSpace - 20);
 
             icon.ifPresent(stack -> this.child(new UiItem(stack, 16)));
             this.child(new UiLabel(UiStyles.productName(formattedName), UiTokens.colors().textPrimary())
                 .maxWidth(nameWidth));
             this.child(UiFlow.spacer());
+            if (statusIcon != null) {
+                this.child(UiIconView.tinted(statusIcon, 7, 7, () -> statusColor));
+            }
             this.child(new UiLabel(Component.literal(statusText), statusColor).maxWidth(badgeWidth));
         }
 

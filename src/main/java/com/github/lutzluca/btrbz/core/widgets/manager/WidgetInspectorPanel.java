@@ -15,7 +15,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSlider;
-import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
@@ -294,10 +294,16 @@ final class WidgetInspectorPanel {
             var id = widget.getId();
             boolean visible = this.callbacks.isCanvasVisible(id);
             boolean active = this.stateStore.isActive(widget);
-            var dot = Component.literal(UiGlyphs.DOT + " ")
-                .withStyle(UiStyles.color(active ? colors.success() : colors.textDisabled()));
-            var label = Component.empty().append(dot).append(Component.literal(widget.getDisplayName())
-                .withStyle(UiStyles.color(visible ? colors.textPrimary() : colors.textMuted())));
+            var statusDot = UiIconView.tinted(
+                active ? UiIcons.DOT_FILLED : UiIcons.DOT_OUTLINE,
+                7,
+                7,
+                () -> active ? colors.success() : colors.textDisabled());
+            statusDot.tooltip(WidgetTooltips.wrapped(active ? "Enabled in game" : "Disabled in game"));
+            row.child(statusDot);
+
+            var label = Component.literal(widget.getDisplayName())
+                .withStyle(UiStyles.color(visible ? colors.textPrimary() : colors.textMuted()));
             var button = UiKitButton.text(label, _ -> this.callbacks.onSelectWidget(id));
             button.horizontalSizing(UiSizing.expand(100));
             button.leftAligned(true);

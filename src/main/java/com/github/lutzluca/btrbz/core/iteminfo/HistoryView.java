@@ -305,7 +305,7 @@ final class HistoryView extends UiFlow {
     ) {
         String delta = stats.percentChange() == null
             ? ""
-            : String.format(Locale.ROOT, "  Δ %+.1f%%", stats.percentChange());
+            : String.format(Locale.ROOT, "  chg %+.1f%%", stats.percentChange());
         target.append(Component.literal(label + " ").withStyle(UiStyles.color(labelColor)));
         target.append(Component.literal(
             ChartScale.formatCompactPrice(stats.low()) + "–" + ChartScale.formatCompactPrice(stats.high()))

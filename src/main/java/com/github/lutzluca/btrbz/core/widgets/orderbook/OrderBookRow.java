@@ -7,7 +7,7 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
-import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
@@ -26,7 +26,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 /** Retained price, quantity, optional order count and depth for one exact level. */
 final class OrderBookRow extends UiNode {
-    static final String MARKER = UiGlyphs.MARKER;
+    static final int MARKER_WIDTH = 5;
     static final int MARKER_GAP = 2;
 
     private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
@@ -35,12 +35,10 @@ final class OrderBookRow extends UiNode {
     private Level level;
     private OrderBookColumns columns = new OrderBookColumns(1, 1, 1, 0, 0, false, 0, 0);
     private Consumer<OrderBookAction> actions = _ -> {};
-    private FormattedCharSequence marker = FormattedCharSequence.EMPTY;
     private FormattedCharSequence price = FormattedCharSequence.EMPTY;
     private FormattedCharSequence quantity = FormattedCharSequence.EMPTY;
     private FormattedCharSequence orders = FormattedCharSequence.EMPTY;
     private FormattedCharSequence depth = FormattedCharSequence.EMPTY;
-    private int markerWidth;
     private int priceWidth;
     private int quantityWidth;
     private int ordersWidth;
@@ -76,7 +74,6 @@ final class OrderBookRow extends UiNode {
 
         var side = level.entry().side();
         int priceColor = this.priceColor(side);
-        this.marker = Component.literal(MARKER).getVisualOrderText();
         this.price = Component.literal(level.entry().priceText())
             .withStyle(UiStyles.color(priceColor)).getVisualOrderText();
         this.quantity = Component.literal(level.entry().quantityText()).getVisualOrderText();
@@ -201,7 +198,6 @@ final class OrderBookRow extends UiNode {
         long revision = TextRenderRevision.current();
         if (this.cachedWidthRevision != revision) {
             this.cachedWidthRevision = revision;
-            this.markerWidth = font.width(this.marker);
             this.priceWidth = font.width(this.price);
             this.quantityWidth = font.width(this.quantity);
             this.ordersWidth = font.width(this.orders);
@@ -213,11 +209,15 @@ final class OrderBookRow extends UiNode {
         int depthX = this.columns.totalTextX(side, this.depthWidth);
         int middleY = this.y + (this.height - font.lineHeight) / 2;
         int priceColor = this.priceColor(side);
-        this.text.begin();
         if (this.level.hint().isPresent()) {
-            this.text.draw(graphics, font, this.marker, this.x + priceX - this.markerWidth - MARKER_GAP,
-                middleY, UiTokens.colors().matched(), false);
+            UiIcons.MARKER_RIGHT.draw(
+                graphics,
+                this.x + priceX - MARKER_WIDTH - MARKER_GAP,
+                this.y + (this.height - 7) / 2,
+                7,
+                UiTokens.colors().matched());
         }
+        this.text.begin();
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {
             graphics.fill(this.x + priceX, middleY + font.lineHeight,
