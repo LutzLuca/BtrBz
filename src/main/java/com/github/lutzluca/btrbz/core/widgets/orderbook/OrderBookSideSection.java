@@ -204,21 +204,22 @@ final class OrderBookSideSection extends UiNode {
                 this.text.draw(graphics, font, this.title, this.x + titleX, this.y,
                     UiStyles.argb(this.side.role()), false);
             }
+            int labelColor = UiTokens.colors().textMuted();
             this.text.draw(graphics, font, this.price,
-                this.x + this.columns.priceTextX(this.side, font.width(this.price)), headerY,
-                UiTokens.colors().textSecondary(), false);
+                this.x + this.columns.priceHeaderX(this.side, font.width(this.price)), headerY,
+                labelColor, false);
             this.text.draw(graphics, font, this.quantity,
                 this.x + this.columns.quantityTextX(this.side, font.width(this.quantity)), headerY,
-                UiTokens.colors().textSecondary(), false);
+                labelColor, false);
             if (this.columns.hasOrders()) {
                 this.text.draw(graphics, font, this.orders,
                     this.x + this.columns.ordersTextX(this.side, font.width(this.orders)), headerY,
-                    UiTokens.colors().textSecondary(), false);
+                    labelColor, false);
             }
             if (this.columns.hasTotal()) {
                 this.text.draw(graphics, font, this.total,
                     this.x + this.columns.totalTextX(this.side, font.width(this.total)), headerY,
-                    UiTokens.colors().textSecondary(), false);
+                    labelColor, false);
             }
         }
     }

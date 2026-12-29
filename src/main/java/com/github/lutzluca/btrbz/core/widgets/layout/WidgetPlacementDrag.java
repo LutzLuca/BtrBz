@@ -67,34 +67,64 @@ public final class WidgetPlacementDrag {
         return this.button;
     }
 
-    public WidgetPlacement computePlacement(double mouseX, double mouseY) {
-        int x = (int) Math.round(mouseX - this.pointerOffsetX - this.anchorCanvas.x());
-        int y = (int) Math.round(mouseY - this.pointerOffsetY - this.anchorCanvas.y());
+    public int scaledWidth() {
+        return this.scaledWidth;
+    }
+
+    public int scaledHeight() {
+        return this.scaledHeight;
+    }
+
+    public WidgetCanvas anchorCanvas() {
+        return this.anchorCanvas;
+    }
+
+    public int rawScreenX(double mouseX) {
+        return (int) Math.round(mouseX - this.pointerOffsetX);
+    }
+
+    public int rawScreenY(double mouseY) {
+        return (int) Math.round(mouseY - this.pointerOffsetY);
+    }
+
+    public WidgetPlacement placementForScreenPosition(int screenX, int screenY) {
         return WidgetPlacement.fromAbsolute(
-            x,
-            y,
+            screenX - this.anchorCanvas.x(),
+            screenY - this.anchorCanvas.y(),
             this.anchorCanvas.width(),
             this.anchorCanvas.height(),
             this.scaledWidth,
             this.scaledHeight);
     }
 
+    public WidgetPlacement computePlacement(double mouseX, double mouseY) {
+        return this.placementForScreenPosition(this.rawScreenX(mouseX), this.rawScreenY(mouseY));
+    }
+
     /** Updates a transient in-memory preview without mutating persisted widget config. */
     public void preview(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.previewAt(stateStore, this.rawScreenX(mouseX), this.rawScreenY(mouseY));
+    }
+
+    public void previewAt(WidgetStateStore stateStore, int screenX, int screenY) {
         this.previewed = true;
         stateStore.setPlacementPreview(
             this.definition,
             this.placementProfile,
-            this.computePlacement(mouseX, mouseY));
+            this.placementForScreenPosition(screenX, screenY));
     }
 
     /** Persists the final dragged placement into widget config and clears any active preview. */
     public void commit(WidgetStateStore stateStore, double mouseX, double mouseY) {
+        this.commitAt(stateStore, this.rawScreenX(mouseX), this.rawScreenY(mouseY));
+    }
+
+    public void commitAt(WidgetStateStore stateStore, int screenX, int screenY) {
         this.previewed = false;
         stateStore.setPlacement(
             this.definition,
             this.placementProfile,
-            this.computePlacement(mouseX, mouseY));
+            this.placementForScreenPosition(screenX, screenY));
     }
 
     /** Discards the transient preview so the untouched pre-drag placement takes effect again. */

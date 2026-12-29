@@ -8,6 +8,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -47,7 +49,7 @@ final class EmbeddedOrderBookWidgetView
     private final UiNode collapseToggle;
     private @Nullable UiItem item;
     private final UiLabel itemName = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
-    private final UiLabel sideTitle = new UiLabel(Component.empty(), UiTokens.colors().buyOrder());
+    private final SideBadge sideBadge = new SideBadge();
     private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
         .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
@@ -94,7 +96,7 @@ final class EmbeddedOrderBookWidgetView
         Consumer<OrderBookAction> actions
     ) {
         this.data = data;
-        this.book = OrderBookDepth.from(data, DepthMode.Hidden, this.hintConfig.get());
+        this.book = OrderBookDepth.from(data, DepthMode.Relative, this.hintConfig.get());
         this.config = config;
         this.workflowSide = session.side().orElseThrow();
         this.actions = actions;
@@ -124,10 +126,10 @@ final class EmbeddedOrderBookWidgetView
         if (embeddedVisibleSideCount(config, data) == 1) {
             var side = data.appropriateSide().orElseThrow();
             var sideComponent = Component.literal(title(side)).withStyle(UiStyles.color(side.role()));
-            this.sideTitle.text(sideComponent);
+            this.sideBadge.update(side, title(side));
             this.collapsedSideTitle.text(sideComponent);
             headerChildren.add(BazaarUi.spacer());
-            headerChildren.add(this.sideTitle);
+            headerChildren.add(this.sideBadge);
             collapsedChildren.add(this.collapsedSpacer);
             collapsedChildren.add(this.collapsedSideTitle);
         }
@@ -171,12 +173,12 @@ final class EmbeddedOrderBookWidgetView
         }
 
         int iconReserve = this.data.itemStack().isPresent() ? 19 : 0;
-        int sideReserve = single ? font.width(this.sideTitle.text()) + 8 : 0;
+        int sideReserve = single ? this.sideBadge.preferredWidth(font) + 8 : 0;
         int nameMax = Math.max(24,
             width - INSET - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - iconReserve - sideReserve);
         this.itemName.maxWidth(nameMax);
 
-        int actionCueHeight = font.lineHeight + 3;
+        int actionCueHeight = font.lineHeight + 5;
         this.actionCue.sizing(UiSizing.fill(100), UiSizing.fixed(actionCueHeight));
 
         int headerHeight = this.header.measure(UiSize.of(width, availableSpace.height())).height();
@@ -192,9 +194,10 @@ final class EmbeddedOrderBookWidgetView
         int viewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, visibleRows);
 
         var side = this.workflowSide;
-        this.buy.update(this.book.buy(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
+        long maxDepth = this.book.maximum();
+        this.buy.update(this.book.buy(), columns, maxDepth, rowHeight, viewportHeight, columnHeaderHeight,
             !single, level -> priceTooltip(level, side), this.actions);
-        this.sell.update(this.book.sell(), columns, 0, rowHeight, viewportHeight, columnHeaderHeight,
+        this.sell.update(this.book.sell(), columns, maxDepth, rowHeight, viewportHeight, columnHeaderHeight,
             !single, level -> priceTooltip(level, side), this.actions);
 
         var sideNodes = new ArrayList<UiNode>(2);
@@ -276,8 +279,50 @@ final class EmbeddedOrderBookWidgetView
         return visibleSides;
     }
 
-    private final class ActionCueBar extends UiNode {
+    private static final class SideBadge extends UiNode {
+        private static final int PAD_X = 4;
+        private static final int HEIGHT = 13;
+
         private final TextCompat.RetainedLine line = new TextCompat.RetainedLine();
+        private OrderSide side = OrderSide.Buy;
+        private Component label = Component.empty();
+
+        private void update(OrderSide side, String text) {
+            this.side = side;
+            this.label = Component.literal(text);
+            int width = this.preferredWidth(Minecraft.getInstance().font);
+            this.sizing(UiSizing.fixed(width), UiSizing.fixed(HEIGHT));
+        }
+
+        private int preferredWidth(Font font) {
+            return font.width(this.label) + PAD_X * 2;
+        }
+
+        @Override
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
+            var colors = UiTokens.colors();
+            int accent = this.side == OrderSide.Buy ? colors.buyOrder() : colors.sellOffer();
+            UiKitSurfaces.drawBorderedRoundedRect(
+                graphics,
+                this.x,
+                this.y,
+                this.width,
+                this.height,
+                UiTokens.withAlpha(accent, 0.14),
+                UiTokens.withAlpha(accent, 0.42),
+                2);
+            var font = Minecraft.getInstance().font;
+            int textY = this.y + (this.height - font.lineHeight) / 2;
+            this.line.draw(graphics, font, this.label.getVisualOrderText(), this.x + PAD_X, textY, accent, false);
+        }
+    }
+
+    private final class ActionCueBar extends UiNode {
+        private final TextCompat.RetainedLine leftLine = new TextCompat.RetainedLine();
+        private final TextCompat.RetainedLine rightLine = new TextCompat.RetainedLine();
 
         @Override
         public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
@@ -292,31 +337,50 @@ final class EmbeddedOrderBookWidgetView
                 OrderBookStyles.dividerColor());
 
             var font = Minecraft.getInstance().font;
+            var colors = UiTokens.colors();
             var hovered = EmbeddedOrderBookWidgetView.this.buy.hoveredLevel();
             if (hovered == null) {
                 hovered = EmbeddedOrderBookWidgetView.this.sell.hoveredLevel();
             }
 
-            Component cue;
+            Component leftCue;
             var side = EmbeddedOrderBookWidgetView.this.workflowSide;
+            int stepColor = side == OrderType.Buy ? colors.buyOrder() : colors.sellOffer();
             if (hovered != null) {
                 double raw = hovered.entry().price();
                 double adjusted = OrderBookPriceComponent.adjustPrice(raw, side);
                 String deltaText = Double.compare(adjusted, raw) == 0
                     ? "" : side == OrderType.Buy ? " (+0.1)" : " (-0.1)";
-                cue = Component.literal("Submit ").withStyle(UiStyles.muted())
-                    .append(Component.literal(BazaarWidgetViewData.formatPrice(adjusted)).withStyle(UiStyles.money()))
+                leftCue = Component.literal("Submit ").withStyle(UiStyles.muted())
+                    .append(Component.literal(BazaarWidgetViewData.formatPrice(adjusted))
+                        .withStyle(UiStyles.color(stepColor)))
                     .append(Component.literal(deltaText).withStyle(UiStyles.muted()));
             } else {
                 String step = side == OrderType.Buy ? "+0.1" : "-0.1";
-                cue = Component.literal("Click: ").withStyle(UiStyles.muted())
-                    .append(Component.literal(step).withStyle(UiStyles.money()))
-                    .append(Component.literal(" | Ctrl: copy").withStyle(UiStyles.muted()));
+                leftCue = Component.literal("Click ").withStyle(UiStyles.muted())
+                    .append(Component.literal(step).withStyle(UiStyles.color(stepColor)));
             }
 
-            int maxTextWidth = Math.max(1, this.width - INSET * 2);
-            var text = font.width(cue) > maxTextWidth ? UiText.ellipsize(cue, maxTextWidth) : cue.getVisualOrderText();
-            this.line.draw(graphics, font, text, this.x + INSET, this.y + 3, UiTokens.colors().textMuted(), false);
+            var rightCue = Component.literal("Ctrl copy").withStyle(UiStyles.muted());
+            int rightW = font.width(rightCue);
+            int innerW = Math.max(1, this.width - INSET * 2);
+            boolean showRight = innerW >= rightW + 52;
+            int maxLeftWidth = showRight ? Math.max(1, innerW - rightW - 8) : innerW;
+            var leftText = font.width(leftCue) > maxLeftWidth
+                ? UiText.ellipsize(leftCue, maxLeftWidth)
+                : leftCue.getVisualOrderText();
+            int textY = this.y + 4;
+            this.leftLine.draw(graphics, font, leftText, this.x + INSET, textY, colors.textMuted(), false);
+            if (showRight) {
+                this.rightLine.draw(
+                    graphics,
+                    font,
+                    rightCue.getVisualOrderText(),
+                    this.x + this.width - INSET - rightW,
+                    textY,
+                    colors.textMuted(),
+                    false);
+            }
         }
     }
 }

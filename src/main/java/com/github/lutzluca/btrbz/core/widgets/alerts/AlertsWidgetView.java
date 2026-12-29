@@ -51,11 +51,12 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     private final UiLabel collapsedCount = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
     private List<UiNode> expandedChildren = List.of();
+    private boolean hasEntries;
     private Runnable onToggleCollapse = () -> {};
 
     AlertsWidgetView() {
-        var bellIcon = UiIconView.tinted(UiIcons.BELL, 7, 7, () -> UiTokens.colors().textSecondary());
-        bellIcon.margins(UiInsets.of(0, 0, 1, 2));
+        var bellIcon = UiIconView.tinted(UiIcons.BELL, 8, 8, this::bellColor);
+        bellIcon.margins(UiInsets.of(0, 0, 0, 1));
         this.collapsedHeader.child(WidgetChrome.expandIcon());
         this.collapsedHeader.child(bellIcon);
         this.collapsedHeader.child(new UiLabel(
@@ -63,6 +64,10 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
             UiTokens.colors().textPrimary()));
         this.collapsedHeader.child(BazaarUi.spacer());
         this.collapsedHeader.child(this.collapsedCount);
+    }
+
+    private int bellColor() {
+        return this.hasEntries ? UiTokens.colors().accent() : UiTokens.colors().textSecondary();
     }
 
     @Override
@@ -77,10 +82,11 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         WidgetSession session,
         Consumer<Action> actions
     ) {
+        this.hasEntries = !data.entries().isEmpty();
         var font = Minecraft.getInstance().font;
         var title = Component.literal("Alerts").withStyle(UiStyles.heading());
         var countText = Component.literal(Integer.toString(data.entries().size()));
-        int headerWidth = WidgetChrome.COLLAPSE_TOGGLE_RESERVATION + 7 + 6 + font.width(title)
+        int headerWidth = WidgetChrome.COLLAPSE_TOGGLE_RESERVATION + 8 + 6 + font.width(title)
             + font.width(countText) + 12;
         int width = Math.max(headerWidth, Math.max(100, config.contentWidth));
         this.root.horizontalSizing(UiSizing.fixed(width));
@@ -95,8 +101,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
             Math.max(1, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION),
             () -> actions.accept(new Action.Inbox()));
         inboxLink.gap(3);
-        var bell = UiIconView.tinted(UiIcons.BELL, 7, 7, () -> UiTokens.colors().textSecondary());
-        bell.margins(UiInsets.of(0, 0, 1, 0));
+        var bell = UiIconView.tinted(UiIcons.BELL, 8, 8, this::bellColor);
         inboxLink.child(bell);
         inboxLink.child(new UiLabel(title, UiTokens.colors().textPrimary()));
         inboxLink.child(BazaarUi.spacer());

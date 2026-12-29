@@ -12,6 +12,7 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +70,17 @@ public final class UiStoryRegistry {
                     parent -> StorySurfaces.widget(widget, true, PREVIEW_RUNTIME, parent)));
             }
         }
+
+        registry.find(TrackedOrdersWidgetDefinition.ID).ifPresent(tracked -> stories.add(new UiStory(
+            "widget/tracked_orders_narrow",
+            UiStory.Category.Widgets,
+            "Tracked Orders (Narrow 180px)",
+            parent -> {
+                var cfg = new WidgetsConfig();
+                cfg.trackedOrders.contentWidth = 180;
+                cfg.trackedOrders.visibleRows = 3;
+                return StorySurfaces.widget(tracked, false, cfg, PREVIEW_RUNTIME, parent);
+            })));
 
         for (var spec : WidgetScenarios.SPECIFIC) {
             stories.add(new UiStory(
@@ -150,6 +162,30 @@ public final class UiStoryRegistry {
             "Item Info: Order Book",
             parent -> StorySurfaces.nativeScreen(
                 () -> ItemInfoPreviewFixtures.orderBook(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-orderbook-quote",
+            UiStory.Category.Screens,
+            "Item Info: Order Book + Quote",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.orderBookWithQuote(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/preset-sets",
+            UiStory.Category.Screens,
+            "Quantity Presets",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ScreenPreviewFixtures.presetSets(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/profile-management",
+            UiStory.Category.Screens,
+            "SkyBlock Profiles",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ScreenPreviewFixtures.profileManagement(parent),
                 _ -> {})));
 
         stories.add(new UiStory(

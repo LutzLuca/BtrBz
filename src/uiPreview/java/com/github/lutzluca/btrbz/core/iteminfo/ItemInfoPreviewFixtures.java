@@ -51,26 +51,31 @@ public final class ItemInfoPreviewFixtures {
     private ItemInfoPreviewFixtures() {}
 
     public static ItemInfoScreen orderBook(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false);
+        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false, false);
+    }
+
+    public static ItemInfoScreen orderBookWithQuote(@Nullable Screen parent) {
+        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false, true);
     }
 
     public static ItemInfoScreen history(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, false, false);
+        return create(parent, ItemInfoScreen.Tab.History, false, false, false);
     }
 
     public static ItemInfoScreen historyWithVolume(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, true, false);
+        return create(parent, ItemInfoScreen.Tab.History, true, false, false);
     }
 
     public static ItemInfoScreen historyWithGaps(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, false, true);
+        return create(parent, ItemInfoScreen.Tab.History, false, true, false);
     }
 
     private static ItemInfoScreen create(
         @Nullable Screen parent,
         ItemInfoScreen.Tab tab,
         boolean showVolume,
-        boolean includeGaps
+        boolean includeGaps,
+        boolean showDepthQuote
     ) {
         var market = new BazaarData() {
             @Override
@@ -134,6 +139,7 @@ public final class ItemInfoPreviewFixtures {
         var session = ItemInfoSession.preview(market, PRODUCT, live, HistoryRange.Week, query, response, false, null);
         var config = new ItemInfoConfig();
         config.showVolume = showVolume;
+        config.showDepthQuote = showDepthQuote;
         var hints = new OrderBookHintConfig();
 
         List<TrackedOrderSnapshot> orders = List.of(
@@ -152,7 +158,7 @@ public final class ItemInfoPreviewFixtures {
 
         return new ItemInfoScreen(
             parent, market, () -> PREVIEW_NPC_CATALOG, () -> 0L, () -> ProfileMode.Normal, () -> 0L,
-            session, config, () -> {}, () -> orders, hints, () -> 1.125, "", tab);
+            session, config, () -> {}, () -> orders, hints, () -> 1.125, "", tab, _ -> {});
     }
 
     private static List<HistoryPoint> samplePoints(Instant start, Instant end, boolean includeGaps) {

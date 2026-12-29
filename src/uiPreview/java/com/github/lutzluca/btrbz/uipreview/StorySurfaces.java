@@ -59,7 +59,17 @@ final class StorySurfaces {
         FeatureRuntime features,
         @Nullable Screen parent
     ) {
-        return new WidgetSurfaceScreen(definition, collapsed, features, parent);
+        return widget(definition, collapsed, new WidgetsConfig(), features, parent);
+    }
+
+    static UiStory.Surface widget(
+        WidgetDefinition<?, ?, ?> definition,
+        boolean collapsed,
+        WidgetsConfig widgetsConfig,
+        FeatureRuntime features,
+        @Nullable Screen parent
+    ) {
+        return new WidgetSurfaceScreen(definition, collapsed, widgetsConfig, features, parent);
     }
 
     static UiStory.Surface scene(
@@ -132,12 +142,13 @@ final class StorySurfaces {
         private WidgetSurfaceScreen(
             WidgetDefinition<?, ?, ?> definition,
             boolean collapsed,
+            WidgetsConfig widgetsConfig,
             FeatureRuntime features,
             @Nullable Screen parent
         ) {
             super(Component.literal(definition.getDisplayName()));
             this.parent = parent;
-            this.state = WidgetStateStore.isolated(new WidgetsConfig());
+            this.state = WidgetStateStore.isolated(widgetsConfig);
             this.state.setCollapsed(definition, collapsed);
             this.host = WidgetHost.preview(List.of(definition), this.state, features);
             this.options = new WidgetHostOptions(null, false, false, Set.of(definition.getId()), Map.of());

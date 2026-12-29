@@ -1,9 +1,11 @@
 package com.github.lutzluca.btrbz.core.widgets.runtime;
 
 import com.github.lutzluca.btrbz.core.widgets.WidgetRuntime;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
+import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
@@ -59,6 +61,14 @@ public final class WidgetScreenController {
     public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, Screen screen) {
         var canvas = currentCanvas();
         if (this.isEditing()) {
+            WidgetBounds containerBounds = screen instanceof AbstractContainerScreenAccessor accessor
+                ? new WidgetBounds(
+                    accessor.getLeftPos(),
+                    accessor.getTopPos(),
+                    accessor.getImageWidth(),
+                    accessor.getImageHeight())
+                : null;
+            this.editor.setContainerGuideBounds(containerBounds);
             var results = this.ensureHost().render(
                 graphics, mouseX, mouseY, delta,
                 canvas,

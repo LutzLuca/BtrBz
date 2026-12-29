@@ -40,7 +40,7 @@ class WidgetConfigHandleTest {
 
             bound.resetPreferences();
 
-            Assertions.assertEquals(64, presets.contentWidth);
+            Assertions.assertEquals(78, presets.contentWidth);
             Assertions.assertEquals(5, presets.visibleRows);
             Assertions.assertTrue(presets.clipboard);
             Assertions.assertEquals(1, changes.get());

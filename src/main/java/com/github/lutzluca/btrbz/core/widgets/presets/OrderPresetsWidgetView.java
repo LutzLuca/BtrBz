@@ -258,6 +258,7 @@ final class OrderPresetsWidgetView
             rows.add(new PresetEntry(
                 id,
                 Component.literal(option.name()).withStyle(style),
+                PresetKind.GroupOption,
                 active ? UiIcons.CHECK : null,
                 UiTokens.colors().accent(),
                 true,
@@ -274,6 +275,7 @@ final class OrderPresetsWidgetView
         Consumer<Action> actions
     ) {
         var rows = new ArrayList<PresetEntry>();
+        var colors = UiTokens.colors();
 
         for (var preset : data.presets()) {
             if (preset.preset() instanceof OrderPreset.Clipboard && !config.clipboard) {
@@ -292,13 +294,21 @@ final class OrderPresetsWidgetView
                 ? () -> actions.accept(new Action.Apply(preset.preset()))
                 : null;
 
+            var kind = presetKind(preset);
             var labelStyle = presetStyle(preset);
-            UiDrawableIcon leadingIcon = preset.preset() instanceof OrderPreset.Clipboard ? UiIcons.CLIPBOARD : null;
-            int iconColor = preset.available() ? UiTokens.colors().accent() : UiTokens.colors().textMuted();
+            UiDrawableIcon leadingIcon = switch (kind) {
+                case Maximum -> UiIcons.MAX_CAP;
+                case Clipboard -> UiIcons.CLIPBOARD;
+                default -> null;
+            };
+            int iconColor = !preset.available()
+                ? colors.textMuted()
+                : kind == PresetKind.Clipboard ? colors.matched() : colors.accent();
 
             rows.add(new PresetEntry(
                 rowId(preset),
                 Component.literal(preset.label()).withStyle(labelStyle),
+                kind,
                 leadingIcon,
                 iconColor,
                 preset.available(),
@@ -310,13 +320,21 @@ final class OrderPresetsWidgetView
         return rows;
     }
 
+    private static PresetKind presetKind(OrderPresetsWidgetData.Preset preset) {
+        return switch (preset.preset()) {
+            case OrderPreset.Maximum _ -> PresetKind.Maximum;
+            case OrderPreset.Clipboard _ -> PresetKind.Clipboard;
+            case OrderPreset.Fixed _ -> PresetKind.Fixed;
+        };
+    }
+
     private static Style presetStyle(OrderPresetsWidgetData.Preset preset) {
         if (!preset.available()) {
             return UiStyles.muted();
         }
         return switch (preset.preset()) {
-            case OrderPreset.Maximum _ -> UiStyles.money();
-            case OrderPreset.Clipboard _ -> UiStyles.action();
+            case OrderPreset.Maximum _ -> UiStyles.action();
+            case OrderPreset.Clipboard _ -> UiStyles.color(UiTokens.colors().matched());
             case OrderPreset.Fixed _ -> UiStyles.quantity();
         };
     }
@@ -329,9 +347,17 @@ final class OrderPresetsWidgetView
         };
     }
 
+    private enum PresetKind {
+        Maximum,
+        Clipboard,
+        Fixed,
+        GroupOption
+    }
+
     private record PresetEntry(
         String id,
         Component label,
+        PresetKind kind,
         @Nullable UiDrawableIcon leadingIcon,
         int iconColor,
         boolean enabled,
@@ -403,32 +429,56 @@ final class OrderPresetsWidgetView
                 && !this.list.scrollbarCaptured()
                 && this.isInBoundingBox(mouseX, mouseY);
 
-            int fill = !this.entry.enabled()
-                ? colors.surfaceDisabled()
-                : this.entry.selected()
-                    ? colors.surfaceSelected()
-                    : hovered ? colors.surfaceHover() : colors.surfaceRaised();
-            int border = this.entry.selected()
-                ? colors.accent()
-                : hovered ? colors.borderHover() : colors.border();
+            int accent = switch (this.entry.kind()) {
+                case Maximum -> colors.accent();
+                case Clipboard -> colors.matched();
+                default -> 0;
+            };
+            int fill;
+            int border;
+            if (!this.entry.enabled()) {
+                fill = colors.surfaceDisabled();
+                border = colors.borderSubtle();
+            } else if (this.entry.selected()) {
+                fill = colors.surfaceSelected();
+                border = colors.accent();
+            } else if (accent != 0) {
+                fill = UiTokens.withAlpha(accent, hovered ? 0.22 : 0.12);
+                border = UiTokens.withAlpha(accent, hovered ? 0.72 : 0.42);
+            } else {
+                fill = hovered ? colors.surfaceHover() : colors.surfaceRaised();
+                border = hovered ? colors.borderHover() : colors.borderSubtle();
+            }
 
             UiKitSurfaces.drawBorderedRoundedRect(graphics, this.x, this.y, boxW, this.height, fill, border, 2);
-
-            int textLeft = this.x + 4;
-            int textRight = this.x + boxW - 4;
-            if (this.entry.leadingIcon() != null) {
-                int iconY = this.y + (this.height - ICON_SIZE) / 2;
-                this.entry.leadingIcon().draw(graphics, textLeft, iconY, ICON_SIZE, this.entry.iconColor());
-                textLeft += ICON_SIZE + ICON_GAP;
+            if (accent != 0 && this.entry.enabled()) {
+                graphics.fill(this.x + 1, this.y + 2, this.x + 3, this.y + this.height - 2, accent);
             }
 
             var font = Minecraft.getInstance().font;
-            int available = Math.max(1, textRight - textLeft);
+            boolean hasIcon = this.entry.leadingIcon() != null;
+            int padLeft = accent != 0 && this.entry.enabled() ? 6 : 4;
+            int padRight = 4;
+            int iconReserve = hasIcon ? ICON_SIZE + ICON_GAP : 0;
+            int available = Math.max(1, boxW - padLeft - padRight - iconReserve);
             long revision = TextRenderRevision.current();
             if (this.cachedLabel == null || this.cachedWidth != available || this.cachedRevision != revision) {
                 this.cachedLabel = UiText.ellipsize(this.entry.label(), available);
                 this.cachedWidth = available;
                 this.cachedRevision = revision;
+            }
+            int labelWidth = font.width(this.cachedLabel);
+            int contentWidth = iconReserve + labelWidth;
+            boolean centered = this.entry.kind() != PresetKind.GroupOption;
+            int startX = centered
+                ? Math.max(this.x + padLeft, this.x + (boxW - contentWidth) / 2)
+                : this.x + padLeft;
+
+            int textLeft = startX;
+            if (hasIcon) {
+                int iconY = this.y + (this.height - ICON_SIZE) / 2;
+                this.entry.leadingIcon().draw(graphics, startX, iconY, ICON_SIZE, this.entry.iconColor());
+                textLeft += ICON_SIZE + ICON_GAP;
             }
             int textY = this.y + (this.height - font.lineHeight) / 2;
             int color = this.entry.enabled() ? colors.textPrimary() : colors.textDisabled();

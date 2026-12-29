@@ -59,8 +59,8 @@ final class UiControlsPreviewScreen extends UiScreen {
         var heading = row(
             new UiLabel(Component.literal("Shared UI Controls").withStyle(UiStyles.heading()), colors.textPrimary()),
             UiFlow.spacer(),
-            UiKitButton.subtle("Search", () -> {}),
-            UiKitButton.subtleIcon(UiIcons.CLOSE, 9, Component.literal("Close"), this::onClose));
+            UiKitButton.subtleWithIcon(UiIcons.SEARCH, 9, "Search", () -> {}),
+            UiKitButton.close(Component.literal("Close"), this::onClose));
         panel.child(heading);
         panel.child(new UiDivider());
 
@@ -98,14 +98,32 @@ final class UiControlsPreviewScreen extends UiScreen {
                 this.activeSide,
                 value -> this.activeSide = value)));
 
-        panel.child(section("Button emphasis levels & icons",
+        panel.child(section("Button emphasis levels & toggles",
             row(
                 UiKitButton.primary("Primary", () -> {}),
+                UiKitButton.primary("Disabled", () -> {}).active(false),
                 UiKitButton.text("Standard", () -> {}),
                 UiKitButton.text("Selected", () -> {}).selected(true),
-                UiKitButton.subtle("Subtle", () -> {}),
-                UiKitButton.subtleIcon(UiIcons.EDIT, 10, Component.literal("Edit"), () -> {}),
-                UiIconView.tinted(UiIcons.INSTANT, 9, 16, colors::textSecondary),
+                UiKitButton.toggle("Toggle On", true, () -> {}),
+                UiKitButton.toggle("Toggle Off", false, () -> {}),
+                UiKitButton.subtle("Subtle", () -> {}))));
+
+        panel.child(section("Unified pixel-mask chrome & status icons",
+            row(
+                UiIconView.tinted(UiIcons.WIDGET_LAYOUT, 11, 16, colors::accent),
+                UiIconView.tinted(UiIcons.BELL, 9, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.SEARCH, 9, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.REFRESH, 9, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.HELP, 9, 16, colors::textSecondary),
+                UiIconView.tinted(UiIcons.EDIT, 9, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.EYE, 9, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.EYE_OFF, 9, 16, colors::textMuted),
+                UiIconView.tinted(UiIcons.CLIPBOARD, 7, 16, colors::accent),
+                UiIconView.tinted(UiIcons.EXTERNAL_LINK, 7, 16, colors::textSecondary),
+                UiIconView.tinted(UiIcons.ARROW_LEFT, 7, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.ARROW_RIGHT, 7, 16, colors::textPrimary),
+                UiIconView.tinted(UiIcons.MARKER_RIGHT, 7, 16, colors::matched),
+                UiIconView.tinted(UiIcons.INSTANT, 7, 16, colors::textSecondary),
                 UiIconView.of(UiIcons.STATUS_BEST, 9),
                 UiIconView.of(UiIcons.STATUS_MATCHED, 9),
                 UiIconView.of(UiIcons.STATUS_UNDERCUT, 9),

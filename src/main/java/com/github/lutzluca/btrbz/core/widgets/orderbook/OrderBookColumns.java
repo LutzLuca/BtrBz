@@ -9,9 +9,6 @@ record OrderBookColumns(
     int width, int priceWidth, int quantityWidth, int ordersWidth, int totalWidth,
     boolean quantityBar, int inset, int gap, boolean mirrored
 ) {
-    private static final int PRICE_WEIGHT = 43;
-    private static final int QUANTITY_WEIGHT = 32;
-    private static final int ORDERS_WEIGHT = 17;
 
     OrderBookColumns(
         int width,
@@ -72,15 +69,11 @@ record OrderBookColumns(
         int gaps = gap * (showOrders ? 2 : 1);
         int width = Math.max(preferredWidth, measured.price() + measured.quantity() + minimumOrders + gaps + inset * 2);
         int columnSpace = width - gaps - inset * 2;
-        int orders = showOrders
-            ? Math.clamp(columnSpace * ORDERS_WEIGHT / (PRICE_WEIGHT + QUANTITY_WEIGHT + ORDERS_WEIGHT),
-                minimumOrders, columnSpace - measured.price() - measured.quantity())
-            : 0;
-        int priceAndQuantitySpace = columnSpace - orders;
-        int price = Math.clamp(priceAndQuantitySpace * PRICE_WEIGHT / (PRICE_WEIGHT + QUANTITY_WEIGHT),
-            measured.price(), priceAndQuantitySpace - measured.quantity());
+        int price = measured.price();
+        int orders = minimumOrders;
+        int quantity = Math.max(measured.quantity(), columnSpace - price - orders);
         return new OrderBookColumns(
-            width, price, priceAndQuantitySpace - price, orders, 0, false, inset, gap, mirrored);
+            width, price, quantity, orders, 0, false, inset, gap, mirrored);
     }
 
     boolean hasTotal() {
@@ -99,8 +92,18 @@ record OrderBookColumns(
         return this.mirrored ? side : OrderSide.Buy;
     }
 
+    boolean isRightEdgePrice(OrderSide side) {
+        return this.layoutSide(side) == OrderSide.Sell;
+    }
+
     int priceX(OrderSide side) {
         return this.layoutSide(side) == OrderSide.Buy ? this.inset : this.width - this.inset - this.priceWidth;
+    }
+
+    int priceHeaderX(OrderSide side, int textWidth) {
+        return this.layoutSide(side) == OrderSide.Buy
+            ? this.priceX(side)
+            : this.priceTextX(side, textWidth);
     }
 
     int priceTextX(OrderSide side, int textWidth) {

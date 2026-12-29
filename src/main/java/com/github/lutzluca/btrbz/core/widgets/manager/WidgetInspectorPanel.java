@@ -49,11 +49,17 @@ final class WidgetInspectorPanel {
     private @Nullable UiScrollView scroll;
     private double scrollOffset;
     private WidgetBounds bounds = new WidgetBounds(0, 0, 1, 1);
+    private DockSide dockSide = DockSide.Right;
     private @Nullable Position position;
     private @Nullable Position preDragPosition;
     private boolean draggingHeader;
     private int headerDragButton = -1;
     private final Map<String, UiNode> focusTargets = new HashMap<>();
+
+    private enum DockSide {
+        Left,
+        Right
+    }
 
     WidgetInspectorPanel(WidgetStateStore stateStore, Callbacks callbacks) {
         this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
@@ -119,6 +125,7 @@ final class WidgetInspectorPanel {
     }
 
     void reset() {
+        this.dockSide = DockSide.Right;
         this.position = null;
         this.preDragPosition = null;
         this.draggingHeader = false;
@@ -166,16 +173,38 @@ final class WidgetInspectorPanel {
         var header = new InspectorHeader()
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(4);
+        var grip = UiIconView.tinted(UiIcons.DRAG_GRIP, 7, 7, colors::textMuted);
+        grip.tooltip(WidgetTooltips.wrapped("Drag header to move inspector"));
+        header.child(grip);
         header.child(new UiLabel(
             Component.literal("Widgets").withStyle(UiStyles.heading()),
             colors.textPrimary()));
         header.child(UiFlow.spacer());
+
+        boolean dockedRight = this.dockSide == DockSide.Right;
+        var dockBtn = UiKitButton.compactIcon(
+            dockedRight ? UiIcons.ARROW_LEFT : UiIcons.ARROW_RIGHT,
+            7,
+            Component.literal(dockedRight ? "Dock inspector on left" : "Dock inspector on right"),
+            () -> {
+                this.dockSide = dockedRight ? DockSide.Left : DockSide.Right;
+                this.position = null;
+                this.rebuild(open, collapsed, editableWidgets, selected, resetArmed);
+            });
+        this.registerFocus("header.dock", dockBtn);
+        header.child(dockBtn);
+
         var collapseBtn = UiKitButton.compactIcon(
-            UiIcons.MINUS, 8, Component.literal("Collapse inspector"), this.callbacks::onCollapse);
+            UiIcons.MINUS, 7, Component.literal("Collapse inspector"), this.callbacks::onCollapse);
         this.registerFocus("header.collapse", collapseBtn);
         header.child(collapseBtn);
         root.child(header);
         root.child(new UiDivider());
+
+        if (selected != null) {
+            this.appendPinnedSelectedHeader(root, selected);
+            root.child(new UiDivider());
+        }
 
         var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
             .padding(UiInsets.of(0, 8, 0, 10))
@@ -185,7 +214,7 @@ final class WidgetInspectorPanel {
 
         if (selected != null) {
             body.child(new UiDivider());
-            this.appendSelectedControls(body, selected, resetArmed);
+            this.appendSelectedDetails(body, selected, resetArmed);
         }
 
         body.child(new UiDivider());
@@ -209,7 +238,8 @@ final class WidgetInspectorPanel {
         int top = Math.min(bottom - 1, canvas.y() + Math.max(MARGIN, topInset + (modalInPlace ? 32 : 0)));
         int availableHeight = bottom - top;
         int height = Math.min(340, availableHeight - availableHeight / 6);
-        int x = this.position == null ? right - MARGIN : this.position.x();
+        int defaultX = this.dockSide == DockSide.Left ? canvas.x() + MARGIN : right - MARGIN;
+        int x = this.position == null ? defaultX : this.position.x();
         int y = this.position == null ? top : this.position.y();
         x = Math.clamp(x, canvas.x(), right);
         y = Math.clamp(y, top, bottom - height);
@@ -286,6 +316,14 @@ final class WidgetInspectorPanel {
         @Nullable WidgetId selectedId
     ) {
         var colors = UiTokens.colors();
+        var listHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(4);
+        listHeader.child(new UiLabel(Component.literal("In game"), colors.textMuted()));
+        listHeader.child(UiFlow.spacer());
+        listHeader.child(new UiLabel(Component.literal("Preview"), colors.textMuted()));
+        body.child(listHeader);
+
         var widgetList = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(2);
         for (var widget : editableWidgets) {
             var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
@@ -299,7 +337,9 @@ final class WidgetInspectorPanel {
                 7,
                 7,
                 () -> active ? colors.success() : colors.textDisabled());
-            statusDot.tooltip(WidgetTooltips.wrapped(active ? "Enabled in game" : "Disabled in game"));
+            statusDot.tooltip(WidgetTooltips.wrapped(active
+                ? "Enabled in game"
+                : "Disabled in game (toggle under selected widget)"));
             row.child(statusDot);
 
             var label = Component.literal(widget.getDisplayName())
@@ -312,8 +352,10 @@ final class WidgetInspectorPanel {
             row.child(button);
 
             var eyeBtn = UiKitButton.compactIcon(
-                visible ? UiIcons.EYE : UiIcons.EYE_OFF, 12,
-                Component.literal(visible ? "Hide from preview" : "Show in preview"),
+                visible ? UiIcons.EYE : UiIcons.EYE_OFF, 10,
+                Component.literal(visible
+                    ? "Preview visible (click to hide on canvas only)"
+                    : "Preview hidden (click to show on canvas)"),
                 () -> this.callbacks.onToggleCanvasVisibility(id));
             this.registerFocus("widget.vis." + id, eyeBtn);
             row.child(eyeBtn);
@@ -322,25 +364,30 @@ final class WidgetInspectorPanel {
         body.child(widgetList);
     }
 
-    private void appendSelectedControls(UiFlow body, WidgetDefinition<?, ?, ?> selected, boolean resetArmed) {
+    private void appendPinnedSelectedHeader(UiFlow root, WidgetDefinition<?, ?, ?> selected) {
         var colors = UiTokens.colors();
-        body.child(new UiLabel(
+        var pinned = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.both(4, 3))
+            .gap(4);
+        pinned.surface(UiKitSurfaces.subtleCard());
+
+        pinned.child(new UiLabel(
             Component.literal(selected.getDisplayName()).withStyle(UiStyles.heading()),
             colors.textPrimary()));
 
         var enabledToggle = new UiCheckbox(
-            Component.literal("Enabled"),
+            Component.literal("Enabled in game"),
             this.stateStore.isActive(selected),
             checked -> {
                 this.stateStore.setActive(selected, checked);
                 this.callbacks.onStateChanged(true);
             });
-        enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported screens."));
+        enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported live screens."));
         this.registerFocus("selected.enabled", enabledToggle);
 
         if (selected.isCollapsible()) {
             var stateRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(6);
-            enabledToggle.horizontalSizing(UiSizing.expand(50));
+            enabledToggle.horizontalSizing(UiSizing.expand(56));
             var collapsedToggle = new UiCheckbox(
                 Component.literal("Collapsed"),
                 this.stateStore.isCollapsed(selected),
@@ -348,16 +395,24 @@ final class WidgetInspectorPanel {
                     this.stateStore.setCollapsed(selected, checked);
                     this.callbacks.onStateChanged(false);
                 });
-            collapsedToggle.horizontalSizing(UiSizing.expand(50));
+            collapsedToggle.horizontalSizing(UiSizing.expand(44));
             collapsedToggle.tooltip(WidgetTooltips.wrapped(
                 "Collapse this widget into a compact header strip."));
             this.registerFocus("selected.collapsed", collapsedToggle);
             stateRow.child(enabledToggle);
             stateRow.child(collapsedToggle);
-            body.child(stateRow);
+            pinned.child(stateRow);
         } else {
-            body.child(enabledToggle);
+            pinned.child(enabledToggle);
         }
+        root.child(pinned);
+    }
+
+    private void appendSelectedDetails(UiFlow body, WidgetDefinition<?, ?, ?> selected, boolean resetArmed) {
+        var colors = UiTokens.colors();
+        body.child(new UiLabel(
+            Component.literal(selected.getDisplayName() + " options").withStyle(UiStyles.heading()),
+            colors.textSecondary()));
 
         var profileKeys = selected.placementProfileKeys();
         String currentProfile = this.callbacks.currentProfile(selected);
@@ -418,7 +473,7 @@ final class WidgetInspectorPanel {
             this::registerFocus);
 
         var settingsPanel = this.stateStore.isIsolated()
-            ? null
+            ? selected.isolatedSettingsPanel()
             : selected.settingsPanel(() -> this.callbacks.onStateChanged(false));
         if (settingsPanel != null) {
             body.child(new UiDivider());
@@ -427,7 +482,7 @@ final class WidgetInspectorPanel {
         }
 
         var resetRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(4);
-        var resetPos = UiKitButton.text("Reset pos", () -> {
+        var resetPos = UiKitButton.text("Reset position", () -> {
             this.stateStore.resetPlacement(selected, currentProfile);
             this.callbacks.onStateChanged(false);
         });
@@ -437,7 +492,7 @@ final class WidgetInspectorPanel {
         var resetAll = UiKitButton.text(
             resetArmed
                 ? Component.literal("Confirm reset").withStyle(UiStyles.color(colors.error()))
-                : Component.literal("Reset all"),
+                : Component.literal("Reset widget"),
             _ -> this.callbacks.onResetAllClicked(selected));
         resetAll.horizontalSizing(UiSizing.expand(50));
         this.registerFocus("selected.resetAll", resetAll);

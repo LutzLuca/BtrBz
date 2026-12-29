@@ -163,12 +163,22 @@ public final class UiIcons {
 
     public static final UiDrawableIcon CLIPBOARD = mask(new String[]{
         "..###..",
-        ".#...#.",
-        ".#.###.",
-        ".#...#.",
-        ".#.###.",
-        ".#...#.",
+        "##...##",
+        "#.....#",
+        "#.###.#",
+        "#.....#",
+        "#.###.#",
+        "#######",
+    });
+
+    public static final UiDrawableIcon MAX_CAP = mask(new String[]{
         ".#####.",
+        ".......",
+        "...#...",
+        "..###..",
+        ".#####.",
+        "...#...",
+        "...#...",
     });
 
     public static final UiDrawableIcon DRAG_GRIP = mask(new String[]{
@@ -191,17 +201,16 @@ public final class UiIcons {
         "##.....",
     });
 
-    // Layer B: 9x9 toolbar, status, and navigation icons
+    // Layer B: 7x8 solid notification bell + 9x9 toolbar, status, and navigation icons
     public static final UiDrawableIcon BELL = mask(new String[]{
-        "....#....",
-        "..#####..",
-        ".##...##.",
-        ".#.....#.",
-        ".#.....#.",
-        "##.....##",
-        "#########",
-        ".........",
-        "...###...",
+        "...#...",
+        "..###..",
+        ".#####.",
+        ".#####.",
+        ".#####.",
+        "#######",
+        ".......",
+        "..###..",
     });
 
     public static final UiDrawableIcon SEARCH = mask(new String[]{
