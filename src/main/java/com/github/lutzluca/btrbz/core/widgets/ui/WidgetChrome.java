@@ -9,7 +9,6 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import net.minecraft.network.chat.Component;
-import org.jetbrains.annotations.Nullable;
 
 public final class WidgetChrome {
     public static final int CORNER_RADIUS = UiTokens.density().panelRadius();
@@ -69,7 +68,7 @@ public final class WidgetChrome {
             }
         }
 
-        public void setCollapsed(boolean collapsed, @Nullable Runnable onExpand, String widgetName) {
+        public void refreshTooltip() {
             this.tooltip(this.content.tooltip());
         }
     }

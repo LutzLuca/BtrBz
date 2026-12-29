@@ -15,7 +15,7 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetView;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.ui.kit.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -102,8 +102,8 @@ public final class BazaarOrdersWidgetView
         }
 
         private void update(BazaarWidgetViewData.OrdersData data, BazaarOrdersWidgetConfig config) {
-            this.title.text(TrackedOrdersWidgetView.headerTitleComponent("Bazaar Orders", data.counts().total()));
-            this.count.text(TrackedOrdersWidgetView.headerStatusComponent(data));
+            this.title.text(BazaarOrderText.headerTitleComponent("Bazaar Orders", data.counts().total()));
+            this.count.text(BazaarOrderText.headerStatusComponent(data));
             this.empty.text(Component.literal(emptyText(data)));
 
             int visible = Math.min(config.supportedVisibleOrders(), data.orders().size());

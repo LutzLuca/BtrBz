@@ -357,10 +357,7 @@ public final class WidgetEditor {
                 if (snapped != null) {
                     this.activeDrag.previewAt(this.stateStore, snapped.x(), snapped.y());
                 } else {
-                    this.activeDrag.previewAt(
-                        this.stateStore,
-                        this.activeDrag.rawScreenX(event.x()),
-                        this.activeDrag.rawScreenY(event.y()));
+                    this.activeDrag.preview(this.stateStore, event.x(), event.y());
                 }
             }
             return true;

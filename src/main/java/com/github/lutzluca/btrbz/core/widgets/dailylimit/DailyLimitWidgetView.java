@@ -103,7 +103,9 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
                     + "Waiting for Hypixel to confirm your active profile.");
         } else {
             double fraction = data.limit() > 0 ? data.used() / (double) data.limit() : 0.0;
-            int percent = (int) Math.round(fraction * 100.0);
+            boolean capped = data.limit() > 0 && data.used() >= data.limit();
+            int rounded = (int) Math.round(fraction * 100.0);
+            int percent = capped ? Math.max(100, rounded) : Math.min(99, rounded);
             var colors = UiTokens.colors();
             int barColor = percent >= 90
                 ? colors.error()
@@ -111,7 +113,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
             int pctColor = percent >= 90
                 ? colors.error()
                 : percent >= 75 ? colors.sellOffer() : colors.textMuted();
-            String badgeText = percent >= 100 ? "CAP " + percent + "%" : percent + "%";
+            String badgeText = capped ? "CAP " + percent + "%" : percent + "%";
             percentText = Component.literal(badgeText).withStyle(
                 percent >= 90 ? UiStyles.color(pctColor).withBold(true) : UiStyles.color(pctColor));
             display = formattedValue(data, config.numberStyle) + "|" + badgeText;

@@ -28,6 +28,7 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
@@ -39,6 +40,7 @@ final class AlertEditorView {
     private final BazaarData data;
     private final AlertManager manager;
     private final AlertEditorState editor;
+    private final BooleanSupplier showItemInfoAction;
     private final Callbacks callbacks;
 
     private int contentWidth;
@@ -55,11 +57,13 @@ final class AlertEditorView {
         BazaarData data,
         AlertManager manager,
         AlertEditorState editor,
+        BooleanSupplier showItemInfoAction,
         Callbacks callbacks
     ) {
         this.data = data;
         this.manager = manager;
         this.editor = editor;
+        this.showItemInfoAction = showItemInfoAction;
         this.callbacks = callbacks;
     }
 
@@ -160,8 +164,9 @@ final class AlertEditorView {
         }
 
         var changeItem = UiKitButton.text("Change item", this.callbacks.onBeginSearch());
-        var itemInfo = UiKitButton.text("Item info", this.callbacks.onOpenItemInfo());
-        var actions = row(itemInfo, changeItem);
+        var actions = this.showItemInfoAction.getAsBoolean()
+            ? row(UiKitButton.text("Item info", this.callbacks.onOpenItemInfo()), changeItem)
+            : row(changeItem);
         actions.horizontalSizing(UiSizing.content());
         boolean inline = this.contentWidth >= 360;
         int nameWidth = this.contentWidth - (inline ? 180 : 16);

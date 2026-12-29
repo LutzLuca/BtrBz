@@ -18,6 +18,19 @@ import org.jetbrains.annotations.Nullable;
 public final class BazaarOrderText {
     private BazaarOrderText() {}
 
+    public static Component headerTitleComponent(String title, int activeOrderCount) {
+        return Component.literal(title).withStyle(UiStyles.heading())
+            .append(Component.literal(" (" + activeOrderCount + ")").withStyle(UiStyles.muted()));
+    }
+
+    public static Component headerStatusComponent(BazaarWidgetViewData.OrdersData data) {
+        if (data.filledOrderCount() <= 0) {
+            return Component.empty();
+        }
+        return Component.literal(data.filledOrderCount() + " filled")
+            .withStyle(UiStyles.color(UiStyles.palette().filled()));
+    }
+
     public static Component orderIdentity(BazaarWidgetViewData.Order order) {
         return Component.literal(order.amountText()).withStyle(UiStyles.quantity())
             .append(Component.literal("x @ ").withStyle(UiStyles.label()))

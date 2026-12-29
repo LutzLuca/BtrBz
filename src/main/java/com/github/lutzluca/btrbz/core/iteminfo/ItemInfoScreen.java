@@ -39,7 +39,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -73,7 +73,7 @@ public final class ItemInfoScreen extends UiScreen {
     private final OrderBookHintConfig hints;
     private final DoubleSupplier sellTaxPercent;
     private final boolean copyAndReturn;
-    private final @Nullable Consumer<IndexedProduct> openAlert;
+    private final @Nullable BiConsumer<Screen, IndexedProduct> openAlert;
 
     private final LiveQuoteStrip quotes = new LiveQuoteStrip();
     private final DepthQuotePanel quotePanel;
@@ -138,42 +138,8 @@ public final class ItemInfoScreen extends UiScreen {
         OrderBookHintConfig hints,
         DoubleSupplier sellTaxPercent,
         String initialSearch,
-        Tab initialTab
-    ) {
-        this(
-            parent,
-            market,
-            npcCatalog,
-            npcCatalogRevision,
-            profileMode,
-            profileModeRevision,
-            session,
-            config,
-            save,
-            trackedOrders,
-            hints,
-            sellTaxPercent,
-            initialSearch,
-            initialTab,
-            null);
-    }
-
-    public ItemInfoScreen(
-        @Nullable Screen parent,
-        BazaarData market,
-        Supplier<NpcItemCatalog> npcCatalog,
-        LongSupplier npcCatalogRevision,
-        Supplier<ProfileMode> profileMode,
-        LongSupplier profileModeRevision,
-        ItemInfoSession session,
-        ItemInfoConfig config,
-        Runnable save,
-        Supplier<List<TrackedOrderSnapshot>> trackedOrders,
-        OrderBookHintConfig hints,
-        DoubleSupplier sellTaxPercent,
-        String initialSearch,
         Tab initialTab,
-        @Nullable Consumer<IndexedProduct> openAlert
+        @Nullable BiConsumer<Screen, IndexedProduct> openAlert
     ) {
         super(Component.literal("Item Info"));
         this.parent = parent;
@@ -373,7 +339,8 @@ public final class ItemInfoScreen extends UiScreen {
                 && showBazaar
                 && this.openAlert != null
                 && target != null
-                && target.bazaarProduct() != null);
+                && target.bazaarProduct() != null
+                && this.market.resolveIndexedProduct(target.bazaarProduct()).isPresent());
         }
         host.ensureLayout();
         this.bodyHeight = this.bodySlot.height();
@@ -525,7 +492,7 @@ public final class ItemInfoScreen extends UiScreen {
         }
         this.openingChildScreen = true;
         try {
-            this.openAlert.accept(indexed.orElseThrow());
+            this.openAlert.accept(this, indexed.orElseThrow());
         } finally {
             this.openingChildScreen = false;
         }

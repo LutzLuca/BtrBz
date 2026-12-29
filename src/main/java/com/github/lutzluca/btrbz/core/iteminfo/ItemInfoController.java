@@ -268,8 +268,7 @@ public final class ItemInfoController implements AutoCloseable {
         if (target != null) {
             this.session.selectTarget(target);
         }
-        var screenRef = new ItemInfoScreen[1];
-        screenRef[0] = new ItemInfoScreen(
+        GameUtils.setScreen(new ItemInfoScreen(
             parent,
             this.market,
             this.npcPricing::items,
@@ -284,8 +283,7 @@ public final class ItemInfoController implements AutoCloseable {
             this.sellTaxPercent,
             initialSearch,
             initialTab,
-            this.openAlert == null ? null : product -> this.openAlert.accept(screenRef[0], product));
-        GameUtils.setScreen(screenRef[0]);
+            this.openAlert));
         return true;
     }
 

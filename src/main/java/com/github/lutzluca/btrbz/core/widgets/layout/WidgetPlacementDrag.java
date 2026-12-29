@@ -75,10 +75,6 @@ public final class WidgetPlacementDrag {
         return this.scaledHeight;
     }
 
-    public WidgetCanvas anchorCanvas() {
-        return this.anchorCanvas;
-    }
-
     public int rawScreenX(double mouseX) {
         return (int) Math.round(mouseX - this.pointerOffsetX);
     }
@@ -95,10 +91,6 @@ public final class WidgetPlacementDrag {
             this.anchorCanvas.height(),
             this.scaledWidth,
             this.scaledHeight);
-    }
-
-    public WidgetPlacement computePlacement(double mouseX, double mouseY) {
-        return this.placementForScreenPosition(this.rawScreenX(mouseX), this.rawScreenY(mouseY));
     }
 
     /** Updates a transient in-memory preview without mutating persisted widget config. */

@@ -33,10 +33,6 @@ public final class TextCompat {
         }
     }
 
-    public static boolean isDropShadowForced() {
-        return forcedDropShadowDepth > 0;
-    }
-
     public static final class RetainedLine {
         private @Nullable Key key;
         private @Nullable GuiTextRenderState state;

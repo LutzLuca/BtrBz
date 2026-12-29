@@ -158,7 +158,7 @@ public final class ItemInfoPreviewFixtures {
 
         return new ItemInfoScreen(
             parent, market, () -> PREVIEW_NPC_CATALOG, () -> 0L, () -> ProfileMode.Normal, () -> 0L,
-            session, config, () -> {}, () -> orders, hints, () -> 1.125, "", tab, _ -> {});
+            session, config, () -> {}, () -> orders, hints, () -> 1.125, "", tab, (_, _) -> {});
     }
 
     private static List<HistoryPoint> samplePoints(Instant start, Instant end, boolean includeGaps) {

@@ -153,9 +153,14 @@ public final class AlertScreen extends UiScreen {
             new AlertListView.Callbacks(
                 this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar,
                 this::beginNewAlert, () -> this.switchTab(Tab.History)));
-        this.editorView = new AlertEditorView(this.data, this.manager, this.editor, new AlertEditorView.Callbacks(
-            this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
-            this::openItemInfo, this::save, () -> this.setError("")));
+        this.editorView = new AlertEditorView(
+            this.data,
+            this.manager,
+            this.editor,
+            () -> !this.returnToParentOnBack,
+            new AlertEditorView.Callbacks(
+                this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
+                this::openItemInfo, this::save, () -> this.setError("")));
     }
 
     public void preselectProduct(IndexedProduct product) {
@@ -293,6 +298,10 @@ public final class AlertScreen extends UiScreen {
     private void openItemInfo() {
         var product = this.editor.product();
         if (product == null || !this.sameSession()) {
+            return;
+        }
+        if (this.returnToParentOnBack) {
+            this.onClose();
             return;
         }
         if (!this.openItemInfo.test(this, product)) {

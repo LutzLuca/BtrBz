@@ -14,6 +14,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition.Action;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -102,8 +103,8 @@ public final class TrackedOrdersWidgetView implements
         boolean reserveScrollbarSpace = totalHeight > viewportHeight;
         boolean manual = config.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
 
-        var titleComponent = headerTitleComponent("Tracked Orders", sorted.size());
-        var statusComponent = headerStatusComponent(data);
+        var titleComponent = BazaarOrderText.headerTitleComponent("Tracked Orders", sorted.size());
+        var statusComponent = BazaarOrderText.headerStatusComponent(data);
         int statusWidth = statusComponent.getString().isEmpty()
             ? 0
             : Minecraft.getInstance().font.width(statusComponent) + 6;
@@ -161,25 +162,6 @@ public final class TrackedOrdersWidgetView implements
     private static int listHeight(int rowHeight, int rows) {
         int safeRows = Math.max(0, rows);
         return Math.max(1, Math.max(1, rowHeight) * safeRows + ROW_GAP * Math.max(0, safeRows - 1));
-    }
-
-    public static Component headerTitleComponent(String title, int activeOrderCount) {
-        return Component.literal(title).withStyle(UiStyles.heading())
-            .append(Component.literal(" (" + activeOrderCount + ")").withStyle(UiStyles.muted()));
-    }
-
-    public static Component headerStatusComponent(BazaarWidgetViewData.OrdersData data) {
-        if (data.filledOrderCount() <= 0) {
-            return Component.empty();
-        }
-        return Component.literal(data.filledOrderCount() + " filled")
-            .withStyle(UiStyles.color(UiStyles.palette().filled()));
-    }
-
-    static String headerStatus(BazaarWidgetViewData.OrdersData data, int activeOrderCount) {
-        String title = headerTitleComponent("Tracked Orders", activeOrderCount).getString();
-        String filled = headerStatusComponent(data).getString();
-        return filled.isEmpty() ? title : title + " " + filled;
     }
 
     public static List<BazaarWidgetViewData.Order> sortedOrders(
