@@ -296,7 +296,7 @@ public final class UiKitButton extends UiNode {
                     : focused
                         ? colors.focusRing()
                         : this.selected
-                            ? UiTokens.withAlpha(colors.accent(), 0.72)
+                            ? colors.borderSelected()
                             : hovered ? colors.borderHover() : colors.borderSubtle();
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);
@@ -320,7 +320,7 @@ public final class UiKitButton extends UiNode {
                     : focused
                         ? colors.focusRing()
                         : this.selected
-                            ? UiTokens.withAlpha(colors.accent(), 0.65)
+                            ? colors.borderSelected()
                             : hovered ? colors.borderHover() : colors.border();
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);

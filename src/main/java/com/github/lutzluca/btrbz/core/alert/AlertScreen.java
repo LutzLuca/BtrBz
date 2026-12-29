@@ -60,6 +60,7 @@ public final class AlertScreen extends UiScreen {
 
     private Tab tab;
     private Tab returnTab;
+    private boolean returnToParentOnBack;
     private String error = "";
     private boolean confirmingDismissAll;
     private long marketRevision;
@@ -158,9 +159,14 @@ public final class AlertScreen extends UiScreen {
     }
 
     public void preselectProduct(IndexedProduct product) {
+        this.preselectProduct(product, false);
+    }
+
+    public void preselectProduct(IndexedProduct product, boolean returnToParent) {
         if (this.tab != Tab.Editor) {
             this.returnTab = this.tab;
         }
+        this.returnToParentOnBack = returnToParent && this.parent != null;
         this.editor.select(this.data.refreshIndexedProduct(Objects.requireNonNull(product, "product")));
         this.tab = Tab.Editor;
     }
@@ -170,11 +176,13 @@ public final class AlertScreen extends UiScreen {
     }
 
     public void openInbox() {
+        this.returnToParentOnBack = false;
         this.tab = Tab.Inbox;
         this.returnTab = Tab.Inbox;
     }
 
     public void openWatching() {
+        this.returnToParentOnBack = false;
         this.tab = Tab.Active;
         this.returnTab = Tab.Active;
     }
@@ -208,10 +216,16 @@ public final class AlertScreen extends UiScreen {
         var heading = UiFlow.row().gap(6);
         if (this.tab == Tab.Editor) {
             var back = UiKitButton.subtleWithIcon(UiIcons.ARROW_LEFT, 7, "Back", () -> {
+                if (this.returnToParentOnBack) {
+                    this.onClose();
+                    return;
+                }
                 this.editor.reset();
                 this.switchTab(this.returnTab);
             });
-            back.tooltip(Component.literal("Discard this draft and return to your alerts"));
+            back.tooltip(Component.literal(this.returnToParentOnBack
+                ? "Discard this draft and return to previous screen"
+                : "Discard this draft and return to your alerts"));
             heading.child(back);
         }
         heading.child(title).child(UiFlow.spacer()).child(close);
@@ -347,6 +361,7 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void showSavedAlert(Alert alert) {
+        this.returnToParentOnBack = false;
         this.editor.reset();
         this.error = "";
         this.tab = this.manager.awaitingDismissal(alert) ? Tab.Inbox : Tab.Active;
@@ -363,6 +378,7 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void beginNewAlert() {
+        this.returnToParentOnBack = false;
         this.confirmingDismissAll = false;
         this.listView.clearArmedDelete();
         this.editor.reset();
@@ -402,6 +418,7 @@ public final class AlertScreen extends UiScreen {
             return;
         }
         var selected = alert.get();
+        this.returnToParentOnBack = false;
         if (this.tab != Tab.Editor) {
             this.returnTab = this.tab;
         }

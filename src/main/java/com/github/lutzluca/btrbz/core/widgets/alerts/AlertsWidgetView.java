@@ -57,7 +57,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     AlertsWidgetView() {
         var bellIcon = UiIconView.tinted(UiIcons.BELL, 8, 8, this::bellColor);
         bellIcon.margins(UiInsets.of(0, 0, 0, 1));
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Alerts", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(bellIcon);
         this.collapsedHeader.child(new UiLabel(
             Component.literal("Alerts").withStyle(UiStyles.heading()),
@@ -67,7 +67,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     }
 
     private int bellColor() {
-        return this.hasEntries ? UiTokens.colors().accent() : UiTokens.colors().textSecondary();
+        return this.hasEntries ? UiTokens.colors().sellOffer() : UiTokens.colors().textSecondary();
     }
 
     @Override

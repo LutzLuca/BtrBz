@@ -62,7 +62,7 @@ public final class TrackedOrdersWidgetView implements
         this.expandedHeader.child(BazaarUi.spacer());
         this.expandedHeader.child(this.status);
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Tracked Orders", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(this.collapsedTitle);
         this.collapsedHeader.child(BazaarUi.spacer());
         this.collapsedHeader.child(this.collapsedStatus);
@@ -102,16 +102,18 @@ public final class TrackedOrdersWidgetView implements
         boolean reserveScrollbarSpace = totalHeight > viewportHeight;
         boolean manual = config.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
 
-        String statusText = headerStatus(data, sorted.size());
-        var statusComponent = Component.literal(statusText);
-        int statusWidth = Minecraft.getInstance().font.width(statusComponent);
+        var titleComponent = headerTitleComponent("Tracked Orders", sorted.size());
+        var statusComponent = headerStatusComponent(data);
+        int statusWidth = statusComponent.getString().isEmpty()
+            ? 0
+            : Minecraft.getInstance().font.width(statusComponent) + 6;
         int maxTitleWidth = Math.max(
             16,
-            config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - statusWidth - 6);
+            config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - statusWidth);
 
         this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
-        this.expandedTitle.maxWidth(maxTitleWidth);
-        this.collapsedTitle.maxWidth(maxTitleWidth);
+        this.expandedTitle.text(titleComponent).maxWidth(maxTitleWidth);
+        this.collapsedTitle.text(titleComponent).maxWidth(maxTitleWidth);
         this.status.text(statusComponent);
         this.collapsedStatus.text(statusComponent);
 
@@ -161,8 +163,23 @@ public final class TrackedOrdersWidgetView implements
         return Math.max(1, Math.max(1, rowHeight) * safeRows + ROW_GAP * Math.max(0, safeRows - 1));
     }
 
+    public static Component headerTitleComponent(String title, int activeOrderCount) {
+        return Component.literal(title).withStyle(UiStyles.heading())
+            .append(Component.literal(" (" + activeOrderCount + ")").withStyle(UiStyles.muted()));
+    }
+
+    public static Component headerStatusComponent(BazaarWidgetViewData.OrdersData data) {
+        if (data.filledOrderCount() <= 0) {
+            return Component.empty();
+        }
+        return Component.literal(data.filledOrderCount() + " filled")
+            .withStyle(UiStyles.color(UiStyles.palette().filled()));
+    }
+
     static String headerStatus(BazaarWidgetViewData.OrdersData data, int activeOrderCount) {
-        return activeOrderCount + " active, " + data.filledOrderCount() + " filled";
+        String title = headerTitleComponent("Tracked Orders", activeOrderCount).getString();
+        String filled = headerStatusComponent(data).getString();
+        return filled.isEmpty() ? title : title + " " + filled;
     }
 
     public static List<BazaarWidgetViewData.Order> sortedOrders(

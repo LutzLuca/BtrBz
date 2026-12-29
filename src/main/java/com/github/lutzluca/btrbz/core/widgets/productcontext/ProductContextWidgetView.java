@@ -62,10 +62,8 @@ final class ProductContextWidgetView
         var inventorySpread = signed(data.total(), true, config);
         var spreadLabel = Component.literal("Spread / item").withStyle(UiStyles.primary());
         var inventoryLabel = Component.literal("Inventory spread").withStyle(UiStyles.label());
-        int resultWidth = lineWidth(spreadLabel, spreadPerItem);
-        if (showInventory) {
-            resultWidth = Math.max(resultWidth, lineWidth(inventoryLabel, inventorySpread));
-        }
+        int spreadWidth = lineWidth(spreadLabel, spreadPerItem);
+        int inventoryWidth = showInventory ? lineWidth(inventoryLabel, inventorySpread) : 0;
 
         int width = Math.max(180, config.contentWidth);
         int labelColWidth = 0;
@@ -86,7 +84,10 @@ final class ProductContextWidgetView
                 textWidth("Sell offer") + textWidth(quote.sell())) + 14;
             width = Math.max(width, parallelWidth * 2 + COLUMN_GAP);
         }
-        width = Math.max(width, showInventory ? resultWidth * 2 + COLUMN_GAP : resultWidth);
+        int singleFooterMin = Math.max(spreadWidth, inventoryWidth);
+        boolean pairedFooter = showInventory && !detailedTable
+            && spreadWidth + inventoryWidth + COLUMN_GAP <= width;
+        width = Math.max(width, singleFooterMin);
         this.root.horizontalSizing(UiSizing.fixed(width));
 
         var children = new ArrayList<UiNode>();
@@ -126,14 +127,27 @@ final class ProductContextWidgetView
 
         String spreadTooltip = "Raw difference between lowest sell offer and highest buy order. "
             + "Excludes Bazaar taxes and order-book depth.";
-        if (showInventory) {
-            var spreadRow = pairedRow(spreadLabel, spreadPerItem, inventoryLabel, inventorySpread, width);
+        if (showInventory && pairedFooter) {
+            var spreadRow = pairedRow(
+                spreadLabel, spreadPerItem, spreadWidth,
+                inventoryLabel, inventorySpread, inventoryWidth, width);
             String formattedCount = Utils.formatDecimal(quantity, 0, true);
             spreadRow.tooltip(WidgetTooltips.wrapped(List.of(
                 Component.literal(spreadTooltip).withStyle(UiStyles.label()),
                 Component.literal("Inventory spread multiplies per-item spread by " + formattedCount
                     + (quantity == 1 ? " item." : " items.")).withStyle(UiStyles.muted()))));
             children.add(spreadRow);
+        } else if (showInventory) {
+            String formattedCount = Utils.formatDecimal(quantity, 0, true);
+            var spreadRow = valueLine(spreadLabel, spreadPerItem);
+            spreadRow.tooltip(WidgetTooltips.wrapped(spreadTooltip));
+            var invRow = valueLine(inventoryLabel, inventorySpread);
+            invRow.tooltip(WidgetTooltips.wrapped(List.of(
+                Component.literal("Inventory spread multiplies per-item spread by " + formattedCount
+                    + (quantity == 1 ? " item." : " items.")).withStyle(UiStyles.label()),
+                Component.literal(spreadTooltip).withStyle(UiStyles.muted()))));
+            children.add(spreadRow);
+            children.add(invRow);
         } else {
             var spreadRow = valueLine(spreadLabel, spreadPerItem);
             spreadRow.tooltip(WidgetTooltips.wrapped(spreadTooltip));
@@ -141,7 +155,7 @@ final class ProductContextWidgetView
         }
 
         this.expandedChildren = List.copyOf(children);
-        this.collapsedHeader = buildCollapsedHeader(data, spreadPerItem, width);
+        this.collapsedHeader = this.buildCollapsedHeader(data, spreadPerItem, width);
     }
 
     @Override
@@ -170,7 +184,7 @@ final class ProductContextWidgetView
         return header;
     }
 
-    private static UiFlow buildCollapsedHeader(
+    private UiFlow buildCollapsedHeader(
         ProductContextWidgetData.Snapshot data,
         Component spreadPerItem,
         int width
@@ -179,7 +193,7 @@ final class ProductContextWidgetView
         var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
-        header.child(WidgetChrome.expandIcon());
+        header.child(WidgetChrome.expandToggle("Product Context", () -> this.onToggleCollapse.run()));
         var text = UiStyles.productName(product.displayName(), false);
         int spreadReserve = data.perItem().isPresent() ? textWidth(spreadPerItem) + 8 : 0;
         int nameWidth = Math.max(16, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - spreadReserve);
@@ -243,12 +257,28 @@ final class ProductContextWidgetView
         Component second,
         int width
     ) {
-        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(COLUMN_GAP);
         int half = (width - COLUMN_GAP) / 2;
+        return pairedRow(firstTitle, first, half, secondTitle, second, width - COLUMN_GAP - half, width);
+    }
+
+    private static UiFlow pairedRow(
+        Component firstTitle,
+        Component first,
+        int firstMin,
+        Component secondTitle,
+        Component second,
+        int secondMin,
+        int width
+    ) {
+        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(COLUMN_GAP);
+        int available = Math.max(2, width - COLUMN_GAP);
+        int slack = Math.max(0, available - firstMin - secondMin);
+        int leftW = Math.min(available - 1, firstMin + slack / 2);
+        int rightW = Math.max(1, available - leftW);
         var left = valueLine(firstTitle, first);
-        left.horizontalSizing(UiSizing.fixed(half));
+        left.horizontalSizing(UiSizing.fixed(leftW));
         var right = valueLine(secondTitle, second);
-        right.horizontalSizing(UiSizing.fixed(width - COLUMN_GAP - half));
+        right.horizontalSizing(UiSizing.fixed(rightW));
         row.child(left);
         row.child(right);
         return row;

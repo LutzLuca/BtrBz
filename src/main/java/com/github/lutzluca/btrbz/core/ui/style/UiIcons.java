@@ -163,11 +163,12 @@ public final class UiIcons {
 
     public static final UiDrawableIcon CLIPBOARD = mask(new String[]{
         "..###..",
-        "##...##",
-        "#.....#",
         "#.###.#",
         "#.....#",
         "#.###.#",
+        "#.....#",
+        "#.##..#",
+        "#.....#",
         "#######",
     });
 
@@ -182,13 +183,11 @@ public final class UiIcons {
     });
 
     public static final UiDrawableIcon DRAG_GRIP = mask(new String[]{
-        ".#...#.",
-        ".......",
-        ".#...#.",
-        ".......",
-        ".#...#.",
-        ".......",
-        ".......",
+        "#.#",
+        "...",
+        "#.#",
+        "...",
+        "#.#",
     });
 
     public static final UiDrawableIcon INSTANT = mask(new String[]{
@@ -214,15 +213,15 @@ public final class UiIcons {
     });
 
     public static final UiDrawableIcon SEARCH = mask(new String[]{
-        "..####...",
-        ".#....#..",
-        "#......#.",
-        "#......#.",
-        ".#....#..",
-        "..#####..",
-        ".....#.#.",
-        "......#.#",
+        ".####....",
+        "#....#...",
+        "#....#...",
+        "#....#...",
+        "#....#...",
+        ".#####...",
+        "......#..",
         ".......#.",
+        "........#",
     });
 
     public static final UiDrawableIcon REFRESH = mask(new String[]{
@@ -271,18 +270,6 @@ public final class UiIcons {
         "..###.#..",
         ".......#.",
         "........#",
-    });
-
-    public static final UiDrawableIcon EDIT = mask(new String[]{
-        "..##.....",
-        "#########",
-        "..##.....",
-        ".........",
-        ".....##..",
-        "#########",
-        ".....##..",
-        "...##....",
-        "#########",
     });
 
     // Layer B: 11x11 launcher icon (layout grid + sliders emblem)

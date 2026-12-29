@@ -15,6 +15,7 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetView;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.ui.kit.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -79,21 +80,21 @@ public final class BazaarOrdersWidgetView
         private final UiFlow root = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
 
         private final UiFlow header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content());
+        private final UiLabel title = new UiLabel(
+            Component.literal("Bazaar Orders").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary());
         private final UiLabel count = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
         private final UiLabel empty = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
         private final UiFlow rows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
         private final RetainedRows<TrackedOrderId, BazaarHudOrderRowComponent> retainedRows = new RetainedRows<>();
 
-        private final UiDivider overflowDivider = new UiDivider();
         private final Overflow overflow = new Overflow();
 
         private Detailed() {
             this.root.gap(WidgetLayoutTokens.SECTION_GAP);
             this.header.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.header.child(new UiLabel(
-                Component.literal("Bazaar Orders").withStyle(UiStyles.heading()),
-                UiTokens.colors().textPrimary()));
+            this.header.child(this.title);
             this.header.child(BazaarUi.spacer());
             this.header.child(this.count);
 
@@ -101,8 +102,8 @@ public final class BazaarOrdersWidgetView
         }
 
         private void update(BazaarWidgetViewData.OrdersData data, BazaarOrdersWidgetConfig config) {
-            this.count.text(Component.literal(
-                data.counts().total() + " active, " + data.filledOrderCount() + " filled"));
+            this.title.text(TrackedOrdersWidgetView.headerTitleComponent("Bazaar Orders", data.counts().total()));
+            this.count.text(TrackedOrdersWidgetView.headerStatusComponent(data));
             this.empty.text(Component.literal(emptyText(data)));
 
             int visible = Math.min(config.supportedVisibleOrders(), data.orders().size());
@@ -127,7 +128,6 @@ public final class BazaarOrdersWidgetView
 
             if (data.orders().size() > visible) {
                 this.overflow.update(data.orders().subList(visible, data.orders().size()));
-                children.add(this.overflowDivider);
                 children.add(this.overflow.root);
             }
             this.root.setChildren(children);

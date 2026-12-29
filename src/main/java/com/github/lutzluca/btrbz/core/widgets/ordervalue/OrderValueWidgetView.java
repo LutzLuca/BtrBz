@@ -53,7 +53,7 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
             Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Bazaar Overview", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(new UiLabel(
             Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));

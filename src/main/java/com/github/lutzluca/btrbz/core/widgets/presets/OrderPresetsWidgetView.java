@@ -97,7 +97,7 @@ final class OrderPresetsWidgetView
         this.expandedHeaderRow.child(WidgetChrome.collapseToggle("Presets", () -> this.onToggleCollapse.run()));
         this.expandedHeaderRow.child(this.header);
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Presets", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(this.collapsedLabel);
 
         this.emptyHint.margins(UiInsets.both(2, 2));
@@ -303,7 +303,7 @@ final class OrderPresetsWidgetView
             };
             int iconColor = !preset.available()
                 ? colors.textMuted()
-                : kind == PresetKind.Clipboard ? colors.matched() : colors.accent();
+                : kind == PresetKind.Clipboard ? colors.matched() : colors.sellOffer();
 
             rows.add(new PresetEntry(
                 rowId(preset),
@@ -333,7 +333,7 @@ final class OrderPresetsWidgetView
             return UiStyles.muted();
         }
         return switch (preset.preset()) {
-            case OrderPreset.Maximum _ -> UiStyles.action();
+            case OrderPreset.Maximum _ -> UiStyles.color(UiTokens.colors().sellOffer());
             case OrderPreset.Clipboard _ -> UiStyles.color(UiTokens.colors().matched());
             case OrderPreset.Fixed _ -> UiStyles.quantity();
         };
@@ -430,7 +430,7 @@ final class OrderPresetsWidgetView
                 && this.isInBoundingBox(mouseX, mouseY);
 
             int accent = switch (this.entry.kind()) {
-                case Maximum -> colors.accent();
+                case Maximum -> colors.sellOffer();
                 case Clipboard -> colors.matched();
                 default -> 0;
             };

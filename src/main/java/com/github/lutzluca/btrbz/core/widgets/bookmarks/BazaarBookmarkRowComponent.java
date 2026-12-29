@@ -26,8 +26,9 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 final class BazaarBookmarkRowComponent extends UiNode {
-    static final int HEIGHT = 15;
-    private static final int ICON_SIZE = 12;
+    static final int HEIGHT = 18;
+    private static final int ICON_SIZE = 14;
+    private static final int GRIP_GUTTER = 6;
     private static final int INDICATOR_SLOT_WIDTH = 5;
     private static final int INDICATOR_GAP = 3;
     private static final int INDICATOR_BLOCK_WIDTH = INDICATOR_SLOT_WIDTH * 2 + INDICATOR_GAP;
@@ -76,17 +77,22 @@ final class BazaarBookmarkRowComponent extends UiNode {
         boolean reserveScrollbarSpace,
         Consumer<Action> actions
     ) {
+        boolean nextReorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
+        boolean reorderChanged = this.reorderable != nextReorderable;
         this.bookmark = bookmark;
         this.productName = UiStyles.productName(bookmark.nativeName(), false);
         this.interactive = interactive;
         this.canOpen = canOpen;
-        this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
+        this.reorderable = nextReorderable;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
         this.actions = actions;
         this.drawName = null;
         this.item.stack(bookmark.itemStack());
         this.cursor(interactive && (canOpen || this.reorderable) ? CursorTypes.POINTING_HAND : null);
         this.tooltip(WidgetTooltips.wrapped(buildTooltip(this.productName, bookmark, canOpen, this.reorderable)));
+        if (reorderChanged) {
+            this.invalidateLayout();
+        }
     }
 
     private static List<Component> buildTooltip(
@@ -128,10 +134,14 @@ final class BazaarBookmarkRowComponent extends UiNode {
         return this.children;
     }
 
+    private int leadingInset() {
+        return WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + (this.reorderable ? GRIP_GUTTER : 0);
+    }
+
     @Override
     protected void onLayout() {
         this.item.layout(
-            this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING,
+            this.x + this.leadingInset(),
             this.y + (this.height - ICON_SIZE) / 2,
             ICON_SIZE,
             ICON_SIZE);
@@ -189,7 +199,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         this.item.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         var font = Minecraft.getInstance().font;
-        int textX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + ICON_SIZE + 3;
+        int textX = this.x + this.leadingInset() + ICON_SIZE + 3;
 
         boolean hasIndicator = this.bookmark.buyOrder() || this.bookmark.sellOrder();
         int indicatorWidth = hasIndicator ? INDICATOR_BLOCK_WIDTH : 0;
@@ -222,12 +232,11 @@ final class BazaarBookmarkRowComponent extends UiNode {
         }
 
         if ((hovered || dragged) && this.reorderable) {
-            int gripSize = 7;
             UiIcons.DRAG_GRIP.draw(
                 graphics,
-                this.x + 1,
-                this.y + (this.height - gripSize) / 2,
-                gripSize,
+                this.x + 2,
+                this.y + (this.height - 5) / 2,
+                5,
                 UiTokens.colors().textMuted());
         }
     }

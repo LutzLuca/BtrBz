@@ -25,22 +25,23 @@ public final class UiTokens {
 
     public static Theme createDefault() {
         var colors = new Colors(
-            // Surfaces (BtrBz Dark: calm neutral charcoal elevation steps)
+            // Surfaces (BtrBz Dark: calm neutral charcoal with muted slate-blue selection)
             0xF018181A, // panelBackground (94% opaque)
             0xFF18181A, // surface
-            0xFF1E1E22, // surfaceSubtle (sidebars, sub-cards, quote strips)
-            0xFF232326, // surfaceRaised
-            0xFF2B2B31, // surfaceHover
-            0xFF3A3428, // surfaceSelected (warm charcoal-amber lift, clearly distinct from hover)
-            0xFF1C1C1F, // surfaceDisabled
+            0xFF1E1F23, // surfaceSubtle (sidebars, sub-cards, quote strips)
+            0xFF27292E, // surfaceRaised
+            0xFF343740, // surfaceHover
+            0xFF394457, // surfaceSelected (muted slate-blue lift, clearly distinct from hover)
+            0xFF1C1D21, // surfaceDisabled
             0xB00B0B0D, // scrim
 
             // Borders & dividers (opaque neutral graphite)
-            0xFF3A3A40, // border
-            0xFF2D2D34, // borderSubtle (quiet inner card borders)
-            0xFF56565F, // borderHover
-            0xFF303037, // divider
-            0xFFFFAA00, // focusRing (BtrBz amber accent)
+            0xFF3A3D45, // border
+            0xFF2C2E35, // borderSubtle (quiet inner card borders)
+            0xFF565B68, // borderHover
+            0xFF62738E, // borderSelected (muted slate-blue selected outline)
+            0xFF303239, // divider
+            0xFFB8CCEF, // focusRing (calm light slate-blue focus ring)
 
             // Text tiers (crisp neutral hierarchy on dark charcoal)
             0xFFF3F3F5, // textPrimary
@@ -48,10 +49,10 @@ public final class UiTokens {
             0xFF9E9EA8, // textMuted
             0xFF686870, // textDisabled
 
-            // Interactive accent (BtrBz gold/amber)
-            0xFFFFAA00, // accent
-            0xFFFFC145, // accentHover
-            0xFF161618, // onAccent
+            // Interactive accent (muted slate-blue)
+            0xFFA5B9DB, // accent
+            0xFFBDCEEA, // accentHover
+            0xFF16181D, // onAccent
 
             // Hypixel Bazaar semantics, harmonized with classic Minecraft formatting colors
             0xFF55E86A, // buyOrder (vivid green next to MC green 0x55FF55)
@@ -110,6 +111,7 @@ public final class UiTokens {
         int border,
         int borderSubtle,
         int borderHover,
+        int borderSelected,
         int divider,
         int focusRing,
         int textPrimary,

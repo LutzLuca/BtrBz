@@ -53,7 +53,7 @@ final class EmbeddedOrderBookWidgetView
     private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
         .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
-    private final UiNode collapsedExpandIcon = WidgetChrome.expandIcon();
+    private final UiNode collapsedExpandIcon;
     private final UiLabel collapsedTitle = new UiLabel(
         Component.literal("Order Book").withStyle(UiStyles.heading()),
         UiTokens.colors().textPrimary());
@@ -76,6 +76,7 @@ final class EmbeddedOrderBookWidgetView
     EmbeddedOrderBookWidgetView(Supplier<OrderBookHintConfig> hintConfig) {
         this.hintConfig = hintConfig;
         this.collapseToggle = WidgetChrome.collapseToggle("Order Book Price", () -> this.onToggleCollapse.run());
+        this.collapsedExpandIcon = WidgetChrome.expandToggle("Order Book Price", () -> this.onToggleCollapse.run());
         this.header.verticalAlignment(UiAlign.Vertical.CENTER);
         this.header.gap(3);
         this.header.padding(UiInsets.of(0, 0, 0, INSET));

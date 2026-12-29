@@ -59,7 +59,7 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
         this.expandedHeader.child(BazaarUi.spacer());
         this.expandedHeader.child(this.expandedPercent);
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Daily Limit", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(this.collapsedTitle);
         this.collapsedHeader.child(BazaarUi.spacer());
         this.collapsedHeader.child(this.collapsedPercent);
@@ -107,10 +107,10 @@ final class DailyLimitWidgetView implements WidgetView<DailyLimitWidgetData.Snap
             var colors = UiTokens.colors();
             int barColor = percent >= 90
                 ? colors.error()
-                : percent >= 75 ? colors.accent() : colors.textSecondary();
+                : percent >= 75 ? colors.sellOffer() : colors.textSecondary();
             int pctColor = percent >= 90
                 ? colors.error()
-                : percent >= 75 ? colors.accent() : colors.textMuted();
+                : percent >= 75 ? colors.sellOffer() : colors.textMuted();
             String badgeText = percent >= 100 ? "CAP " + percent + "%" : percent + "%";
             percentText = Component.literal(badgeText).withStyle(
                 percent >= 90 ? UiStyles.color(pctColor).withBold(true) : UiStyles.color(pctColor));

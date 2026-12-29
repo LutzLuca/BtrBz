@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
+import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
@@ -16,6 +17,11 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrdersDa
 import com.github.lutzluca.btrbz.core.widgets.data.OrdersWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
+import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
@@ -99,6 +105,43 @@ public final class UiStoryRegistry {
                 var narrowWidget = TrackedOrdersWidgetDefinition.create(source, null, () -> narrowConfig);
                 return StorySurfaces.widget(narrowWidget, false, PREVIEW_RUNTIME, parent);
             }));
+
+        stories.add(new UiStory(
+            "widget/product_context_detailed",
+            UiStory.Category.Widgets,
+            "Product Context (Detailed)",
+            parent -> {
+                var detailedConfig = new ProductContextWidgetConfig();
+                detailedConfig.mode = ProductContextWidgetConfig.Mode.Detailed;
+                var detailedWidget = ProductContextWidgetDefinition.create(new BazaarData(), () -> detailedConfig);
+                return StorySurfaces.widget(detailedWidget, false, PREVIEW_RUNTIME, parent);
+            }));
+
+        for (var hintMode : OrderBookHintConfig.Mode.values()) {
+            String slug = hintMode.name().toLowerCase(Locale.ROOT);
+            stories.add(new UiStory(
+                "widget/order_book_hint_" + slug,
+                UiStory.Category.Widgets,
+                "Order Book Hint (" + hintMode.name() + ")",
+                parent -> {
+                    var bookConfig = new OrderBookPriceWidgetConfig();
+                    var hints = new OrderBookHintConfig();
+                    hints.mode = hintMode;
+                    var source = new WidgetDataSource<OrderBookWidgetData.Snapshot>() {
+                        @Override
+                        public CacheDependencies cacheDependencies() {
+                            return CacheDependencies.none();
+                        }
+
+                        @Override
+                        public OrderBookWidgetData.Snapshot snapshot(WidgetSession session) {
+                            return OrderBookWidgetData.preview();
+                        }
+                    };
+                    var bookWidget = OrderBookPriceWidgetDefinition.create(source, null, () -> bookConfig, () -> hints);
+                    return StorySurfaces.widget(bookWidget, false, PREVIEW_RUNTIME, parent);
+                }));
+        }
 
         for (var spec : WidgetScenarios.SPECIFIC) {
             stories.add(new UiStory(

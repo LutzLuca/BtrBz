@@ -53,7 +53,7 @@ final class BookmarksWidgetView implements
         this.expandedHeader.child(BazaarUi.spacer());
         this.expandedHeader.child(this.expandedCount);
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Bookmarks", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(new UiLabel(
             Component.literal("Bookmarks").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));

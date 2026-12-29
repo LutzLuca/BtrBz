@@ -115,7 +115,6 @@ final class UiControlsPreviewScreen extends UiScreen {
                 UiIconView.tinted(UiIcons.SEARCH, 9, 16, colors::textPrimary),
                 UiIconView.tinted(UiIcons.REFRESH, 9, 16, colors::textPrimary),
                 UiIconView.tinted(UiIcons.HELP, 9, 16, colors::textSecondary),
-                UiIconView.tinted(UiIcons.EDIT, 9, 16, colors::textPrimary),
                 UiIconView.tinted(UiIcons.EYE, 9, 16, colors::textPrimary),
                 UiIconView.tinted(UiIcons.EYE_OFF, 9, 16, colors::textMuted),
                 UiIconView.tinted(UiIcons.CLIPBOARD, 7, 16, colors::accent),

@@ -29,6 +29,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
     static final int COMPACT_HEIGHT = 17;
     private static final int STANDARD_ICON_SIZE = 16;
     private static final int COMPACT_ICON_SIZE = 12;
+    private static final int GRIP_GUTTER = 6;
     private static final int TEXT_GAP = WidgetLayoutTokens.ORDER_TEXT_GAP;
     private static final int STANDARD_PROGRESS_HEIGHT = 1;
     private static final int COMPACT_PROGRESS_HEIGHT = 1;
@@ -90,6 +91,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         this.drawLayout = null;
         boolean layoutChanged = this.lastOptions == null || this.lastOptions.layout() != optionsSnapshot.layout();
+        boolean sortChanged = this.lastOptions == null || this.lastOptions.sort() != optionsSnapshot.sort();
 
         this.productName = UiStyles.productName(order.nativeName(), options.abbreviateEnchanted);
         this.interactive = interactive;
@@ -110,6 +112,8 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         if (layoutChanged) {
             this.verticalSizing(UiSizing.fixed(
                 options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact ? COMPACT_HEIGHT : STANDARD_HEIGHT));
+        } else if (sortChanged) {
+            this.invalidateLayout();
         }
 
         this.tooltip(interactive ? WidgetTooltips.wrapped(tooltip) : List.of());
@@ -121,6 +125,11 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         this.lastReserveScrollbarSpace = reserveScrollbarSpace;
     }
 
+    private int leadingInset() {
+        boolean manual = this.options.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
+        return WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + (manual ? GRIP_GUTTER : 0);
+    }
+
     @Override
     protected void onLayout() {
         if (this.item == null) {
@@ -129,7 +138,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         boolean compact = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact;
         int iconSize = compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE;
-        int iconX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING;
+        int iconX = this.x + this.leadingInset();
 
         this.itemComponent().layout(
             iconX,
@@ -182,10 +191,9 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         this.drawText(graphics, this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact);
         this.drawProgress(graphics);
         if ((hovered || dragged) && this.options.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual) {
-            int gripSize = 7;
-            int gripX = this.x + 1;
-            int gripY = this.y + (this.height - gripSize) / 2;
-            UiIcons.DRAG_GRIP.draw(graphics, gripX, gripY, gripSize, UiTokens.colors().textMuted());
+            int gripX = this.x + 2;
+            int gripY = this.y + (this.height - 5) / 2;
+            UiIcons.DRAG_GRIP.draw(graphics, gripX, gripY, 5, UiTokens.colors().textMuted());
         }
     }
 
@@ -195,7 +203,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
 
         if (this.drawLayout == null || this.drawLayoutWidth != this.width || this.drawLayoutRevision != revision) {
             int iconSize = compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE;
-            int textLeft = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING
+            int textLeft = this.leadingInset()
                 + (this.item == null ? 0 : iconSize + TEXT_GAP);
             int right = this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
             this.drawLayout = BazaarOrderText.computeRowLayout(
@@ -232,7 +240,7 @@ final class BazaarTrackedOrderRowComponent extends UiNode {
         boolean compact = this.options.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact;
         int progressHeight = compact ? COMPACT_PROGRESS_HEIGHT : STANDARD_PROGRESS_HEIGHT;
         int iconOffset = this.item == null ? 0 : (compact ? COMPACT_ICON_SIZE : STANDARD_ICON_SIZE) + TEXT_GAP;
-        int left = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + iconOffset;
+        int left = this.x + this.leadingInset() + iconOffset;
         int right = this.x + this.width - WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
         int top = this.y + this.height - progressHeight;
 

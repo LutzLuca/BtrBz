@@ -317,10 +317,19 @@ final class WidgetHostTest {
         var movedCollapsed = harness.host.prepareFrame(canvas, options, null).getFirst();
         Assertions.assertNotEquals(collapsed.bounds(), movedCollapsed.bounds());
 
-        // Clicking inside the collapsed strip's outer chrome padding expands it back and persists.
-        var expandClick = new MouseButtonEvent(
+        // Clicking outside the collapsed chevron keeps the strip collapsed.
+        var bodyClick = new MouseButtonEvent(
             movedCollapsed.bounds().x() + movedCollapsed.bounds().width() - 2,
             movedCollapsed.bounds().y() + 2,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        harness.host.mouseClicked(bodyClick, false);
+        harness.host.mouseReleased(bodyClick);
+        Assertions.assertTrue(harness.stateStore.isCollapsed(harness.definition));
+
+        // Clicking the left expand chevron expands it back and persists.
+        var expandClick = new MouseButtonEvent(
+            movedCollapsed.bounds().x() + 8,
+            movedCollapsed.bounds().y() + 7,
             new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
         Assertions.assertTrue(harness.host.mouseClicked(expandClick, false));
         harness.host.mouseReleased(expandClick);
@@ -450,7 +459,8 @@ final class WidgetHostTest {
                         if (collapsible) {
                             this.expandedHeader.child(
                                 WidgetChrome.collapseToggle("Test Host Widget", () -> this.onToggle.run()));
-                            this.collapsedStrip.child(WidgetChrome.expandIcon());
+                            this.collapsedStrip.child(
+                                WidgetChrome.expandToggle("Test Host Widget", () -> this.onToggle.run()));
                             this.root.setChildren(List.of(this.expandedHeader, this.expandedBody));
                         } else {
                             this.root.sizing(UiSizing.fixed(80), UiSizing.fixed(24));

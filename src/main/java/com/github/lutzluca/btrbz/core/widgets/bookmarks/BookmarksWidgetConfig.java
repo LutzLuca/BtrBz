@@ -18,7 +18,7 @@ public final class BookmarksWidgetConfig {
     }
 
     public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.02, 0.58));
-    public int contentWidth = 176;
+    public int contentWidth = 200;
     public int visibleRows = 5;
     public BookmarkSort sort = BookmarkSort.Manual;
 
