@@ -29,6 +29,8 @@ public final class UiIcons {
     public static final UiDrawableIcon MINUS = UiIcons::drawMinus;
     public static final UiDrawableIcon CHEVRON_DOWN = UiIcons::drawChevronDown;
     public static final UiDrawableIcon CHEVRON_RIGHT = UiIcons::drawChevronRight;
+    public static final UiDrawableIcon TRIANGLE_DOWN = UiIcons::drawTriangleDown;
+    public static final UiDrawableIcon TRIANGLE_UP = UiIcons::drawTriangleUp;
     public static final UiDrawableIcon DRAG_GRIP = UiIcons::drawDragGrip;
     public static final UiDrawableIcon INSTANT = UiIcons::drawBolt;
     public static final UiDrawableIcon EDIT = UiIcons::drawSliders;
@@ -125,6 +127,22 @@ public final class UiIcons {
         graphics.fill(cx, cy + 1, cx + 1, cy + 3, color);
         graphics.fill(cx + 1, cy - 1, cx + 2, cy + 2, color);
         graphics.fill(cx + 2, cy, cx + 3, cy + 1, color);
+    }
+
+    private static void drawTriangleDown(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
+        int cx = x + size / 2;
+        int cy = y + size / 2;
+        graphics.fill(cx - 2, cy - 1, cx + 3, cy, color);
+        graphics.fill(cx - 1, cy, cx + 2, cy + 1, color);
+        graphics.fill(cx, cy + 1, cx + 1, cy + 2, color);
+    }
+
+    private static void drawTriangleUp(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
+        int cx = x + size / 2;
+        int cy = y + size / 2;
+        graphics.fill(cx, cy - 1, cx + 1, cy, color);
+        graphics.fill(cx - 1, cy, cx + 2, cy + 1, color);
+        graphics.fill(cx - 2, cy + 1, cx + 3, cy + 2, color);
     }
 
     private static void drawDragGrip(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {

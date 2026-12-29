@@ -43,6 +43,7 @@ public final class WidgetDefinition<D, C, A> {
 
     private final int minWidth;
     private final int minHeight;
+    private final boolean collapsible;
 
     private WidgetDefinition(Builder<D, C, A> builder) {
         this.id = Objects.requireNonNull(builder.id, "id");
@@ -71,6 +72,7 @@ public final class WidgetDefinition<D, C, A> {
 
         this.minWidth = Math.max(1, builder.minWidth);
         this.minHeight = Math.max(1, builder.minHeight);
+        this.collapsible = builder.collapsible;
     }
 
     public static <D, C, A> Builder<D, C, A> builder(WidgetId id, String displayName) {
@@ -145,6 +147,7 @@ public final class WidgetDefinition<D, C, A> {
 
         private int minWidth = 48;
         private int minHeight = 16;
+        private boolean collapsible;
 
         private Builder(WidgetId id, String displayName) {
             this.id = id;
@@ -216,6 +219,11 @@ public final class WidgetDefinition<D, C, A> {
         public Builder<D, C, A> minSize(int width, int height) {
             this.minWidth = width;
             this.minHeight = height;
+            return this;
+        }
+
+        public Builder<D, C, A> collapsible() {
+            this.collapsible = true;
             return this;
         }
 

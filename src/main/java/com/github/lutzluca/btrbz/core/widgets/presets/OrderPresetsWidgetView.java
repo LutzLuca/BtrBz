@@ -5,10 +5,12 @@ import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
@@ -16,6 +18,7 @@ import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefiniti
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderRowComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -35,22 +38,40 @@ final class OrderPresetsWidgetView
     implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, Action> {
     private static final int ROW_HEIGHT = 15;
     private static final int HEADER_HEIGHT = 13;
+    private static final int PICKER_ARROW_SIZE = 5;
+    private static final int PICKER_ARROW_RESERVATION = PICKER_ARROW_SIZE + 4;
 
     private final UiFlow root = BazaarUi.panel(1);
+    private final UiFlow expandedHeaderRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(HEADER_HEIGHT))
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
     private final HeaderToggle header;
     private final UiLabel headerLabel = new UiLabel(
         Component.literal("Presets").withStyle(UiStyles.heading()),
         UiTokens.colors().textPrimary());
-    private final UiLabel headerArrow = new UiLabel(
-        Component.empty(),
-        UiTokens.colors().textMuted());
+    private final UiIconView headerArrow = UiIconView.tinted(
+        UiIcons.TRIANGLE_DOWN,
+        PICKER_ARROW_SIZE,
+        PICKER_ARROW_SIZE,
+        () -> UiTokens.colors().textMuted());
+
+    private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiLabel collapsedLabel = new UiLabel(
+        Component.literal("Presets").withStyle(UiStyles.heading()),
+        UiTokens.colors().textPrimary());
+
     private final UiKeyedList<String, BazaarOrderRowComponent.BazaarRow, BazaarOrderRowComponent> list;
 
     private Runnable toggleAction = () -> {};
+    private Runnable onToggleCollapse = () -> {};
 
     OrderPresetsWidgetView() {
         this.list = new UiKeyedList<>(ROW_HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
+
+        this.headerArrow.sizing(UiSizing.fixed(PICKER_ARROW_SIZE), UiSizing.fixed(WidgetChrome.COLLAPSE_TOGGLE_HEIGHT));
 
         this.header = new HeaderToggle(() -> this.toggleAction.run());
         this.header.verticalAlignment(UiAlign.Vertical.CENTER);
@@ -59,8 +80,13 @@ final class OrderPresetsWidgetView
         this.header.child(UiFlow.spacer());
         this.header.child(this.headerArrow);
 
-        this.root.child(this.header);
-        this.root.child(this.list);
+        this.expandedHeaderRow.child(WidgetChrome.collapseToggle("Presets", () -> this.onToggleCollapse.run()));
+        this.expandedHeaderRow.child(this.header);
+
+        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(this.collapsedLabel);
+
+        this.root.setChildren(List.of(this.expandedHeaderRow, this.list));
     }
 
     @Override
@@ -83,10 +109,10 @@ final class OrderPresetsWidgetView
 
         this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
-        String arrowText = pickerAllowed ? (selectingSet ? "▴" : "▾") : "";
         var font = Minecraft.getInstance().font;
-        int arrowReserve = arrowText.isEmpty() ? 0 : font.width(arrowText) + 3;
-        int maxTitleWidth = Math.max(16, config.contentWidth - arrowReserve - 4);
+        int remainingWidth = Math.max(12, config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION);
+        int arrowReserve = pickerAllowed ? PICKER_ARROW_RESERVATION : 0;
+        int maxTitleWidth = Math.max(12, remainingWidth - arrowReserve);
 
         String rawTitle;
         Style titleStyle;
@@ -104,9 +130,20 @@ final class OrderPresetsWidgetView
             titleStyle = data.activeSetId() != null ? UiStyles.action() : UiStyles.heading();
         }
 
-        this.headerLabel.text(Component.literal(rawTitle).withStyle(titleStyle)).maxWidth(maxTitleWidth);
-        this.headerArrow.text(Component.literal(arrowText)).visible(!arrowText.isEmpty());
+        String displayTitle = rawTitle;
+        if (!hasCustomGroups
+            && font.width(Component.literal(rawTitle).withStyle(titleStyle)) > maxTitleWidth) {
+            displayTitle = "Qty";
+        }
+        this.headerLabel.text(Component.literal(displayTitle).withStyle(titleStyle)).maxWidth(maxTitleWidth);
+        this.headerArrow.icon(selectingSet ? UiIcons.TRIANGLE_UP : UiIcons.TRIANGLE_DOWN).visible(pickerAllowed);
         this.header.interactive(pickerAllowed);
+
+        var presetsHeading = Component.literal("Presets").withStyle(UiStyles.heading());
+        var collapsedText = font.width(presetsHeading) <= remainingWidth
+            ? presetsHeading
+            : Component.literal("Qty").withStyle(UiStyles.heading());
+        this.collapsedLabel.text(collapsedText).maxWidth(remainingWidth);
 
         if (!hasCustomGroups) {
             this.header.tooltip(WidgetTooltips.wrapped(
@@ -143,6 +180,14 @@ final class OrderPresetsWidgetView
             (row, item, _) -> row.update(item, true, ROW_HEIGHT, reserveScrollbarSpace),
             height,
             true);
+    }
+
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.onToggleCollapse = onToggleCollapse;
+        this.root.setChildren(collapsed
+            ? List.of(this.collapsedHeader)
+            : List.of(this.expandedHeaderRow, this.list));
     }
 
     private static List<Integer> findActiveVolumes(OrderPresetsWidgetData.Snapshot data) {
@@ -267,7 +312,7 @@ final class OrderPresetsWidgetView
         private boolean interactive;
 
         private HeaderToggle(Runnable onToggle) {
-            super(Axis.HORIZONTAL, UiSizing.fill(100), UiSizing.fixed(HEADER_HEIGHT));
+            super(Axis.HORIZONTAL, UiSizing.expand(100), UiSizing.fixed(HEADER_HEIGHT));
             this.onToggle = onToggle;
         }
 

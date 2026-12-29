@@ -40,6 +40,7 @@ public final class DailyLimitWidgetDefinition {
             .viewFactory(DailyLimitWidgetView::new)
             .settingsPanel(binding -> DailyLimitWidgetSettings.create(binding, profileConfig))
             .minSize(WidgetLayoutTokens.panelWidth(MINIMUM_CONTENT_WIDTH), 30)
+            .collapsible()
             .build();
     }
 

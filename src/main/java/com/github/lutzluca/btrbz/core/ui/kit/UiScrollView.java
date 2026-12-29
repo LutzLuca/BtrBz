@@ -299,6 +299,12 @@ public class UiScrollView extends UiNode {
     }
 
     @Override
+    public void detach() {
+        this.thumbCaptured = false;
+        super.detach();
+    }
+
+    @Override
     public boolean onMouseUp(MouseButtonEvent event) {
         if (!this.thumbCaptured) {
             return false;

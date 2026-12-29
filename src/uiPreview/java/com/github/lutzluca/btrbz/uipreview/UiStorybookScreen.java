@@ -226,9 +226,14 @@ public final class UiStorybookScreen extends UiScreen {
 
         switch (selected.category()) {
             case Widgets -> {
-                var widget = findWidget(selected.id().substring("widget/".length()));
+                boolean startCollapsed = selected.id().startsWith("widget-collapsed/");
+                String slug = startCollapsed
+                    ? selected.id().substring("widget-collapsed/".length())
+                    : selected.id().substring("widget/".length());
+                var widget = findWidget(slug);
                 if (widget != null) {
                     this.stageState = WidgetStateStore.isolated(new WidgetsConfig());
+                    this.stageState.setCollapsed(widget, startCollapsed);
                     this.stageHost = WidgetHost.preview(
                         List.of(widget), this.stageState, UiStoryRegistry.previewRuntime());
                     this.stageOptions = new WidgetHostOptions(

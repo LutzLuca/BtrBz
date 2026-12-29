@@ -46,6 +46,7 @@ public final class TrackedOrdersWidgetDefinition {
             .actionHandler((action, _) -> handleAction(trackedOrders, config, action))
             .settingsPanel(TrackedOrdersWidgetDefinition::settingsPanel)
             .minSize(WidgetLayoutTokens.panelWidth(200), 16)
+            .collapsible()
             .build();
     }
 

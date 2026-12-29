@@ -28,28 +28,25 @@ public final class AlertsWidgetDefinition {
         AlertManager manager,
         BazaarData data,
         Supplier<AlertsWidgetConfig> configSupplier,
-        Runnable save,
         Runnable openInbox
     ) {
-        return create(manager, data, configSupplier, save, openInbox, _ -> true);
+        return create(manager, data, configSupplier, openInbox, _ -> true);
     }
 
     public static WidgetDefinition<AlertsWidgetData.Snapshot, AlertsWidgetConfig, Action> create(
         AlertManager manager,
         BazaarData data,
         Supplier<AlertsWidgetConfig> configSupplier,
-        Runnable save,
         Runnable openInbox,
         Predicate<String> canTradeOnBazaar
     ) {
-        return create(manager, data, configSupplier, save, openInbox, canTradeOnBazaar, () -> true);
+        return create(manager, data, configSupplier, openInbox, canTradeOnBazaar, () -> true);
     }
 
     public static WidgetDefinition<AlertsWidgetData.Snapshot, AlertsWidgetConfig, Action> create(
         AlertManager manager,
         BazaarData data,
         Supplier<AlertsWidgetConfig> configSupplier,
-        Runnable save,
         Runnable openInbox,
         Predicate<String> canTradeOnBazaar,
         BooleanSupplier remoteBazaarAccess,
@@ -73,10 +70,6 @@ public final class AlertsWidgetDefinition {
                     return;
                 }
                 switch (action) {
-                    case Action.Toggle _ -> {
-                        config.mutate("alert panel toggled", value -> value.collapsed = !value.collapsed);
-                        save.run();
-                    }
                     case Action.Inbox _ -> openInbox.run();
                     case Action.Dismiss dismiss -> manager.dismiss(dismiss.id());
                     case Action.Open open -> {
@@ -109,11 +102,10 @@ public final class AlertsWidgetDefinition {
                 WidgetSettingsPanel.integer(panel, "Widget width", binding, value -> value.contentWidth,
                     (value, width) -> value.contentWidth = width, 100, 240,
                     "Set the expanded widget width. Hover a shortened product name to read the full alert condition.");
-                WidgetSettingsPanel.bool(panel, "Collapsed", binding, value -> value.collapsed,
-                    (value, collapsed) -> value.collapsed = collapsed, "Show only the Alerts header and count.");
                 return panel;
             })
             .minSize(40, 22)
+            .collapsible()
             .build();
     }
 
@@ -122,8 +114,6 @@ public final class AlertsWidgetDefinition {
     }
 
     public sealed interface Action {
-        record Toggle() implements Action {}
-
         record Inbox() implements Action {}
 
         record Dismiss(UUID id) implements Action {}

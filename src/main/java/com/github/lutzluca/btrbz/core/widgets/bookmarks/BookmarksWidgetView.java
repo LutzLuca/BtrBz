@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.widgets.bookmarks;
 
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
@@ -12,6 +13,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,17 +28,34 @@ final class BookmarksWidgetView implements
     WidgetView<BookmarksWidgetData.Snapshot, BookmarksWidgetConfig, Action>,
     ScrollOffsetView {
     private final UiFlow root = BazaarUi.panel(1);
-    private final UiLabel title = new UiLabel(
-        Component.literal("Bookmarks").withStyle(UiStyles.heading()),
-        UiTokens.colors().textPrimary());
+    private final UiFlow expandedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiLabel collapsedCount = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
     private final UiKeyedList<String, BookmarksWidgetData.Bookmark, BazaarBookmarkRowComponent> list;
     private final AdditionTracker additions = new AdditionTracker();
+    private Runnable onToggleCollapse = () -> {};
 
     BookmarksWidgetView() {
         this.list = new UiKeyedList<>(BazaarBookmarkRowComponent.HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
-        this.root.child(this.title);
-        this.root.child(this.list);
+
+        this.expandedHeader.child(WidgetChrome.collapseToggle("Bookmarks", () -> this.onToggleCollapse.run()));
+        this.expandedHeader.child(new UiLabel(
+            Component.literal("Bookmarks").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+
+        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(new UiLabel(
+            Component.literal("Bookmarks").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+        this.collapsedHeader.child(BazaarUi.spacer());
+        this.collapsedHeader.child(this.collapsedCount);
+
+        this.root.setChildren(List.of(this.expandedHeader, this.list));
     }
 
     @Override
@@ -67,10 +86,13 @@ final class BookmarksWidgetView implements
             data.bookmarks().stream().map(BookmarksWidgetData.Bookmark::productId).toList());
 
         var bookmarks = sortedBookmarks(data.bookmarks(), config.sort);
+        int count = bookmarks.size();
+        this.collapsedCount.text(Component.literal(count == 1 ? "1 item" : count + " items"));
+
         int viewportHeight = WidgetLayoutTokens.configuredListViewportHeight(
-            BazaarBookmarkRowComponent.HEIGHT, bookmarks.size(), config.visibleRows, true);
+            BazaarBookmarkRowComponent.HEIGHT, count, config.visibleRows, true);
         boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(
-            BazaarBookmarkRowComponent.HEIGHT, bookmarks.size(), viewportHeight);
+            BazaarBookmarkRowComponent.HEIGHT, count, viewportHeight);
         boolean manual = config.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         boolean canOpen = data.remoteAccessAvailable();
 
@@ -90,6 +112,14 @@ final class BookmarksWidgetView implements
         if (added) {
             this.list.flashScrollbar();
         }
+    }
+
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.onToggleCollapse = onToggleCollapse;
+        this.root.setChildren(collapsed
+            ? List.of(this.collapsedHeader)
+            : List.of(this.expandedHeader, this.list));
     }
 
     static List<BookmarksWidgetData.Bookmark> sortedBookmarks(

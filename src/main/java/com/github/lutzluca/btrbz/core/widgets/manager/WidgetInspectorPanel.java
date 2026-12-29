@@ -331,7 +331,27 @@ final class WidgetInspectorPanel {
             });
         enabledToggle.tooltip(WidgetTooltips.wrapped("Enable or disable this widget on supported screens."));
         this.registerFocus("selected.enabled", enabledToggle);
-        body.child(enabledToggle);
+
+        if (selected.isCollapsible()) {
+            var stateRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content()).gap(6);
+            enabledToggle.horizontalSizing(UiSizing.expand(50));
+            var collapsedToggle = new UiCheckbox(
+                Component.literal("Collapsed"),
+                this.stateStore.isCollapsed(selected),
+                checked -> {
+                    this.stateStore.setCollapsed(selected, checked);
+                    this.callbacks.onStateChanged(false);
+                });
+            collapsedToggle.horizontalSizing(UiSizing.expand(50));
+            collapsedToggle.tooltip(WidgetTooltips.wrapped(
+                "Collapse this widget into a compact header strip."));
+            this.registerFocus("selected.collapsed", collapsedToggle);
+            stateRow.child(enabledToggle);
+            stateRow.child(collapsedToggle);
+            body.child(stateRow);
+        } else {
+            body.child(enabledToggle);
+        }
 
         var profileKeys = selected.placementProfileKeys();
         String currentProfile = this.callbacks.currentProfile(selected);

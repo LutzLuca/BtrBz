@@ -91,7 +91,10 @@ public final class UiCheckbox extends UiNode {
 
     private void toggle() {
         this.checked = !this.checked;
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        var client = Minecraft.getInstance();
+        if (client != null && client.getSoundManager() != null) {
+            client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        }
         this.onChanged.accept(this.checked);
     }
 

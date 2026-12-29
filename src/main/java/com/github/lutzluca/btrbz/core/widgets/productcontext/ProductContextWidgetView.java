@@ -13,6 +13,7 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -24,11 +25,15 @@ import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import org.jetbrains.annotations.Nullable;
 
 final class ProductContextWidgetView
     implements WidgetView<ProductContextWidgetData.Snapshot, ProductContextWidgetConfig, Void> {
     private static final int COLUMN_GAP = 18;
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content()).gap(2);
+    private List<UiNode> expandedChildren = List.of();
+    private @Nullable UiFlow collapsedHeader;
+    private Runnable onToggleCollapse = () -> {};
 
     @Override
     public UiNode root() {
@@ -43,6 +48,8 @@ final class ProductContextWidgetView
         Consumer<Void> actions
     ) {
         if (data.product().isEmpty()) {
+            this.expandedChildren = List.of();
+            this.collapsedHeader = null;
             this.root.clearChildren();
             return;
         }
@@ -74,7 +81,7 @@ final class ProductContextWidgetView
         this.root.horizontalSizing(UiSizing.fixed(width));
 
         var children = new ArrayList<UiNode>();
-        children.add(buildProductHeader(data, width));
+        children.add(this.buildProductHeader(data, width));
 
         boolean noMarket = data.prices().highestBuyOrderPrice().isEmpty()
             && data.prices().lowestSellOfferPrice().isEmpty()
@@ -101,33 +108,60 @@ final class ProductContextWidgetView
             children.add(valueLine(differenceLabel, difference));
         }
 
-        this.root.setChildren(children);
+        this.expandedChildren = List.copyOf(children);
+        this.collapsedHeader = buildCollapsedHeader(data, width);
     }
 
-    private static UiFlow buildProductHeader(ProductContextWidgetData.Snapshot data, int width) {
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.onToggleCollapse = onToggleCollapse;
+        if (this.collapsedHeader == null) {
+            this.root.clearChildren();
+            return;
+        }
+        this.root.setChildren(collapsed ? List.of(this.collapsedHeader) : this.expandedChildren);
+    }
+
+    private UiFlow buildProductHeader(ProductContextWidgetData.Snapshot data, int width) {
         var product = data.product().orElseThrow();
         var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(16))
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(4);
+        header.child(WidgetChrome.collapseToggle("Product Context", () -> this.onToggleCollapse.run()));
         var stack = product.itemStack();
         stack.ifPresent(item -> header.child(new UiItem(item, 16)));
         var text = UiStyles.productName(product.displayName(), false);
-        var font = Minecraft.getInstance().font;
-        int nameWidth = Math.max(1, width - (stack.isPresent() ? 20 : 0));
-        var fitted = text.copy();
-        if (font.width(text) > nameWidth) {
-            fitted = Component.empty();
-            var target = fitted;
-            font.substrByWidth(text, Math.max(0, nameWidth - font.width("\u2026"))).visit((style, part) -> {
-                target.append(Component.literal(part).withStyle(style));
-                return Optional.empty();
-            }, Style.EMPTY);
-            fitted.append(Component.literal("\u2026").withStyle(UiStyles.label()));
-        }
-        var name = label(fitted);
+        int nameWidth = Math.max(1, width - (WidgetChrome.COLLAPSE_TOGGLE_WIDTH + 4) - (stack.isPresent() ? 20 : 0));
+        var name = label(fitText(text, nameWidth));
         name.tooltip(WidgetTooltips.wrapped(List.of(text)));
         header.child(name);
         return header;
+    }
+
+    private static UiFlow buildCollapsedHeader(ProductContextWidgetData.Snapshot data, int width) {
+        var product = data.product().orElseThrow();
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+        header.child(WidgetChrome.expandIcon());
+        var text = UiStyles.productName(product.displayName(), false);
+        int nameWidth = Math.max(1, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION);
+        header.child(label(fitText(text, nameWidth)));
+        return header;
+    }
+
+    private static Component fitText(Component text, int maxWidth) {
+        var font = Minecraft.getInstance().font;
+        if (font.width(text) <= maxWidth) {
+            return text.copy();
+        }
+        var fitted = Component.empty();
+        font.substrByWidth(text, Math.max(0, maxWidth - font.width("\u2026"))).visit((style, part) -> {
+            fitted.append(Component.literal(part).withStyle(style));
+            return Optional.empty();
+        }, Style.EMPTY);
+        fitted.append(Component.literal("\u2026").withStyle(UiStyles.label()));
+        return fitted;
     }
 
     private static List<Metric> metrics(ProductContextWidgetData.Snapshot data, ProductContextWidgetConfig config) {

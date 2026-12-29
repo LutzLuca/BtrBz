@@ -66,6 +66,7 @@ public final class OrderPresetsWidgetDefinition {
             .placementProfile("default", "Container")
             .placementProfile("sign", "Sign")
             .minSize(WidgetLayoutTokens.panelWidth(40), 42)
+            .collapsible()
             .build();
     }
 

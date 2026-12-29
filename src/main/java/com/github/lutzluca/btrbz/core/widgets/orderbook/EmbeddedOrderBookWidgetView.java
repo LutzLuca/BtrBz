@@ -18,6 +18,8 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSid
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepth.Level;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import java.util.ArrayList;
@@ -39,9 +41,19 @@ final class EmbeddedOrderBookWidgetView
     private final Supplier<OrderBookHintConfig> hintConfig;
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
     private final UiFlow header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content());
+    private final UiNode collapseToggle;
     private @Nullable UiItem item;
     private final UiWrappedLabel itemName = new UiWrappedLabel(Component.empty(), UiTokens.colors().textPrimary());
     private final UiLabel sideTitle = new UiLabel(Component.empty(), UiTokens.colors().buyOrder());
+    private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiNode collapsedExpandIcon = WidgetChrome.expandIcon();
+    private final UiLabel collapsedTitle = new UiLabel(
+        Component.literal("Order Book").withStyle(UiStyles.heading()),
+        UiTokens.colors().textPrimary());
+    private final UiNode collapsedSpacer = BazaarUi.spacer();
+    private final UiLabel collapsedSideTitle = new UiLabel(Component.empty(), UiTokens.colors().buyOrder());
     private final UiFlow sides = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content());
     private final UiFlow stackedSides = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
     private final OrderBookSideSection buy = createSide(OrderSide.Buy);
@@ -52,12 +64,15 @@ final class EmbeddedOrderBookWidgetView
     private OrderBookPriceWidgetConfig config;
     private OrderType workflowSide;
     private Consumer<OrderBookAction> actions = _ -> {};
+    private boolean collapsed;
+    private Runnable onToggleCollapse = () -> {};
 
     EmbeddedOrderBookWidgetView(Supplier<OrderBookHintConfig> hintConfig) {
         this.hintConfig = hintConfig;
+        this.collapseToggle = WidgetChrome.collapseToggle("Order Book Price", () -> this.onToggleCollapse.run());
         this.header.verticalAlignment(UiAlign.Vertical.CENTER);
         this.header.gap(3);
-        this.header.padding(UiInsets.of(0, 2, INSET, INSET));
+        this.header.padding(UiInsets.of(0, 2, 0, INSET));
         this.itemName.horizontalSizing(UiSizing.expand(100));
         this.sides.gap(SIDE_GAP);
         this.stackedSides.gap(SIDE_GAP);
@@ -82,7 +97,8 @@ final class EmbeddedOrderBookWidgetView
         this.actions = actions;
         this.itemName.text(UiStyles.productName(data.nativeName(), false));
 
-        var headerChildren = new ArrayList<UiNode>(3);
+        var headerChildren = new ArrayList<UiNode>(4);
+        headerChildren.add(this.collapseToggle);
         var itemStack = data.itemStack();
         if (itemStack.isPresent()) {
             var stack = itemStack.orElseThrow();
@@ -94,12 +110,28 @@ final class EmbeddedOrderBookWidgetView
             headerChildren.add(this.item);
         }
         headerChildren.add(this.itemName);
+
+        var collapsedChildren = new ArrayList<UiNode>(4);
+        collapsedChildren.add(this.collapsedExpandIcon);
+        collapsedChildren.add(this.collapsedTitle);
+
         if (embeddedVisibleSideCount(config, data) == 1) {
             var side = data.appropriateSide().orElseThrow();
-            this.sideTitle.text(Component.literal(title(side)).withStyle(UiStyles.color(side.role())));
+            var sideComponent = Component.literal(title(side)).withStyle(UiStyles.color(side.role()));
+            this.sideTitle.text(sideComponent);
+            this.collapsedSideTitle.text(sideComponent);
             headerChildren.add(this.sideTitle);
+            collapsedChildren.add(this.collapsedSpacer);
+            collapsedChildren.add(this.collapsedSideTitle);
         }
         this.header.setChildren(headerChildren);
+        this.collapsedHeader.setChildren(collapsedChildren);
+    }
+
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.collapsed = collapsed;
+        this.onToggleCollapse = onToggleCollapse;
     }
 
     @Override
@@ -121,6 +153,13 @@ final class EmbeddedOrderBookWidgetView
             measured, this.config.showOrderCount, INSET, COLUMN_GAP);
         int width = single || stacked ? columns.width() : columns.width() * 2 + SIDE_GAP;
         this.root.horizontalSizing(UiSizing.fixed(width));
+
+        if (this.collapsed) {
+            int sideReserve = single ? font.width(this.collapsedSideTitle.text()) + 6 : 0;
+            this.collapsedTitle.maxWidth(Math.max(16, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - sideReserve));
+            this.root.setChildren(List.of(this.collapsedHeader));
+            return;
+        }
 
         int headerHeight = this.header.measure(UiSize.of(width, availableSpace.height())).height();
         int columnHeaderHeight = font.lineHeight + 4 + (single ? 0 : font.lineHeight + 1);

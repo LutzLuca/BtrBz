@@ -45,6 +45,7 @@ public final class BookmarksWidgetDefinition {
             .actionHandler((action, current) -> handleAction(component, config, action, current))
             .settingsPanel(BookmarksWidgetDefinition::settingsPanel)
             .minSize(WidgetLayoutTokens.panelWidth(200), 16)
+            .collapsible()
             .build();
     }
 

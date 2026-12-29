@@ -5,7 +5,9 @@ import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
+import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
@@ -19,6 +21,7 @@ import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -263,6 +266,106 @@ final class WidgetHostTest {
         Assertions.assertFalse(harness.host.mouseReleased(releaseAfterDispose));
     }
 
+    @Test
+    void collapsedWidgetUsesCollapsedMinHeightPreservesAnchoringAndTogglesOnClick() {
+        var harness = new Harness(true, true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var options = WidgetHostOptions.runtime(true);
+
+        // Right + bottom anchored placement stays pinned to the canvas edges across collapse and expand.
+        var bottomRight = WidgetPlacement.topLeft(1.0, 1.0);
+        harness.stateStore.setPlacement(harness.definition, "default", bottomRight);
+
+        var expanded = harness.host.prepareFrame(canvas, options, null).getFirst();
+        Assertions.assertEquals(92, expanded.logicalWidth());
+        Assertions.assertEquals(130, expanded.logicalHeight());
+        Assertions.assertEquals(canvas.width(), expanded.bounds().x() + expanded.bounds().width());
+        Assertions.assertEquals(canvas.height(), expanded.bounds().y() + expanded.bounds().height());
+
+        // Clicking the top-left collapse toggle collapses in place and persists.
+        double toggleX = expanded.bounds().x() + 8;
+        double toggleY = expanded.bounds().y() + 7;
+        var collapseClick = new MouseButtonEvent(
+            toggleX, toggleY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(harness.host.mouseClicked(collapseClick, false));
+        harness.host.mouseReleased(collapseClick);
+        Assertions.assertTrue(harness.stateStore.isCollapsed(harness.definition));
+        Assertions.assertEquals(1, harness.saveCalls.get());
+        Assertions.assertEquals(bottomRight, harness.definition.frame().placements.get("default"));
+
+        // Collapsed strip ignores the 48px expanded minHeight, keeps width, and stays bottom-right anchored.
+        var collapsed = harness.host.prepareFrame(canvas, options, null).getFirst();
+        Assertions.assertEquals(expanded.logicalWidth(), collapsed.logicalWidth());
+        Assertions.assertEquals(WidgetChrome.COLLAPSED_MIN_HEIGHT, collapsed.logicalHeight());
+        Assertions.assertEquals(canvas.width(), collapsed.bounds().x() + collapsed.bounds().width());
+        Assertions.assertEquals(canvas.height(), collapsed.bounds().y() + collapsed.bounds().height());
+
+        // Alt-dragging a collapsed strip moves it without expanding it.
+        var altDown = new MouseButtonEvent(
+            collapsed.bounds().x() + 20, collapsed.bounds().y() + 6,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(altDown, false));
+        Assertions.assertTrue(harness.host.mouseDragged(
+            new MouseButtonEvent(100, 80,
+                new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT)),
+            -200, -200));
+        Assertions.assertTrue(harness.host.mouseReleased(
+            new MouseButtonEvent(100, 80, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0))));
+        Assertions.assertTrue(harness.stateStore.isCollapsed(harness.definition));
+        Assertions.assertEquals(2, harness.saveCalls.get());
+
+        var movedCollapsed = harness.host.prepareFrame(canvas, options, null).getFirst();
+        Assertions.assertNotEquals(collapsed.bounds(), movedCollapsed.bounds());
+
+        // Clicking inside the collapsed strip's outer chrome padding expands it back and persists.
+        var expandClick = new MouseButtonEvent(
+            movedCollapsed.bounds().x() + movedCollapsed.bounds().width() - 2,
+            movedCollapsed.bounds().y() + 2,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(harness.host.mouseClicked(expandClick, false));
+        harness.host.mouseReleased(expandClick);
+        Assertions.assertFalse(harness.stateStore.isCollapsed(harness.definition));
+        Assertions.assertEquals(3, harness.saveCalls.get());
+
+        var reExpanded = harness.host.prepareFrame(canvas, options, null).getFirst();
+        Assertions.assertEquals(130, reExpanded.logicalHeight());
+        Assertions.assertEquals(movedCollapsed.bounds().x(), reExpanded.bounds().x());
+        Assertions.assertEquals(movedCollapsed.bounds().y(), reExpanded.bounds().y());
+
+        // Management overlay disables interactive collapse toggling on the widget slot.
+        var mgmtOptions = WidgetHostOptions.management(harness.id, Set.of(harness.id), Map.of());
+        var mgmtResult = harness.host.prepareFrame(canvas, mgmtOptions, null).getFirst();
+        harness.host.mouseClicked(new MouseButtonEvent(
+            mgmtResult.bounds().x() + 8, mgmtResult.bounds().y() + 7,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+        Assertions.assertFalse(harness.stateStore.isCollapsed(harness.definition));
+    }
+
+    @Test
+    void detachingRetainedScrollViewClearsThumbCaptureWhilePreservingScrollOffset() {
+        var content = UiFlow.vertical(UiSizing.fixed(80), UiSizing.fixed(200));
+        var scroll = new UiScrollView(UiSizing.fixed(80), UiSizing.fixed(50), content);
+        var root = UiFlow.vertical(UiSizing.fixed(80), UiSizing.fixed(60));
+        root.child(scroll);
+        var host = new UiHost<>(root, 0, 0, 80, 60);
+        host.ensureLayout();
+
+        // Click on the scrollbar track to scroll and capture the thumb.
+        var scrollbarClick = new MouseButtonEvent(79, 40, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        Assertions.assertTrue(host.mouseClicked(scrollbarClick, false));
+        double scrolledOffset = scroll.scrollOffset();
+        Assertions.assertTrue(scrolledOffset > 0.0);
+
+        // Detaching mid-drag (as happens on widget collapse) clears thumb capture without losing scroll offset.
+        root.clearChildren();
+        root.child(scroll);
+        host.ensureLayout();
+        Assertions.assertEquals(scrolledOffset, scroll.scrollOffset(), 0.0001);
+        Assertions.assertFalse(scroll.onMouseDrag(
+            new MouseButtonEvent(79, 5, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), 0, -35));
+        Assertions.assertEquals(scrolledOffset, scroll.scrollOffset(), 0.0001);
+    }
+
     private static WidgetSession session(long id, long contextRevision, boolean sign) {
         return new WidgetSession(
             id, false, sign,
@@ -288,10 +391,14 @@ final class WidgetHostTest {
         private final WidgetHost host;
 
         private Harness() {
-            this(false);
+            this(false, false);
         }
 
         private Harness(boolean placementDragging) {
+            this(placementDragging, false);
+        }
+
+        private Harness(boolean placementDragging, boolean collapsible) {
             var activation = new Activation(() -> true, () -> true, _ -> {});
             this.runtime = new FeatureRuntime(
                 activation,
@@ -311,7 +418,7 @@ final class WidgetHostTest {
                 value -> value,
                 (_, _) -> {});
 
-            this.definition = WidgetDefinition.<String, WidgetFrameConfig, String>builder(this.id, "Test Host Widget")
+            var builder = WidgetDefinition.<String, WidgetFrameConfig, String>builder(this.id, "Test Host Widget")
                 .config(handle)
                 .supports(_ -> true)
                 .visibility((_, _, _) -> this.visible.get())
@@ -330,7 +437,25 @@ final class WidgetHostTest {
                 .cachePrepared()
                 .preview(() -> new WidgetPreview<>("preview", session(99, 1, false), "default"))
                 .viewFactory(() -> new WidgetView<>() {
-                    private final UiFlow root = UiFlow.vertical(UiSizing.fixed(80), UiSizing.fixed(24));
+                    private final UiFlow root = UiFlow.vertical(UiSizing.fixed(80), UiSizing.content());
+                    private final UiFlow expandedHeader = UiFlow.horizontal(
+                        UiSizing.fill(100), UiSizing.fixed(WidgetChrome.COLLAPSE_TOGGLE_HEIGHT));
+                    private final UiFlow expandedBody = UiFlow.vertical(
+                        UiSizing.fill(100), UiSizing.fixed(collapsible ? 111 : 15));
+                    private final UiFlow collapsedStrip = UiFlow.horizontal(
+                        UiSizing.fill(100), UiSizing.fixed(WidgetChrome.COLLAPSE_TOGGLE_HEIGHT));
+                    private Runnable onToggle = () -> {};
+
+                    {
+                        if (collapsible) {
+                            this.expandedHeader.child(
+                                WidgetChrome.collapseToggle("Test Host Widget", () -> this.onToggle.run()));
+                            this.collapsedStrip.child(WidgetChrome.expandIcon());
+                            this.root.setChildren(List.of(this.expandedHeader, this.expandedBody));
+                        } else {
+                            this.root.sizing(UiSizing.fixed(80), UiSizing.fixed(24));
+                        }
+                    }
 
                     @Override
                     public UiNode root() {
@@ -349,6 +474,14 @@ final class WidgetHostTest {
                     }
 
                     @Override
+                    public void updateCollapsed(boolean isCollapsed, Runnable onToggleCollapse) {
+                        this.onToggle = onToggleCollapse;
+                        this.root.setChildren(isCollapsed
+                            ? List.of(this.collapsedStrip)
+                            : List.of(this.expandedHeader, this.expandedBody));
+                    }
+
+                    @Override
                     public void updateLayout(com.github.lutzluca.btrbz.core.ui.kit.UiSize available) {
                         Harness.this.layoutCalls.incrementAndGet();
                     }
@@ -360,8 +493,11 @@ final class WidgetHostTest {
                 })
                 .actionHandler((action, _) -> this.handledActions.add(action))
                 .placementProfile("sign", "Sign")
-                .minSize(40, 20)
-                .build();
+                .minSize(40, collapsible ? 48 : 20);
+            if (collapsible) {
+                builder.collapsible();
+            }
+            this.definition = builder.build();
 
             this.host = WidgetHost.runtime(
                 List.of(this.definition),

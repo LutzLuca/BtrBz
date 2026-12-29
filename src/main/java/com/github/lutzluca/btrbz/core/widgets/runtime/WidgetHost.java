@@ -6,7 +6,6 @@ import com.github.lutzluca.btrbz.compat.mc.InputCompat;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.kit.UiHost;
-import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSize;
 import com.github.lutzluca.btrbz.core.widgets.ScrollOffsetView;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
@@ -366,9 +365,12 @@ public final class WidgetHost {
     }
 
     public boolean keyPressed(KeyEvent input) {
-        if (this.runtimePlacementDrag != null && InputCompat.isEscapeKey(input)) {
-            this.cancelPlacementDrag();
-            return true;
+        if (this.runtimePlacementDrag != null) {
+            if (InputCompat.isEscapeKey(input)) {
+                this.cancelPlacementDrag();
+                return true;
+            }
+            return false;
         }
         return this.acceptsInput() && this.uiHost.keyPressed(input);
     }
@@ -516,7 +518,7 @@ public final class WidgetHost {
     private static final class MountedWidget<D, C, A> {
         private final WidgetDefinition<D, C, A> definition;
         private final WidgetView<D, C, A> view;
-        private final UiNode component;
+        private final WidgetChrome.WidgetFrameRoot component;
         private final WidgetSlotComponent slot;
 
         private final CacheDependencies dependencies;
@@ -531,7 +533,7 @@ public final class WidgetHost {
         private MountedWidget(
             WidgetDefinition<D, C, A> definition,
             WidgetView<D, C, A> view,
-            UiNode component,
+            WidgetChrome.WidgetFrameRoot component,
             WidgetSlotComponent slot,
             CacheDependencies dependencies
         ) {
@@ -609,7 +611,16 @@ public final class WidgetHost {
                 ? action -> this.dispatch(host, nextGeneration, action)
                 : _ -> {};
 
+            boolean collapsed = host.stateStore.isCollapsed(this.definition);
+            Runnable toggleCollapse = !this.definition.isCollapsible() || options.drawManagementOverlay()
+                ? null
+                : () -> this.toggleCollapsed(host, nextGeneration);
+
             this.view.update(data, config, viewSession, actions);
+            if (this.definition.isCollapsible()) {
+                this.view.updateCollapsed(collapsed, toggleCollapse != null ? toggleCollapse : () -> {});
+            }
+            this.component.setCollapsed(collapsed, toggleCollapse, this.definition.getDisplayName());
 
             var anchorCanvas = screenCanvas;
 
@@ -627,9 +638,13 @@ public final class WidgetHost {
 
             double minimumScale = WidgetScaleResolver.MIN_SCALE;
             double requestedScale = Math.max(host.stateStore.requestedScale(this.definition), minimumScale);
+            int minWidth = this.definition.getMinWidth();
+            int minHeight = collapsed
+                ? Math.min(this.definition.getMinHeight(), WidgetChrome.COLLAPSED_MIN_HEIGHT)
+                : this.definition.getMinHeight();
             double scale = WidgetScaleResolver.fitToCanvas(
                 requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
-                this.definition.getMinWidth(), this.definition.getMinHeight());
+                minWidth, minHeight);
 
             var availableSpace = UiSize.of(
                 Math.max(1, (int) Math.floor(anchorCanvas.width() / scale)),
@@ -637,8 +652,8 @@ public final class WidgetHost {
             this.view.updateLayout(WidgetChrome.contentSpace(availableSpace));
             var measured = this.component.measure(availableSpace);
 
-            int logicalWidth = Math.max(this.definition.getMinWidth(), measured.width());
-            int logicalHeight = Math.max(this.definition.getMinHeight(), measured.height());
+            int logicalWidth = Math.max(minWidth, measured.width());
+            int logicalHeight = Math.max(minHeight, measured.height());
 
             scale = WidgetScaleResolver.fitToCanvas(
                 requestedScale, minimumScale, anchorCanvas.width(), anchorCanvas.height(),
@@ -726,6 +741,28 @@ public final class WidgetHost {
             } catch (Exception exception) {
                 log.warn("Widget action failed for {}", this.definition.getId(), exception);
             }
+        }
+
+        private void toggleCollapsed(WidgetHost host, long expectedGeneration) {
+            if (expectedGeneration != this.generation
+                || !CacheRevisions.match(this.preparedDependencyRevisions, this.dependencies)) {
+                return;
+            }
+
+            if (host.runtime) {
+                if (!host.features.isMarketActive()) {
+                    return;
+                }
+                var current = host.currentSession(GameUtils.screen());
+                if (this.preparedSessionId != current.id()
+                    || this.preparedSessionContextRevision != current.contextRevision()) {
+                    return;
+                }
+                host.stateStore.commit(store -> store.toggleCollapsed(this.definition));
+                return;
+            }
+
+            host.stateStore.toggleCollapsed(this.definition);
         }
 
         private void clearPreparation() {

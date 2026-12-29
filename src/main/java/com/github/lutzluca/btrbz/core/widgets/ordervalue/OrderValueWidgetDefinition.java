@@ -43,6 +43,7 @@ public final class OrderValueWidgetDefinition {
             .viewFactory(OrderValueWidgetView::new)
             .settingsPanel(OrderValueWidgetDefinition::settingsPanel)
             .minSize(WidgetLayoutTokens.panelWidth(90), 32)
+            .collapsible()
             .build();
     }
 
