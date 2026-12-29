@@ -16,7 +16,9 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsComponent;
@@ -82,11 +84,17 @@ public final class ProfileManagementScreen extends UiScreen {
     }
 
     @Override
+    protected boolean useBackgroundBlur() {
+        return true;
+    }
+
+    @Override
     protected void build(UiFlow root) {
         var colors = UiTokens.colors();
-        int modalWidth = Math.min(470, Math.max(300, this.width - 28));
-        int modalHeight = Math.min(360, Math.max(220, this.height - 24));
+        int modalWidth = Math.min(480, Math.max(300, this.width - 28));
+        int modalHeight = Math.min(370, Math.max(220, this.height - 24));
 
+        root.surface(UiSurface.flat(colors.scrim()));
         root.horizontalAlignment(UiAlign.Horizontal.CENTER)
             .verticalAlignment(UiAlign.Vertical.CENTER);
 
@@ -104,7 +112,7 @@ public final class ProfileManagementScreen extends UiScreen {
             colors.textPrimary());
         title.horizontalSizing(UiSizing.expand(100));
         header.child(title);
-        header.child(UiKitButton.primary("Done", this::onClose));
+        header.child(UiKitButton.close(Component.literal("Close SkyBlock Profiles"), this::onClose));
         card.child(header);
 
         boolean scopeMatches = this.profileConfig.scope().equals(this.capturedScope);
@@ -149,17 +157,13 @@ public final class ProfileManagementScreen extends UiScreen {
         this.scroller.restoreScrollOffset(this.savedScrollOffset);
         card.child(this.scroller);
 
-        // Fixed-height footer status bar so feedback never shifts layout
+        // Wrapped footer status bar so confirmation explanations never ellipsize
         card.child(new UiDivider());
-        var footer = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(14))
-            .verticalAlignment(UiAlign.Vertical.CENTER);
         String footerText = this.feedback.isBlank() ? this.defaultHint(activeProfileId) : this.feedback;
-        var footerLabel = new UiLabel(
+        var footerLabel = new UiWrappedLabel(
             Component.literal(footerText),
             this.feedback.isBlank() ? colors.textMuted() : colors.accent());
-        footerLabel.horizontalSizing(UiSizing.expand(100));
-        footer.child(footerLabel);
-        card.child(footer);
+        card.child(footerLabel);
 
         root.child(card);
     }
@@ -295,30 +299,35 @@ public final class ProfileManagementScreen extends UiScreen {
             boolean anyPendingParent = this.pendingParentModeEdit || this.pendingParentTaxEdit;
             boolean canResetAll = anyCustom || anyPendingParent;
             boolean confirming = this.pendingConfirm == PendingConfirm.ResetAll;
-            var resetAll = UiKitButton.subtle(confirming ? "Confirm Reset" : "Reset All", () -> {
-                if (!this.profileConfig.scope().equals(this.capturedScope)) {
-                    this.rebuild();
-                    return;
-                }
-                if (!confirming) {
-                    this.pendingConfirm = PendingConfirm.ResetAll;
-                    this.feedback = "Click Confirm Reset to have "
-                        + this.profileConfig.displayLabel(activeProfileId)
-                        + " follow shared defaults for all settings.";
-                    this.rebuild();
-                    return;
-                }
-                this.pendingConfirm = PendingConfirm.None;
-                boolean persistedChanged = this.profileConfig.inheritAll(activeProfileId);
-                if (persistedChanged || anyPendingParent) {
-                    this.pendingParentModeEdit = false;
-                    this.pendingParentTaxEdit = false;
-                    this.feedback = this.profileConfig.displayLabel(activeProfileId)
-                        + " now follows shared defaults for all settings.";
-                    this.onDomainMutated.accept(null);
-                    this.rebuild();
-                }
-            });
+            var resetAll = UiKitButton.text(
+                confirming
+                    ? Component.literal("Confirm Reset").withStyle(UiStyles.color(colors.error()))
+                    : Component.literal("Reset All"),
+                _ -> {
+                    if (!this.profileConfig.scope().equals(this.capturedScope)) {
+                        this.rebuild();
+                        return;
+                    }
+                    if (!confirming) {
+                        this.pendingConfirm = PendingConfirm.ResetAll;
+                        this.feedback = "Click Confirm Reset to have "
+                            + this.profileConfig.displayLabel(activeProfileId)
+                            + " follow shared defaults for all settings.";
+                        this.rebuild();
+                        return;
+                    }
+                    this.pendingConfirm = PendingConfirm.None;
+                    boolean persistedChanged = this.profileConfig.inheritAll(activeProfileId);
+                    if (persistedChanged || anyPendingParent) {
+                        this.pendingParentModeEdit = false;
+                        this.pendingParentTaxEdit = false;
+                        this.feedback = this.profileConfig.displayLabel(activeProfileId)
+                            + " now follows shared defaults for all settings.";
+                        this.onDomainMutated.accept(null);
+                        this.rebuild();
+                    }
+                });
+            resetAll.sizing(UiSizing.fixed(88), UiSizing.fixed(ROW_HEIGHT));
             resetAll.active(canResetAll && writable);
             resetAll.tooltip(WidgetTooltips.wrapped(anyCustom
                 ? "Clear all custom settings on this profile so it follows shared defaults."
@@ -374,7 +383,10 @@ public final class ProfileManagementScreen extends UiScreen {
 
             if (activeProfileId != null) {
                 var profileVal = new UiLabel(
-                    Component.literal(this.summarizeDomain(domain, activeProfileId)),
+                    Component.literal(this.summarizeDomain(domain, activeProfileId))
+                        .withStyle(UiStyles.color(custom ? colors.accent() : colors.textMuted()))
+                        .append(Component.literal(custom ? " [Custom]" : " [Shared]")
+                            .withStyle(UiStyles.color(custom ? colors.textSecondary() : colors.textDisabled()))),
                     custom ? colors.accent() : colors.textMuted());
                 profileVal.horizontalSizing(UiSizing.expand(50));
                 profileVal.tooltip(WidgetTooltips.wrapped(
@@ -454,7 +466,7 @@ public final class ProfileManagementScreen extends UiScreen {
             copyLabel.horizontalSizing(UiSizing.fixed(72));
             copyRow.child(copyLabel);
 
-            var sourceBtn = UiKitButton.text(selected.label(), () -> {
+            Runnable cycleSource = () -> {
                 int idx = 0;
                 for (int i = 0; i < sources.size(); i++) {
                     if (sources.get(i).key().equals(selected.key())) {
@@ -465,7 +477,10 @@ public final class ProfileManagementScreen extends UiScreen {
                 this.selectedSourceKey = sources.get((idx + 1) % sources.size()).key();
                 this.pendingConfirm = PendingConfirm.None;
                 this.rebuild();
-            });
+            };
+            var sourceBtn = sources.size() > 1
+                ? UiKitButton.textWithIcon(UiIcons.TRIANGLE_DOWN, 7, selected.label(), cycleSource)
+                : UiKitButton.text(selected.label(), cycleSource);
             sourceBtn.horizontalSizing(UiSizing.expand(100));
             sourceBtn.active(sources.size() > 1);
             sourceBtn.tooltip(WidgetTooltips.wrapped(this.sourcePreviewTooltip(selected)));

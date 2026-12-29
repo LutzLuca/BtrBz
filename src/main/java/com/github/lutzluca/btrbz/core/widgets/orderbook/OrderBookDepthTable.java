@@ -99,7 +99,9 @@ public final class OrderBookDepthTable extends UiNode {
             ordersWidth, depthWidth, book.mode() == DepthMode.Relative, INSET, COLUMN_GAP);
         int contentWidth = this.stacked ? sideWidth : sideWidth * 2 + SIDE_GAP;
 
-        int rowHeight = font.lineHeight * 2 + 4;
+        int rowHeight = book.mode() == DepthMode.Hidden
+            ? font.lineHeight + 7
+            : font.lineHeight * 2 + 4;
         int headerHeight = font.lineHeight * 2 + 9;
         int maximumViewport = Math.max(rowHeight,
             (this.stacked ? (availableHeight - SIDE_GAP) / 2 : availableHeight) - headerHeight);

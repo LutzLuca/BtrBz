@@ -25,6 +25,7 @@ import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookDepthTable.DepthMode;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
 import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
 import com.github.lutzluca.btrbz.utils.GameUtils;
@@ -38,6 +39,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -47,6 +49,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -70,6 +73,7 @@ public final class ItemInfoScreen extends UiScreen {
     private final OrderBookHintConfig hints;
     private final DoubleSupplier sellTaxPercent;
     private final boolean copyAndReturn;
+    private final @Nullable Consumer<IndexedProduct> openAlert;
 
     private final LiveQuoteStrip quotes = new LiveQuoteStrip();
     private final DepthQuotePanel quotePanel;
@@ -89,6 +93,7 @@ public final class ItemInfoScreen extends UiScreen {
     private boolean openingExternalLink;
 
     private @Nullable UiFlow headerTitleSlot;
+    private @Nullable UiKitButton alertShortcutButton;
     private @Nullable UiKitButton searchToggleButton;
     private @Nullable UiFlow navRow;
     private @Nullable UiKitSegmentedControl<Tab> tabControl;
@@ -134,6 +139,41 @@ public final class ItemInfoScreen extends UiScreen {
         String initialSearch,
         Tab initialTab
     ) {
+        this(
+            parent,
+            market,
+            npcCatalog,
+            npcCatalogRevision,
+            profileMode,
+            profileModeRevision,
+            session,
+            config,
+            save,
+            trackedOrders,
+            hints,
+            sellTaxPercent,
+            initialSearch,
+            initialTab,
+            null);
+    }
+
+    public ItemInfoScreen(
+        @Nullable Screen parent,
+        BazaarData market,
+        Supplier<NpcItemCatalog> npcCatalog,
+        LongSupplier npcCatalogRevision,
+        Supplier<ProfileMode> profileMode,
+        LongSupplier profileModeRevision,
+        ItemInfoSession session,
+        ItemInfoConfig config,
+        Runnable save,
+        Supplier<List<TrackedOrderSnapshot>> trackedOrders,
+        OrderBookHintConfig hints,
+        DoubleSupplier sellTaxPercent,
+        String initialSearch,
+        Tab initialTab,
+        @Nullable Consumer<IndexedProduct> openAlert
+    ) {
         super(Component.literal("Item Info"));
         this.parent = parent;
         this.market = Objects.requireNonNull(market, "market");
@@ -148,20 +188,32 @@ public final class ItemInfoScreen extends UiScreen {
         this.hints = Objects.requireNonNull(hints, "hints");
         this.sellTaxPercent = Objects.requireNonNull(sellTaxPercent, "sellTaxPercent");
         this.copyAndReturn = parent instanceof AbstractContainerScreen<?>;
+        this.openAlert = openAlert;
         this.searchQuery = initialSearch == null ? "" : initialSearch;
         this.activeTab = initialTab == null ? Tab.OrderBook : initialTab;
         this.searching = session.data().target() == null;
         this.renderedProfileRevision = this.profileModeRevision.getAsLong();
 
-        this.quotePanel = new DepthQuotePanel(Math.max(1, config.quoteQuantity), qty -> {
-            this.config.quoteQuantity = qty;
-            this.save.run();
-            this.dirty = true;
-        });
+        this.quotePanel = new DepthQuotePanel(
+            Math.max(1, config.quoteQuantity),
+            qty -> {
+                this.config.quoteQuantity = qty;
+                this.save.run();
+                this.dirty = true;
+            },
+            () -> {
+                this.renderedQuoteTarget = null;
+                this.dirty = true;
+            });
         this.bookTable = new OrderBookDepthTable(this::onPriceClicked);
         this.historyView = new HistoryView(config, save, session::range, session::refreshHistory);
         this.session.historyVisible(this.canShowHistoryTab() && !this.searching && this.activeTab == Tab.History);
         this.session.onChanged(() -> this.dirty = true);
+    }
+
+    @Override
+    protected boolean useBackgroundBlur() {
+        return true;
     }
 
     @Override
@@ -179,17 +231,20 @@ public final class ItemInfoScreen extends UiScreen {
         var panel = UiFlow.vertical(UiSizing.fixed(panelWidth), UiSizing.fixed(panelHeight));
         panel.padding(UiInsets.both(padX, padY));
         panel.gap(6);
-        panel.surface(UiKitSurfaces.roundedPanel(palette.panelBackground(), 6));
+        panel.surface(UiKitSurfaces.defaultPanel());
         root.child(panel);
 
-        // Fixed header row: product icon + name on left, primary-text Search + subtle Close on right.
-        this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(18))
+        // Fixed header row: framed item icon + name on left, Alert bell + Search + danger-hover Close on right.
+        this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(22))
             .gap(6)
             .verticalAlignment(UiAlign.Vertical.CENTER);
-        this.searchToggleButton = UiKitButton.subtle("Search", this::toggleSearch);
-        var closeButton = UiKitButton.subtleIcon(
-            UiIcons.CLOSE, 9, Component.literal("Close Item Info"), this::onClose);
-        panel.child(UiFlow.row(this.headerTitleSlot, this.searchToggleButton, closeButton).gap(6));
+        this.alertShortcutButton = UiKitButton.subtleIcon(
+            UiIcons.BELL, 9, Component.literal("Create price or liquidity alert for this item"), this::openAlertEditor);
+        this.alertShortcutButton.visible(false);
+        this.searchToggleButton = UiKitButton.subtleWithIcon(UiIcons.SEARCH, 9, "Search", this::toggleSearch);
+        var closeButton = UiKitButton.close(Component.literal("Close Item Info"), this::onClose);
+        panel.child(UiFlow.row(
+            this.headerTitleSlot, this.alertShortcutButton, this.searchToggleButton, closeButton).gap(6));
 
         // Compact single-band live quote strip.
         panel.child(this.quotes);
@@ -213,7 +268,7 @@ public final class ItemInfoScreen extends UiScreen {
                 this.renderedDepthMode = null;
                 this.dirty = true;
             });
-        this.ordersToggleButton = UiKitButton.subtle("", () -> {
+        this.ordersToggleButton = UiKitButton.toggle("Order count", this.config.showOrders, () -> {
             this.config.showOrders = !this.config.showOrders;
             this.save.run();
             this.updateOrdersToggleStyle();
@@ -223,7 +278,7 @@ public final class ItemInfoScreen extends UiScreen {
         this.ordersToggleButton.tooltip(Component.literal("Toggle order count column"));
         this.updateOrdersToggleStyle();
 
-        this.quoteToggleButton = UiKitButton.subtle("", () -> {
+        this.quoteToggleButton = UiKitButton.toggle("Quote", this.config.showDepthQuote, () -> {
             this.config.showDepthQuote = !this.config.showDepthQuote;
             this.save.run();
             this.updateQuoteToggleStyle();
@@ -244,8 +299,9 @@ public final class ItemInfoScreen extends UiScreen {
         panel.child(this.bodySlot);
 
         this.statusLabel.horizontalSizing(UiSizing.expand());
-        this.coflnetButton = UiKitButton.subtle("View on Coflnet", this::openCoflnetLink);
-        this.coflnetButton.verticalSizing(UiSizing.fixed(14));
+        this.coflnetButton = UiKitButton.subtleWithIcon(
+            UiIcons.EXTERNAL_LINK, 7, "View on Coflnet", this::openCoflnetLink);
+        this.coflnetButton.verticalSizing(UiSizing.fixed(16));
         this.footerRow = UiFlow.row(this.statusLabel, this.coflnetButton).gap(6);
         panel.child(this.footerRow);
 
@@ -314,6 +370,14 @@ public final class ItemInfoScreen extends UiScreen {
         }
         if (this.coflnetButton != null) {
             this.coflnetButton.visible(showBazaar);
+        }
+        if (this.alertShortcutButton != null) {
+            var target = data.target();
+            this.alertShortcutButton.visible(!this.searching
+                && showBazaar
+                && this.openAlert != null
+                && target != null
+                && target.bazaarProduct() != null);
         }
         host.ensureLayout();
         this.bodyHeight = this.bodySlot.height();
@@ -454,6 +518,14 @@ public final class ItemInfoScreen extends UiScreen {
         this.updateStatus(this.session.data());
     }
 
+    private void openAlertEditor() {
+        var target = this.session.data().target();
+        if (this.openAlert == null || target == null || target.bazaarProduct() == null || !this.session.isCurrent()) {
+            return;
+        }
+        this.market.resolveIndexedProduct(target.bazaarProduct()).ifPresent(this.openAlert);
+    }
+
     private void openCoflnetLink() {
         var product = this.session.data().product();
         if (!this.canShowBazaarViews()
@@ -472,18 +544,14 @@ public final class ItemInfoScreen extends UiScreen {
         if (this.ordersToggleButton == null) {
             return;
         }
-        var palette = UiTokens.colors();
-        this.ordersToggleButton.message(Component.literal("Order count")
-            .withStyle(UiStyles.color(this.config.showOrders ? palette.textPrimary() : palette.textMuted())));
+        this.ordersToggleButton.selected(this.config.showOrders);
     }
 
     private void updateQuoteToggleStyle() {
         if (this.quoteToggleButton == null) {
             return;
         }
-        var palette = UiTokens.colors();
-        this.quoteToggleButton.message(Component.literal("Quote")
-            .withStyle(UiStyles.color(this.config.showDepthQuote ? palette.textPrimary() : palette.textMuted())));
+        this.quoteToggleButton.selected(this.config.showDepthQuote);
     }
 
     @Override
@@ -585,13 +653,16 @@ public final class ItemInfoScreen extends UiScreen {
         this.renderedHeaderTarget = target;
         this.headerTitleSlot.clearChildren();
         if (target != null) {
-            if (target.bazaarProduct() != null) {
-                this.market.productStack(target.bazaarProduct())
-                    .or(() -> Optional.ofNullable(target.fallbackStack()))
-                    .ifPresent(stack -> this.headerTitleSlot.child(new UiItem(stack, 18)));
-            } else if (target.fallbackStack() != null) {
-                this.headerTitleSlot.child(new UiItem(target.fallbackStack(), 18));
-            }
+            Optional<ItemStack> iconStack = target.bazaarProduct() != null
+                ? this.market.productStack(target.bazaarProduct()).or(() -> Optional.ofNullable(target.fallbackStack()))
+                : Optional.ofNullable(target.fallbackStack());
+            iconStack.ifPresent(stack -> {
+                var badge = UiFlow.horizontal(UiSizing.fixed(22), UiSizing.fixed(22))
+                    .alignment(UiAlign.Horizontal.CENTER, UiAlign.Vertical.CENTER)
+                    .child(new UiItem(stack, 16));
+                badge.surface(UiKitSurfaces.itemBadge());
+                this.headerTitleSlot.child(badge);
+            });
         }
         var name = target == null
             ? Component.literal("Item Info")

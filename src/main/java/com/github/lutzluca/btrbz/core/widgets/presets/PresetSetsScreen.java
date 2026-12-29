@@ -18,6 +18,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
@@ -135,6 +136,7 @@ public final class PresetSetsScreen extends UiScreen {
         int modalHeight = Math.min(390, Math.min(Math.max(160, this.height - 12), Math.max(220, this.height - 24)));
         boolean twoPane = modalWidth >= TWO_PANE_MIN_WIDTH;
 
+        root.surface(UiSurface.flat(colors.scrim()));
         root.horizontalAlignment(UiAlign.Horizontal.CENTER)
             .verticalAlignment(UiAlign.Vertical.CENTER);
 
@@ -180,6 +182,11 @@ public final class PresetSetsScreen extends UiScreen {
 
         root.child(card);
         this.captureRevisions();
+    }
+
+    @Override
+    protected boolean useBackgroundBlur() {
+        return true;
     }
 
     @Override
@@ -273,6 +280,7 @@ public final class PresetSetsScreen extends UiScreen {
                 "Reset this profile's preset groups back to shared defaults."));
             top.child(resetButton);
         }
+        top.child(UiKitButton.close(Component.literal("Close Quantity Presets"), this::onClose));
         this.scopeBarHost.child(top);
 
         if (!scopeMatches) {
@@ -329,8 +337,11 @@ public final class PresetSetsScreen extends UiScreen {
 
     private UiNode buildLeftGroupsPane(int paneWidth) {
         var colors = UiTokens.colors();
-        var pane = UiFlow.vertical(UiSizing.fixed(paneWidth), UiSizing.fill(100)).gap(6);
-        pane.child(new UiLabel(Component.literal("GROUPS"), colors.textMuted()));
+        var pane = UiFlow.vertical(UiSizing.fixed(paneWidth), UiSizing.fill(100))
+            .padding(UiInsets.of(6))
+            .gap(6);
+        pane.surface(UiKitSurfaces.subtleCard());
+        pane.child(new UiLabel(Component.literal("Groups").withStyle(UiStyles.heading()), colors.textSecondary()));
 
         this.groupsListHost = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(3);
         this.refreshGroupsListInPlace();
@@ -408,6 +419,9 @@ public final class PresetSetsScreen extends UiScreen {
                 this.rebuildFull(FocusTarget.QuantityInput);
             } else {
                 input.invalid(true);
+                this.statusMessage = "Enter a unique group name (1 to " + OrderPresetsData.MAX_SET_NAME_LENGTH
+                    + " characters).";
+                this.updateFooterStatus();
             }
         };
         input.onChanged(_ -> input.invalid(false));
@@ -636,6 +650,8 @@ public final class PresetSetsScreen extends UiScreen {
             var parsed = OrderPresetsWidgetSettings.parsePresetVolume(raw);
             if (parsed.isEmpty()) {
                 addQtyInput.invalid(true);
+                this.statusMessage = "Invalid quantity. Enter a positive whole number such as 64 or 1k.";
+                this.updateFooterStatus();
                 return;
             }
             int volume = parsed.getAsInt();

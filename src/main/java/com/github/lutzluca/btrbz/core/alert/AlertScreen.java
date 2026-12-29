@@ -61,6 +61,7 @@ public final class AlertScreen extends UiScreen {
     private Tab tab;
     private Tab returnTab;
     private String error = "";
+    private boolean confirmingDismissAll;
     private long marketRevision;
     private long indexRevision;
     private long alertRevision;
@@ -147,7 +148,8 @@ public final class AlertScreen extends UiScreen {
             this.canTradeOnBazaar,
             this.remoteBazaarAccess,
             new AlertListView.Callbacks(
-                this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar));
+                this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar,
+                this::beginNewAlert, () -> this.switchTab(Tab.History)));
         this.editorView = new AlertEditorView(this.data, this.manager, this.editor, new AlertEditorView.Callbacks(
             this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
             this::openItemInfo, this::save, () -> this.setError("")));
@@ -176,6 +178,11 @@ public final class AlertScreen extends UiScreen {
     }
 
     @Override
+    protected boolean useBackgroundBlur() {
+        return true;
+    }
+
+    @Override
     protected void build(UiFlow root) {
         var colors = UiTokens.colors();
         int width = Math.max(200, Math.min(460, this.width - 24));
@@ -190,27 +197,25 @@ public final class AlertScreen extends UiScreen {
         var panel = UiFlow.vertical(UiSizing.fixed(width), UiSizing.fixed(height))
             .padding(UiInsets.of(12))
             .gap(8);
-        panel.surface(UiKitSurfaces.borderedCard(
-            colors.surface(), colors.border(), UiTokens.density().panelRadius()));
+        panel.surface(UiKitSurfaces.defaultPanel());
 
         var title = new UiLabel(
             Component.literal(this.tab == Tab.Editor
                 ? this.editor.editingId() == null ? "New alert" : "Edit alert"
                 : "Alerts").withStyle(UiStyles.heading()),
             colors.textPrimary());
-        var close = UiKitButton.subtleIcon(
-            UiIcons.CLOSE, 9,
+        var close = UiKitButton.close(
             Component.literal(this.tab == Tab.Editor ? "Close and discard this draft" : "Close alerts"),
             this::onClose);
 
         var heading = UiFlow.row().gap(6);
         if (this.tab == Tab.Editor) {
-            var cancel = UiKitButton.subtle("Cancel", () -> {
+            var back = UiKitButton.subtleWithIcon(UiIcons.ARROW_LEFT, 7, "Back", () -> {
                 this.editor.reset();
                 this.switchTab(this.returnTab);
             });
-            cancel.tooltip(Component.literal("Discard this draft and return to your alerts"));
-            heading.child(cancel);
+            back.tooltip(Component.literal("Discard this draft and return to your alerts"));
+            heading.child(back);
         }
         heading.child(title).child(UiFlow.spacer()).child(close);
         panel.child(heading);
@@ -225,15 +230,11 @@ public final class AlertScreen extends UiScreen {
                     Segment.of(Tab.Active, this.tabLabel(Tab.Active)),
                     Segment.of(Tab.History, this.tabLabel(Tab.History))),
                 this.tab,
-                this::switchTab);
+                this::switchTab).showBaseline(false);
             this.tabControl.horizontalSizing(UiSizing.expand(100));
-            var create = UiKitButton.primary("New alert", () -> {
-                this.editor.reset();
-                this.returnTab = this.tab;
-                this.switchTab(Tab.Editor);
-                this.editorView.focusSearch();
-            });
+            var create = UiKitButton.primary("New alert", this::beginNewAlert);
             panel.child(UiFlow.row(this.tabControl, create).gap(6));
+            panel.child(new UiDivider());
         }
 
         var content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
@@ -243,12 +244,19 @@ public final class AlertScreen extends UiScreen {
             .scrollbarThickness(3);
         panel.child(this.scroller);
 
-        if (this.tab == Tab.Inbox) {
-            this.dismissAllButton = UiKitButton.text("Dismiss all", this::dismissAll);
+        if (this.tab == Tab.Inbox && this.manager.pendingCount() > 0) {
+            this.dismissAllButton = UiKitButton.text(
+                this.confirmingDismissAll
+                    ? Component.literal("Confirm dismiss all").withStyle(UiStyles.color(colors.warning()))
+                    : Component.literal("Dismiss all"),
+                _ -> this.handleDismissAll());
             this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
-                "Move these alerts to History and stop their reminders. "
-                    + "Repeating watches resume after dismissal."));
-            panel.child(UiFlow.row(this.dismissAllButton).gap(6));
+                this.confirmingDismissAll
+                    ? "Click again to move all pending alerts to History."
+                    : "Move these alerts to History and stop their reminders. "
+                        + "Repeating watches resume after dismissal."));
+            panel.child(new UiDivider());
+            panel.child(UiFlow.row(UiFlow.spacer(), this.dismissAllButton).gap(6));
         }
 
         this.feedback = new UiWrappedLabel(Component.literal(this.error), colors.error());
@@ -353,12 +361,34 @@ public final class AlertScreen extends UiScreen {
         this.restoreScroll(offset);
     }
 
-    private void dismiss(UUID id) {
-        this.manager.dismiss(id);
-        this.rebuild();
+    private void beginNewAlert() {
+        this.confirmingDismissAll = false;
+        this.listView.clearArmedDelete();
+        this.editor.reset();
+        this.returnTab = this.tab == Tab.Editor ? this.returnTab : this.tab;
+        this.switchTab(Tab.Editor);
+        this.editorView.focusSearch();
     }
 
-    private void dismissAll() {
+    private void dismiss(UUID id) {
+        double offset = this.scrollOffset();
+        this.confirmingDismissAll = false;
+        this.listView.clearArmedDelete();
+        this.manager.dismiss(id);
+        this.rebuild();
+        this.restoreScroll(offset);
+    }
+
+    private void handleDismissAll() {
+        if (!this.confirmingDismissAll) {
+            this.confirmingDismissAll = true;
+            this.listView.clearArmedDelete();
+            double offset = this.scrollOffset();
+            this.rebuild();
+            this.restoreScroll(offset);
+            return;
+        }
+        this.confirmingDismissAll = false;
         this.manager.dismissAll();
         this.rebuild();
     }
@@ -414,6 +444,8 @@ public final class AlertScreen extends UiScreen {
         if (this.tab == nextTab) {
             return;
         }
+        this.confirmingDismissAll = false;
+        this.listView.clearArmedDelete();
         this.rebuildPreserving(
             nextTab == Tab.Editor ? () -> null : () -> this.tabControl,
             false,
@@ -458,7 +490,9 @@ public final class AlertScreen extends UiScreen {
             this.tabControl.updateLabel(Tab.History, this.tabLabel(Tab.History));
             this.tabControl.select(this.tab);
             if (this.dismissAllButton != null) {
-                this.dismissAllButton.active(this.manager.pendingCount() > 0);
+                boolean hasPending = this.manager.pendingCount() > 0;
+                this.dismissAllButton.active(hasPending);
+                this.dismissAllButton.visible(hasPending);
             }
         }
     }
@@ -516,6 +550,14 @@ public final class AlertScreen extends UiScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape() && (this.confirmingDismissAll || this.listView.hasArmedDelete())) {
+            this.confirmingDismissAll = false;
+            this.listView.clearArmedDelete();
+            double offset = this.scrollOffset();
+            this.rebuild();
+            this.restoreScroll(offset);
+            return true;
+        }
         if (this.tab == Tab.Editor && this.editorView.handleKeyPressed(event)) {
             return true;
         }

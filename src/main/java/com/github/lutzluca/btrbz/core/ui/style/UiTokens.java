@@ -25,17 +25,19 @@ public final class UiTokens {
 
     public static Theme createDefault() {
         var colors = new Colors(
-            // Surfaces (BtrBz Dark: neutral charcoal with zero blue tint)
+            // Surfaces (BtrBz Dark: calm neutral charcoal elevation steps)
             0xF018181A, // panelBackground (94% opaque)
             0xFF18181A, // surface
+            0xFF1E1E22, // surfaceSubtle (sidebars, sub-cards, quote strips)
             0xFF232326, // surfaceRaised
-            0xFF2D2D32, // surfaceHover
-            0xFF2F2F35, // surfaceSelected (neutral raised selection; accent reserved for CTAs/tabs/focus)
+            0xFF2B2B31, // surfaceHover
+            0xFF3A3428, // surfaceSelected (warm charcoal-amber lift, clearly distinct from hover)
             0xFF1C1C1F, // surfaceDisabled
             0xB00B0B0D, // scrim
 
             // Borders & dividers (opaque neutral graphite)
             0xFF3A3A40, // border
+            0xFF2D2D34, // borderSubtle (quiet inner card borders)
             0xFF56565F, // borderHover
             0xFF303037, // divider
             0xFFFFAA00, // focusRing (BtrBz amber accent)
@@ -99,12 +101,14 @@ public final class UiTokens {
     public record Colors(
         int panelBackground,
         int surface,
+        int surfaceSubtle,
         int surfaceRaised,
         int surfaceHover,
         int surfaceSelected,
         int surfaceDisabled,
         int scrim,
         int border,
+        int borderSubtle,
         int borderHover,
         int divider,
         int focusRing,

@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -75,6 +76,7 @@ public final class ItemInfoController implements AutoCloseable {
     private final DoubleSupplier sellTaxPercent;
     private final @Nullable KeyMapping openKey;
     private @Nullable ItemInfoSession session;
+    private @Nullable BiConsumer<Screen, IndexedProduct> openAlert;
 
     public ItemInfoController(
         BazaarData market,
@@ -266,7 +268,8 @@ public final class ItemInfoController implements AutoCloseable {
         if (target != null) {
             this.session.selectTarget(target);
         }
-        GameUtils.setScreen(new ItemInfoScreen(
+        var screenRef = new ItemInfoScreen[1];
+        screenRef[0] = new ItemInfoScreen(
             parent,
             this.market,
             this.npcPricing::items,
@@ -280,8 +283,14 @@ public final class ItemInfoController implements AutoCloseable {
             this.hints.get(),
             this.sellTaxPercent,
             initialSearch,
-            initialTab));
+            initialTab,
+            this.openAlert == null ? null : product -> this.openAlert.accept(screenRef[0], product));
+        GameUtils.setScreen(screenRef[0]);
         return true;
+    }
+
+    public void onOpenAlert(@Nullable BiConsumer<Screen, IndexedProduct> openAlert) {
+        this.openAlert = openAlert;
     }
 
     @Override
