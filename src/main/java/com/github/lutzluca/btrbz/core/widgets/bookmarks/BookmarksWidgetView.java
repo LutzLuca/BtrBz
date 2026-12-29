@@ -27,10 +27,13 @@ import net.minecraft.network.chat.Component;
 final class BookmarksWidgetView implements
     WidgetView<BookmarksWidgetData.Snapshot, BookmarksWidgetConfig, Action>,
     ScrollOffsetView {
+    private static final int ROW_GAP = 1;
+
     private final UiFlow root = BazaarUi.panel(1);
     private final UiFlow expandedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
         .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiLabel expandedCount = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
     private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
         .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
@@ -41,12 +44,14 @@ final class BookmarksWidgetView implements
     private Runnable onToggleCollapse = () -> {};
 
     BookmarksWidgetView() {
-        this.list = new UiKeyedList<>(BazaarBookmarkRowComponent.HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
+        this.list = new UiKeyedList<>(BazaarBookmarkRowComponent.HEIGHT, ROW_GAP, true);
 
         this.expandedHeader.child(WidgetChrome.collapseToggle("Bookmarks", () -> this.onToggleCollapse.run()));
         this.expandedHeader.child(new UiLabel(
             Component.literal("Bookmarks").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));
+        this.expandedHeader.child(BazaarUi.spacer());
+        this.expandedHeader.child(this.expandedCount);
 
         this.collapsedHeader.child(WidgetChrome.expandIcon());
         this.collapsedHeader.child(new UiLabel(
@@ -87,12 +92,13 @@ final class BookmarksWidgetView implements
 
         var bookmarks = sortedBookmarks(data.bookmarks(), config.sort);
         int count = bookmarks.size();
-        this.collapsedCount.text(Component.literal(count == 1 ? "1 item" : count + " items"));
+        var countText = Component.literal(count == 1 ? "1 item" : count + " items");
+        this.expandedCount.text(countText);
+        this.collapsedCount.text(countText);
 
-        int viewportHeight = WidgetLayoutTokens.configuredListViewportHeight(
-            BazaarBookmarkRowComponent.HEIGHT, count, config.visibleRows, true);
-        boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(
-            BazaarBookmarkRowComponent.HEIGHT, count, viewportHeight);
+        int visibleCount = Math.min(count, Math.max(1, config.visibleRows));
+        int viewportHeight = listHeight(BazaarBookmarkRowComponent.HEIGHT, visibleCount);
+        boolean reserveScrollbarSpace = listHeight(BazaarBookmarkRowComponent.HEIGHT, count) > viewportHeight;
         boolean manual = config.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
         boolean canOpen = data.remoteAccessAvailable();
 
@@ -120,6 +126,11 @@ final class BookmarksWidgetView implements
         this.root.setChildren(collapsed
             ? List.of(this.collapsedHeader)
             : List.of(this.expandedHeader, this.list));
+    }
+
+    private static int listHeight(int rowHeight, int rows) {
+        int safeRows = Math.max(0, rows);
+        return Math.max(1, Math.max(1, rowHeight) * safeRows + ROW_GAP * Math.max(0, safeRows - 1));
     }
 
     static List<BookmarksWidgetData.Bookmark> sortedBookmarks(

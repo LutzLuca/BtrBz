@@ -45,10 +45,15 @@ public final class OrderPresetsWidgetData implements WidgetDataSource<OrderPrese
             };
 
             String tooltip = switch (state) {
-                case OrderPresetsComponent.PresetState.Available available ->
-                    preset instanceof OrderPreset.Maximum
-                        ? BazaarWidgetViewData.formatInt(available.resolvedVolume()) + " items"
-                        : preset instanceof OrderPreset.Clipboard ? "Clipboard" : "";
+                case OrderPresetsComponent.PresetState.Available available -> switch (preset) {
+                    case OrderPreset.Maximum _ ->
+                        "Click to enter max (" + BazaarWidgetViewData.formatInt(available.resolvedVolume())
+                            + " items)";
+                    case OrderPreset.Clipboard clipboard ->
+                        "Click to enter clipboard (" + BazaarWidgetViewData.formatInt(clipboard.amount()) + " items)";
+                    case OrderPreset.Fixed fixed ->
+                        "Click to enter " + BazaarWidgetViewData.formatInt(fixed.amount()) + " items";
+                };
                 case OrderPresetsComponent.PresetState.MaximumUnavailable _ -> "Reading order limit...";
                 case OrderPresetsComponent.PresetState.PriceUnavailable _ -> "Price unavailable";
                 case OrderPresetsComponent.PresetState.PurseUnavailable _ -> "Purse unavailable";
@@ -74,10 +79,10 @@ public final class OrderPresetsWidgetData implements WidgetDataSource<OrderPrese
 
     public static Snapshot preview() {
         return new Snapshot(List.of(
-            new Preset(new OrderPreset.Maximum(), "Max", "Use the current maximum", true),
-            new Preset(new OrderPreset.Clipboard(320), "320", "Clipboard", true),
-            new Preset(new OrderPreset.Fixed(64), "64", "", true),
-            new Preset(new OrderPreset.Fixed(1024), "1,024", "", true),
+            new Preset(new OrderPreset.Maximum(), "Max", "Click to enter max (1,280 items)", true),
+            new Preset(new OrderPreset.Clipboard(320), "320", "Click to enter clipboard (320 items)", true),
+            new Preset(new OrderPreset.Fixed(64), "64", "Click to enter 64 items", true),
+            new Preset(new OrderPreset.Fixed(1024), "1,024", "Click to enter 1,024 items", true),
             new Preset(new OrderPreset.Fixed(71680), "71,680", "Insufficient coins", false)));
     }
 

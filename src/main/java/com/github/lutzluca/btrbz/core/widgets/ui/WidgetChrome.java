@@ -12,6 +12,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.ArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
@@ -23,8 +24,8 @@ import org.jetbrains.annotations.Nullable;
 
 public final class WidgetChrome {
     public static final int CORNER_RADIUS = UiTokens.density().panelRadius();
-    public static final int COLLAPSE_TOGGLE_WIDTH = 11;
-    public static final int COLLAPSE_TOGGLE_HEIGHT = 9;
+    public static final int COLLAPSE_TOGGLE_WIDTH = 14;
+    public static final int COLLAPSE_TOGGLE_HEIGHT = 14;
     public static final int COLLAPSE_ICON_SIZE = 7;
     public static final int COLLAPSE_TOGGLE_GAP = 2;
     public static final int COLLAPSE_TOGGLE_RESERVATION = COLLAPSE_TOGGLE_WIDTH + COLLAPSE_TOGGLE_GAP;
@@ -89,7 +90,14 @@ public final class WidgetChrome {
                 this.host.focus(null);
             }
             if (collapsed) {
-                this.tooltip(Component.literal("Expand " + widgetName));
+                var contentTooltip = this.content.tooltip();
+                if (contentTooltip.isEmpty()) {
+                    this.tooltip(Component.literal("Expand " + widgetName));
+                } else {
+                    var combined = new ArrayList<>(contentTooltip);
+                    combined.addAll(WidgetTooltips.wrapped("Click to expand " + widgetName + "."));
+                    this.tooltip(combined);
+                }
             } else {
                 this.tooltip(this.content.tooltip());
             }

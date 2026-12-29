@@ -1,22 +1,28 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
 import com.github.lutzluca.btrbz.compat.mc.InputCompat;
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig;
+import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
+import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
-import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderRowComponent;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -33,13 +39,16 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
 
 final class OrderPresetsWidgetView
     implements WidgetView<OrderPresetsWidgetData.Snapshot, OrderPresetsWidgetConfig, Action> {
     private static final int ROW_HEIGHT = 15;
-    private static final int HEADER_HEIGHT = 13;
+    private static final int ROW_GAP = 2;
+    private static final int HEADER_HEIGHT = 14;
     private static final int PICKER_ARROW_SIZE = 5;
-    private static final int PICKER_ARROW_RESERVATION = PICKER_ARROW_SIZE + 4;
+    private static final int PICKER_ARROW_RESERVATION = PICKER_ARROW_SIZE + 8;
 
     private final UiFlow root = BazaarUi.panel(1);
     private final UiFlow expandedHeaderRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(HEADER_HEIGHT))
@@ -53,7 +62,7 @@ final class OrderPresetsWidgetView
         UiIcons.TRIANGLE_DOWN,
         PICKER_ARROW_SIZE,
         PICKER_ARROW_SIZE,
-        () -> UiTokens.colors().textMuted());
+        () -> UiTokens.colors().textSecondary());
 
     private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
@@ -62,19 +71,24 @@ final class OrderPresetsWidgetView
         Component.literal("Presets").withStyle(UiStyles.heading()),
         UiTokens.colors().textPrimary());
 
-    private final UiKeyedList<String, BazaarOrderRowComponent.BazaarRow, BazaarOrderRowComponent> list;
+    private final UiKeyedList<String, PresetEntry, PresetRowComponent> list;
+    private final UiWrappedLabel emptyHint = new UiWrappedLabel(
+        Component.literal("No usable presets"),
+        UiTokens.colors().textMuted());
+    private boolean hasRows = true;
 
     private Runnable toggleAction = () -> {};
     private Runnable onToggleCollapse = () -> {};
 
     OrderPresetsWidgetView() {
-        this.list = new UiKeyedList<>(ROW_HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
+        this.list = new UiKeyedList<>(ROW_HEIGHT, ROW_GAP, true);
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
 
-        this.headerArrow.sizing(UiSizing.fixed(PICKER_ARROW_SIZE), UiSizing.fixed(WidgetChrome.COLLAPSE_TOGGLE_HEIGHT));
+        this.headerArrow.sizing(UiSizing.fixed(PICKER_ARROW_SIZE), UiSizing.fixed(HEADER_HEIGHT));
 
         this.header = new HeaderToggle(() -> this.toggleAction.run());
         this.header.verticalAlignment(UiAlign.Vertical.CENTER);
+        this.header.padding(UiInsets.both(3, 0));
         this.header.gap(2);
         this.header.child(this.headerLabel);
         this.header.child(UiFlow.spacer());
@@ -85,6 +99,8 @@ final class OrderPresetsWidgetView
 
         this.collapsedHeader.child(WidgetChrome.expandIcon());
         this.collapsedHeader.child(this.collapsedLabel);
+
+        this.emptyHint.margins(UiInsets.both(2, 2));
 
         this.root.setChildren(List.of(this.expandedHeaderRow, this.list));
     }
@@ -111,7 +127,7 @@ final class OrderPresetsWidgetView
 
         var font = Minecraft.getInstance().font;
         int remainingWidth = Math.max(12, config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION);
-        int arrowReserve = pickerAllowed ? PICKER_ARROW_RESERVATION : 0;
+        int arrowReserve = pickerAllowed ? PICKER_ARROW_RESERVATION : 4;
         int maxTitleWidth = Math.max(12, remainingWidth - arrowReserve);
 
         String rawTitle;
@@ -139,10 +155,12 @@ final class OrderPresetsWidgetView
         this.headerArrow.icon(selectingSet ? UiIcons.TRIANGLE_UP : UiIcons.TRIANGLE_DOWN).visible(pickerAllowed);
         this.header.interactive(pickerAllowed);
 
-        var presetsHeading = Component.literal("Presets").withStyle(UiStyles.heading());
-        var collapsedText = font.width(presetsHeading) <= remainingWidth
-            ? presetsHeading
-            : Component.literal("Qty").withStyle(UiStyles.heading());
+        String collapsedRaw = hasCustomGroups && data.activeSetId() != null ? data.activeSetName() : "Presets";
+        var collapsedStyle = hasCustomGroups && data.activeSetId() != null ? UiStyles.action() : UiStyles.heading();
+        var collapsedCandidate = Component.literal(collapsedRaw).withStyle(collapsedStyle);
+        var collapsedText = !hasCustomGroups && font.width(collapsedCandidate) > remainingWidth
+            ? Component.literal("Qty").withStyle(UiStyles.heading())
+            : collapsedCandidate;
         this.collapsedLabel.text(collapsedText).maxWidth(remainingWidth);
 
         if (!hasCustomGroups) {
@@ -168,26 +186,33 @@ final class OrderPresetsWidgetView
         var rows = selectingSet
             ? buildSetPickerRows(data, actions)
             : buildPresetRows(data, config, actions);
+        this.hasRows = !rows.isEmpty();
 
-        int height = WidgetLayoutTokens.listViewportHeight(
-            ROW_HEIGHT, Math.min(config.visibleRows, Math.max(1, rows.size())));
-        boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(ROW_HEIGHT, rows.size(), height);
+        if (this.hasRows) {
+            int height = WidgetLayoutTokens.listViewportHeight(
+                ROW_HEIGHT, Math.min(config.visibleRows, rows.size()));
+            boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(ROW_HEIGHT, rows.size(), height);
 
-        this.list.reconcile(
-            rows,
-            BazaarOrderRowComponent.BazaarRow::id,
-            (row, _) -> new BazaarOrderRowComponent(this.list, row, true, ROW_HEIGHT, reserveScrollbarSpace),
-            (row, item, _) -> row.update(item, true, ROW_HEIGHT, reserveScrollbarSpace),
-            height,
-            true);
+            this.list.reconcile(
+                rows,
+                PresetEntry::id,
+                (row, _) -> new PresetRowComponent(this.list, row, reserveScrollbarSpace),
+                (row, item, _) -> row.update(item, reserveScrollbarSpace),
+                height,
+                true);
+        }
     }
 
     @Override
     public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
         this.onToggleCollapse = onToggleCollapse;
-        this.root.setChildren(collapsed
-            ? List.of(this.collapsedHeader)
-            : List.of(this.expandedHeaderRow, this.list));
+        if (collapsed) {
+            this.root.setChildren(List.of(this.collapsedHeader));
+        } else if (this.hasRows) {
+            this.root.setChildren(List.of(this.expandedHeaderRow, this.list));
+        } else {
+            this.root.setChildren(List.of(this.expandedHeaderRow, this.emptyHint));
+        }
     }
 
     private static List<Integer> findActiveVolumes(OrderPresetsWidgetData.Snapshot data) {
@@ -208,11 +233,11 @@ final class OrderPresetsWidgetView
             .collect(Collectors.joining(", "));
     }
 
-    private static List<BazaarOrderRowComponent.BazaarRow> buildSetPickerRows(
+    private static List<PresetEntry> buildSetPickerRows(
         OrderPresetsWidgetData.Snapshot data,
         Consumer<Action> actions
     ) {
-        var rows = new ArrayList<BazaarOrderRowComponent.BazaarRow>();
+        var rows = new ArrayList<PresetEntry>();
         String productId = data.productId();
         if (productId == null) {
             return rows;
@@ -221,7 +246,6 @@ final class OrderPresetsWidgetView
             boolean active = Objects.equals(data.activeSetId(), option.setId());
             String id = option.setId() == null ? "set-default" : "set-custom-" + option.setId();
             var style = active ? UiStyles.action() : UiStyles.label();
-            String label = active ? "✓ " + option.name() : option.name();
             String actionNote = active
                 ? "Currently active (click to close)"
                 : option.setId() == null
@@ -231,27 +255,25 @@ final class OrderPresetsWidgetView
                 Component.literal(option.name()).withStyle(UiStyles.heading()),
                 Component.literal(formatVolumesPreview(option.volumes())).withStyle(UiStyles.muted()),
                 Component.literal(actionNote).withStyle(active ? UiStyles.muted() : UiStyles.action()));
-            rows.add(new BazaarOrderRowComponent.BazaarRow(
+            rows.add(new PresetEntry(
                 id,
-                Component.literal(label).withStyle(style),
-                "",
-                "",
-                UiTokens.colors().textMuted(),
-                0,
+                Component.literal(option.name()).withStyle(style),
+                active ? UiIcons.CHECK : null,
+                UiTokens.colors().accent(),
+                true,
+                active,
                 tooltip,
-                _ -> actions.accept(new Action.Assign(productId, data.scope(), option.setId())),
-                false,
-                0));
+                () -> actions.accept(new Action.Assign(productId, data.scope(), option.setId()))));
         }
         return rows;
     }
 
-    private static List<BazaarOrderRowComponent.BazaarRow> buildPresetRows(
+    private static List<PresetEntry> buildPresetRows(
         OrderPresetsWidgetData.Snapshot data,
         OrderPresetsWidgetConfig config,
         Consumer<Action> actions
     ) {
-        var rows = new ArrayList<BazaarOrderRowComponent.BazaarRow>();
+        var rows = new ArrayList<PresetEntry>();
 
         for (var preset : data.presets()) {
             if (preset.preset() instanceof OrderPreset.Clipboard && !config.clipboard) {
@@ -266,23 +288,23 @@ final class OrderPresetsWidgetView
                 ? List.of(Component.literal(preset.tooltip()))
                 : List.of();
 
-            Consumer<Boolean> click = preset.available()
-                ? _ -> actions.accept(new Action.Apply(preset.preset()))
+            Runnable click = preset.available()
+                ? () -> actions.accept(new Action.Apply(preset.preset()))
                 : null;
 
             var labelStyle = presetStyle(preset);
+            UiDrawableIcon leadingIcon = preset.preset() instanceof OrderPreset.Clipboard ? UiIcons.CLIPBOARD : null;
+            int iconColor = preset.available() ? UiTokens.colors().accent() : UiTokens.colors().textMuted();
 
-            rows.add(new BazaarOrderRowComponent.BazaarRow(
+            rows.add(new PresetEntry(
                 rowId(preset),
                 Component.literal(preset.label()).withStyle(labelStyle),
-                "",
-                "",
-                UiTokens.colors().textMuted(),
-                0,
-                tooltip,
-                click,
+                leadingIcon,
+                iconColor,
+                preset.available(),
                 false,
-                0));
+                tooltip,
+                click));
         }
 
         return rows;
@@ -305,6 +327,113 @@ final class OrderPresetsWidgetView
             case OrderPreset.Clipboard _ -> "clipboard";
             case OrderPreset.Fixed fixed -> "fixed-" + fixed.amount();
         };
+    }
+
+    private record PresetEntry(
+        String id,
+        Component label,
+        @Nullable UiDrawableIcon leadingIcon,
+        int iconColor,
+        boolean enabled,
+        boolean selected,
+        List<Component> tooltip,
+        @Nullable Runnable onClick
+    ) {}
+
+    private static final class PresetRowComponent extends UiNode {
+        private static final int ICON_SIZE = 7;
+        private static final int ICON_GAP = 3;
+
+        private final UiKeyedList<String, PresetEntry, PresetRowComponent> list;
+        private final TextCompat.RetainedLine retained = new TextCompat.RetainedLine();
+        private PresetEntry entry;
+        private boolean reserveScrollbarSpace;
+        private @Nullable FormattedCharSequence cachedLabel;
+        private int cachedWidth = -1;
+        private long cachedRevision = -1;
+
+        private PresetRowComponent(
+            UiKeyedList<String, PresetEntry, PresetRowComponent> list,
+            PresetEntry entry,
+            boolean reserveScrollbarSpace
+        ) {
+            this.list = list;
+            this.sizing(UiSizing.fill(100), UiSizing.fixed(ROW_HEIGHT));
+            this.update(entry, reserveScrollbarSpace);
+        }
+
+        private void update(PresetEntry entry, boolean reserveScrollbarSpace) {
+            boolean changed = this.entry == null
+                || !this.entry.label().equals(entry.label())
+                || this.entry.leadingIcon() != entry.leadingIcon()
+                || this.reserveScrollbarSpace != reserveScrollbarSpace;
+            this.entry = entry;
+            this.reserveScrollbarSpace = reserveScrollbarSpace;
+            this.cursor(entry.onClick() != null ? CursorTypes.POINTING_HAND : null);
+            this.tooltip(entry.tooltip().isEmpty() ? List.of() : WidgetTooltips.wrapped(entry.tooltip()));
+            if (changed) {
+                this.cachedLabel = null;
+            }
+        }
+
+        @Override
+        public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
+            if (this.entry.onClick() != null && InputCompat.isPrimaryClick(event) && !this.list.scrollbarCaptured()) {
+                this.entry.onClick().run();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean shouldDrawTooltip(double mouseX, double mouseY) {
+            return !this.list.scrollbarCaptured() && super.shouldDrawTooltip(mouseX, mouseY);
+        }
+
+        @Override
+        public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
+            if (!this.visible) {
+                return;
+            }
+            var colors = UiTokens.colors();
+            int rightMargin = this.reserveScrollbarSpace
+                ? WidgetLayoutTokens.SCROLLBAR_THICKNESS + WidgetLayoutTokens.SCROLLBAR_CONTENT_GAP : 0;
+            int boxW = Math.max(1, this.width - rightMargin);
+            boolean hovered = this.entry.onClick() != null
+                && !this.list.scrollbarCaptured()
+                && this.isInBoundingBox(mouseX, mouseY);
+
+            int fill = !this.entry.enabled()
+                ? colors.surfaceDisabled()
+                : this.entry.selected()
+                    ? colors.surfaceSelected()
+                    : hovered ? colors.surfaceHover() : colors.surfaceRaised();
+            int border = this.entry.selected()
+                ? colors.accent()
+                : hovered ? colors.borderHover() : colors.border();
+
+            UiKitSurfaces.drawBorderedRoundedRect(graphics, this.x, this.y, boxW, this.height, fill, border, 2);
+
+            int textLeft = this.x + 4;
+            int textRight = this.x + boxW - 4;
+            if (this.entry.leadingIcon() != null) {
+                int iconY = this.y + (this.height - ICON_SIZE) / 2;
+                this.entry.leadingIcon().draw(graphics, textLeft, iconY, ICON_SIZE, this.entry.iconColor());
+                textLeft += ICON_SIZE + ICON_GAP;
+            }
+
+            var font = Minecraft.getInstance().font;
+            int available = Math.max(1, textRight - textLeft);
+            long revision = TextRenderRevision.current();
+            if (this.cachedLabel == null || this.cachedWidth != available || this.cachedRevision != revision) {
+                this.cachedLabel = UiText.ellipsize(this.entry.label(), available);
+                this.cachedWidth = available;
+                this.cachedRevision = revision;
+            }
+            int textY = this.y + (this.height - font.lineHeight) / 2;
+            int color = this.entry.enabled() ? colors.textPrimary() : colors.textDisabled();
+            this.retained.draw(graphics, font, this.cachedLabel, textLeft, textY, color, false);
+        }
     }
 
     private static final class HeaderToggle extends UiFlow {
@@ -346,8 +475,13 @@ final class OrderPresetsWidgetView
 
         @Override
         public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
-            if (this.interactive && (this.isInBoundingBox(mouseX, mouseY) || this.isFocused())) {
-                graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
+            if (this.interactive) {
+                var colors = UiTokens.colors();
+                boolean active = this.isInBoundingBox(mouseX, mouseY) || this.isFocused();
+                int fill = active ? colors.surfaceHover() : colors.surfaceRaised();
+                int border = active ? colors.borderHover() : colors.border();
+                UiKitSurfaces.drawBorderedRoundedRect(
+                    graphics, this.x, this.y, this.width, this.height, fill, border, 2);
             }
             super.draw(graphics, mouseX, mouseY, partialTick, delta);
         }

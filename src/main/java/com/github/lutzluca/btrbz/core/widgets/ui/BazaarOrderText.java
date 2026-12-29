@@ -53,13 +53,18 @@ public final class BazaarOrderText {
         List<Component> marketCandidates
     ) {
         var side = Component.literal(orderSide.label());
-        var status = Component.literal(orderStatus.label()).withStyle(ChatFormatting.BOLD);
+        var status = orderStatus == BazaarWidgetViewData.OrderStatus.Undercut
+            ? Component.literal(orderStatus.label()).withStyle(ChatFormatting.BOLD)
+            : Component.literal(orderStatus.label());
         int sideX = right - font.width(side);
         int statusX = sideX - WidgetLayoutTokens.ORDER_TEXT_GAP - font.width(status);
 
-        var productText = UiText.ellipsize(
-            productName,
-            Math.max(0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft));
+        int maxNameWidth = Math.max(0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft);
+        var displayName = productName;
+        if (font.width(displayName) > maxNameWidth && displayName.getString().startsWith("Enchanted ")) {
+            displayName = UiStyles.productName(displayName, true);
+        }
+        var productText = UiText.ellipsize(displayName, maxNameWidth);
 
         FormattedCharSequence identityText = null;
         FormattedCharSequence marketText = null;

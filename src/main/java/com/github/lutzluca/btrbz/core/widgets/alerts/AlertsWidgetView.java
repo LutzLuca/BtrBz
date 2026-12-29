@@ -54,7 +54,7 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     private Runnable onToggleCollapse = () -> {};
 
     AlertsWidgetView() {
-        var bellIcon = UiIconView.of(UiIcons.BELL, 7);
+        var bellIcon = UiIconView.tinted(UiIcons.BELL, 7, 7, () -> UiTokens.colors().textSecondary());
         bellIcon.margins(UiInsets.of(0, 0, 1, 2));
         this.collapsedHeader.child(WidgetChrome.expandIcon());
         this.collapsedHeader.child(bellIcon);
@@ -78,24 +78,31 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         Consumer<Action> actions
     ) {
         var font = Minecraft.getInstance().font;
-        var label = Component.literal("Alerts").withStyle(UiStyles.heading())
-            .append(Component.literal(" " + data.entries().size()).withStyle(UiStyles.muted()));
-        int headerWidth = WidgetChrome.COLLAPSE_TOGGLE_RESERVATION + 7 + 4 + font.width(label) + 10;
+        var title = Component.literal("Alerts").withStyle(UiStyles.heading());
+        var countText = Component.literal(Integer.toString(data.entries().size()));
+        int headerWidth = WidgetChrome.COLLAPSE_TOGGLE_RESERVATION + 7 + 6 + font.width(title)
+            + font.width(countText) + 12;
         int width = Math.max(headerWidth, Math.max(100, config.contentWidth));
         this.root.horizontalSizing(UiSizing.fixed(width));
-        this.collapsedCount.text(Component.literal(Integer.toString(data.entries().size())));
+        this.collapsedCount.text(countText);
 
         var children = new ArrayList<UiNode>();
         var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
         header.child(WidgetChrome.collapseToggle("Alerts", () -> this.onToggleCollapse.run()));
-        header.child(UiKitButton.compactIcon(
-            UiIcons.BELL,
-            7,
-            label,
-            Component.literal("Open Inbox"),
-            () -> actions.accept(new Action.Inbox())));
+        var inboxLink = new Link(
+            Math.max(1, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION),
+            () -> actions.accept(new Action.Inbox()));
+        inboxLink.gap(3);
+        var bell = UiIconView.tinted(UiIcons.BELL, 7, 7, () -> UiTokens.colors().textSecondary());
+        bell.margins(UiInsets.of(0, 0, 1, 0));
+        inboxLink.child(bell);
+        inboxLink.child(new UiLabel(title, UiTokens.colors().textPrimary()));
+        inboxLink.child(BazaarUi.spacer());
+        inboxLink.child(new UiLabel(countText, UiTokens.colors().textMuted()));
+        inboxLink.tooltip(WidgetTooltips.wrapped("Click to open Alerts Inbox"));
+        header.child(inboxLink);
         children.add(header);
 
         for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
@@ -122,14 +129,15 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
             line.child(item);
 
             var dismiss = UiKitButton.compactIcon(
-                UiIcons.CHECK,
+                UiIcons.CLOSE,
                 7,
-                Component.literal("Dismiss alert. Move to History and stop reminders."),
+                Component.literal("Dismiss alert"),
                 () -> actions.accept(new Action.Dismiss(entry.id())));
+            dismiss.sizing(UiSizing.fixed(14), UiSizing.fixed(14));
             dismiss.tooltip(WidgetTooltips.wrapped(List.of(
                 Component.literal("Dismiss alert for ").append(name),
                 condition,
-                Component.literal("Move to History and stop reminders"))));
+                Component.literal("Moves to History and stops reminders").withStyle(UiStyles.muted()))));
             line.child(dismiss);
             children.add(line);
         }

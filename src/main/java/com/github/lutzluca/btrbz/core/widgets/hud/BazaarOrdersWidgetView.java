@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.widgets.hud;
 
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
@@ -31,6 +32,7 @@ public final class BazaarOrdersWidgetView
 
     private final Detailed detailed = new Detailed();
     private final Counts counts = new Counts();
+    private final UiDivider hintDivider = new UiDivider();
     private final UiLabel toggleHint = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
     private final Supplier<Component> toggleKeyLabel;
 
@@ -66,6 +68,7 @@ public final class BazaarOrdersWidgetView
             this.toggleHint.text(Component.translatable(
                 "text.btrbz.bazaar_orders_hud_hint",
                 this.toggleKeyLabel.get()));
+            children.add(this.hintDivider);
             children.add(this.toggleHint);
         }
 
@@ -82,6 +85,7 @@ public final class BazaarOrdersWidgetView
         private final UiFlow rows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
         private final RetainedRows<TrackedOrderId, BazaarHudOrderRowComponent> retainedRows = new RetainedRows<>();
 
+        private final UiDivider overflowDivider = new UiDivider();
         private final Overflow overflow = new Overflow();
 
         private Detailed() {
@@ -123,6 +127,7 @@ public final class BazaarOrdersWidgetView
 
             if (data.orders().size() > visible) {
                 this.overflow.update(data.orders().subList(visible, data.orders().size()));
+                children.add(this.overflowDivider);
                 children.add(this.overflow.root);
             }
             this.root.setChildren(children);
@@ -262,7 +267,7 @@ public final class BazaarOrdersWidgetView
 
         private StatusCount(UiDrawableIcon icon) {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.root.gap(2);
+            this.root.gap(3);
             this.count.margins(UiInsets.of(1, 0, 0, 0));
             this.root.child(UiIconView.of(icon, 9));
             this.root.child(this.count);

@@ -5,7 +5,7 @@ import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 
 public final class OrderPresetsWidgetConfig {
     public WidgetFrameConfig frame = new WidgetFrameConfig(
-        WidgetPlacement.topLeft(0.642, 0.30),
+        WidgetPlacement.topLeft(0.29, 0.31),
         "sign",
         WidgetPlacement.topLeft(0.60, 0.183));
     public int contentWidth = 64;

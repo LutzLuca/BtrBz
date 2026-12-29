@@ -37,6 +37,7 @@ public final class UiIcons {
     public static final UiDrawableIcon EDIT = UiIcons::drawSliders;
     public static final UiDrawableIcon EYE = UiIcons::drawEye;
     public static final UiDrawableIcon EYE_OFF = UiIcons::drawEyeOff;
+    public static final UiDrawableIcon CLIPBOARD = UiIcons::drawClipboard;
 
     private static final String[] EYE_MASK = {
         ".........",
@@ -259,6 +260,20 @@ public final class UiIcons {
         graphics.fill(ox + 5, oy + 3, ox + 6, oy + 4, ink);
         graphics.fill(ox + 4, oy + 4, ox + 5, oy + 5, ink);
         graphics.fill(ox + 4, oy + 6, ox + 5, oy + 7, ink);
+    }
+
+    private static final String[] CLIPBOARD_MASK = {
+        "..###..",
+        ".#...#.",
+        ".#.###.",
+        ".#...#.",
+        ".#.###.",
+        ".#...#.",
+        ".#####.",
+    };
+
+    private static void drawClipboard(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
+        drawMask(graphics, x + (size - 7) / 2, y + (size - 7) / 2, CLIPBOARD_MASK, color);
     }
 
     private static void drawEye(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {

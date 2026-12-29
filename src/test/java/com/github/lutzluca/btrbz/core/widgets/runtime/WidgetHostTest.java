@@ -278,7 +278,7 @@ final class WidgetHostTest {
 
         var expanded = harness.host.prepareFrame(canvas, options, null).getFirst();
         Assertions.assertEquals(92, expanded.logicalWidth());
-        Assertions.assertEquals(130, expanded.logicalHeight());
+        Assertions.assertEquals(121 + WidgetChrome.COLLAPSE_TOGGLE_HEIGHT, expanded.logicalHeight());
         Assertions.assertEquals(canvas.width(), expanded.bounds().x() + expanded.bounds().width());
         Assertions.assertEquals(canvas.height(), expanded.bounds().y() + expanded.bounds().height());
 
@@ -328,7 +328,7 @@ final class WidgetHostTest {
         Assertions.assertEquals(3, harness.saveCalls.get());
 
         var reExpanded = harness.host.prepareFrame(canvas, options, null).getFirst();
-        Assertions.assertEquals(130, reExpanded.logicalHeight());
+        Assertions.assertEquals(121 + WidgetChrome.COLLAPSE_TOGGLE_HEIGHT, reExpanded.logicalHeight());
         Assertions.assertEquals(movedCollapsed.bounds().x(), reExpanded.bounds().x());
         Assertions.assertEquals(movedCollapsed.bounds().y(), reExpanded.bounds().y());
 

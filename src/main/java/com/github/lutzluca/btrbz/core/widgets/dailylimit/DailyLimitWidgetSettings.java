@@ -9,6 +9,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetConfigHandle;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetSettingsPanel;
@@ -50,7 +51,20 @@ public final class DailyLimitWidgetSettings {
                 + "Hypixel does not expose your daily limit or remaining balance in-game or via keyless API, "
                 + "and Community Shop upgrades do not increase it."));
 
+        var feedback = new UiWrappedLabel(Component.empty(), UiTokens.colors().error());
+        feedback.visible(false);
+
         var refreshRef = new Runnable[1];
+        var revert = UiKitButton.subtle("Revert invalid limit", () -> {
+            limit.invalid(false);
+            feedback.visible(false);
+            if (refreshRef[0] != null) {
+                refreshRef[0].run();
+            }
+        });
+        revert.sizing(UiSizing.fill(100), UiSizing.fixed(18));
+        revert.visible(false);
+
         var useShared = UiKitButton.text("Use shared default", () -> {
             if (capturedScope instanceof Scope.Verified verified
                 && profileConfig.scope().equals(capturedScope)
@@ -69,7 +83,10 @@ public final class DailyLimitWidgetSettings {
                 && profileConfig.isOverridden(verified.profileId(), Domain.DailyLimit);
             scopeLabel.text(Component.literal(scopeText(profileConfig, capturedScope, overridden)));
             limit.editable(writable);
+            limit.invalid(false);
             limit.value(formatLimit(profileConfig.effectiveDailyLimit()));
+            feedback.visible(false);
+            revert.visible(false);
             useShared.visible(overridden && writable);
             useShared.active(overridden && writable);
         };
@@ -77,25 +94,49 @@ public final class DailyLimitWidgetSettings {
 
         Runnable commit = () -> {
             String raw = limit.value();
-            if (!raw.isBlank()) {
-                var parsed = parseLimit(raw);
-                if (parsed.isPresent()) {
-                    var result = profileConfig.setDailyLimitFor(capturedScope, parsed.getAsLong());
-                    if (result.applied()) {
-                        binding.invalidate("daily coin limit changed");
-                    }
-                }
+            if (raw.isBlank()) {
+                limit.invalid(true);
+                feedback.text(Component.literal("Enter a positive coin amount (e.g. 15b, 500m, or 15,000,000,000)."));
+                feedback.visible(true);
+                revert.visible(true);
+                return;
             }
-            limit.invalid(false);
+            var parsed = parseLimit(raw);
+            if (parsed.isEmpty()) {
+                limit.invalid(true);
+                feedback
+                    .text(Component.literal("Invalid limit. Use a positive number with optional k, m, or b suffix."));
+                feedback.visible(true);
+                revert.visible(true);
+                return;
+            }
+            var result = profileConfig.setDailyLimitFor(capturedScope, parsed.getAsLong());
+            if (result.applied()) {
+                binding.invalidate("daily coin limit changed");
+            }
             refreshScopeUi.run();
         };
 
-        limit.onChanged(text -> limit.invalid(!text.isBlank() && parseLimit(text).isEmpty()));
+        limit.onChanged(text -> {
+            boolean invalid = !text.isBlank() && parseLimit(text).isEmpty();
+            limit.invalid(invalid);
+            if (invalid) {
+                feedback
+                    .text(Component.literal("Invalid limit. Use a positive number with optional k, m, or b suffix."));
+                feedback.visible(true);
+                revert.visible(true);
+            } else {
+                feedback.visible(false);
+                revert.visible(false);
+            }
+        });
         limit.onBlur(commit);
         limit.onSubmit(commit);
 
         refreshScopeUi.run();
         panel.child(limit);
+        panel.child(feedback);
+        panel.child(revert);
         panel.child(useShared);
 
         return panel;
