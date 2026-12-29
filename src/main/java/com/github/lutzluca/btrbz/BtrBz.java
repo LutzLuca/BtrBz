@@ -464,7 +464,6 @@ public class BtrBz implements ClientModInitializer {
             this.alertManager,
             this.bazaarData,
             () -> configStore.config().widgets.alerts,
-            configStore::save,
             () -> this.scheduleAlertScreen(AlertScreen::openInbox),
             productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
             this.boosterCookieTracker::allowsRemoteAccess,

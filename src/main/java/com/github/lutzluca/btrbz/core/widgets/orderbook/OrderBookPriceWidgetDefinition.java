@@ -52,6 +52,7 @@ public final class OrderBookPriceWidgetDefinition {
             })
             .settingsPanel(OrderBookPriceWidgetDefinition::settingsPanel)
             .minSize(WidgetLayoutTokens.panelWidth(118), 48)
+            .collapsible()
             .build();
     }
 

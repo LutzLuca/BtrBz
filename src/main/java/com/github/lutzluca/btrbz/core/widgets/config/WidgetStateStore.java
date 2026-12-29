@@ -215,6 +215,26 @@ public final class WidgetStateStore {
         this.invalidate(definition, "widget enablement changed");
     }
 
+    public boolean isCollapsed(WidgetDefinition<?, ?, ?> definition) {
+        return definition.isCollapsible() && this.frameFor(definition).collapsed;
+    }
+
+    public void setCollapsed(WidgetDefinition<?, ?, ?> definition, boolean collapsed) {
+        if (!definition.isCollapsible()) {
+            return;
+        }
+        var frame = this.frameFor(definition);
+        if (frame.collapsed == collapsed) {
+            return;
+        }
+        frame.collapsed = collapsed;
+        this.invalidate(definition, "widget collapsed state changed");
+    }
+
+    public void toggleCollapsed(WidgetDefinition<?, ?, ?> definition) {
+        this.setCollapsed(definition, !this.isCollapsed(definition));
+    }
+
     public void setPlacement(
         WidgetDefinition<?, ?, ?> definition,
         String profile,
@@ -281,6 +301,7 @@ public final class WidgetStateStore {
         var target = this.frameFor(definition);
 
         target.enabled = source.enabled;
+        target.collapsed = source.collapsed;
         target.placements.clear();
         target.placements.putAll(source.placements);
         target.overrideScale = source.overrideScale;
@@ -313,6 +334,7 @@ public final class WidgetStateStore {
             "default", WidgetPlacement.fromAbsolute(0, 0, 1, 1, 1, 1));
         var copy = new WidgetFrameConfig(defaultPlacement);
         copy.enabled = source.enabled;
+        copy.collapsed = source.collapsed;
         copy.placements = new LinkedHashMap<>(source.placements);
         copy.overrideScale = source.overrideScale;
         copy.scale = source.scale;

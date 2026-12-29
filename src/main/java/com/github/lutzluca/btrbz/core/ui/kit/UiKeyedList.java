@@ -210,6 +210,12 @@ public final class UiKeyedList<K, T, R extends UiNode> extends UiNode {
     }
 
     @Override
+    public void detach() {
+        this.drag = null;
+        super.detach();
+    }
+
+    @Override
     public boolean onMouseUp(MouseButtonEvent event) {
         if (this.drag == null) {
             return false;

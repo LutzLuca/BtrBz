@@ -8,7 +8,7 @@ public final class OrderPresetsWidgetConfig {
         WidgetPlacement.topLeft(0.642, 0.30),
         "sign",
         WidgetPlacement.topLeft(0.60, 0.183));
-    public int contentWidth = 50;
+    public int contentWidth = 64;
     public int visibleRows = 5;
     public boolean clipboard = true;
     public boolean showDisabled = false;

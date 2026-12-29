@@ -61,6 +61,13 @@ public final class UiStoryRegistry {
                 UiStory.Category.Widgets,
                 widget.getDisplayName(),
                 parent -> StorySurfaces.widget(widget, PREVIEW_RUNTIME, parent)));
+            if (widget.isCollapsible()) {
+                stories.add(new UiStory(
+                    "widget-collapsed/" + slug,
+                    UiStory.Category.Widgets,
+                    widget.getDisplayName() + " (Collapsed)",
+                    parent -> StorySurfaces.widget(widget, true, PREVIEW_RUNTIME, parent)));
+            }
         }
 
         for (var spec : WidgetScenarios.SPECIFIC) {

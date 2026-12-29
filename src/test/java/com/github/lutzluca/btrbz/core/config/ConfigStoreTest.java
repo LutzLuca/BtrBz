@@ -97,6 +97,26 @@ class ConfigStoreTest {
         }
 
         @Test
+        void widgetFrameCollapsedStatePersistsAcrossReloads() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("widget-collapsed.json");
+
+            var store = new ConfigStore(path);
+            Assertions.assertTrue(store.load());
+            Assertions.assertFalse(store.config().widgets.bookmarks.frame.collapsed);
+            Assertions.assertFalse(store.config().widgets.orderBookPrice.frame.collapsed);
+
+            store.config().widgets.bookmarks.frame.collapsed = true;
+            store.config().widgets.orderBookPrice.frame.collapsed = true;
+            store.save();
+
+            var reloaded = new ConfigStore(path);
+            Assertions.assertTrue(reloaded.load());
+            Assertions.assertTrue(reloaded.config().widgets.bookmarks.frame.collapsed);
+            Assertions.assertTrue(reloaded.config().widgets.orderBookPrice.frame.collapsed);
+            Assertions.assertFalse(reloaded.config().widgets.trackedOrders.frame.collapsed);
+        }
+
+        @Test
         void alertEditsAndDeletionPersistThroughTheManager() {
             var path = ConfigStoreTest.this.tempDir.resolve("alert-editor.json");
             var store = new ConfigStore(path);

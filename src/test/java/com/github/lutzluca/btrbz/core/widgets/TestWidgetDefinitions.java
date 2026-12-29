@@ -18,6 +18,11 @@ public final class TestWidgetDefinitions {
         return stub(id, _ -> true);
     }
 
+    public static WidgetDefinition<Object, WidgetFrameConfig, Void> collapsibleStub(String id) {
+        var frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0, 0));
+        return stub(id, () -> frame, _ -> true, true);
+    }
+
     public static WidgetDefinition<Object, WidgetFrameConfig, Void> stub(
         String id,
         Predicate<WidgetSession> supports
@@ -31,6 +36,15 @@ public final class TestWidgetDefinitions {
         Supplier<WidgetFrameConfig> frameSupplier,
         Predicate<WidgetSession> supports
     ) {
+        return stub(id, frameSupplier, supports, false);
+    }
+
+    private static WidgetDefinition<Object, WidgetFrameConfig, Void> stub(
+        String id,
+        Supplier<WidgetFrameConfig> frameSupplier,
+        Predicate<WidgetSession> supports,
+        boolean collapsible
+    ) {
         var widgetId = WidgetId.parse(id);
         var handle = new WidgetConfigHandle<>(
             widgetId,
@@ -38,7 +52,7 @@ public final class TestWidgetDefinitions {
             () -> new WidgetFrameConfig(WidgetPlacement.topLeft(0, 0)),
             frame -> frame,
             (_, _) -> {});
-        return WidgetDefinition.<Object, WidgetFrameConfig, Void>builder(widgetId, id)
+        var builder = WidgetDefinition.<Object, WidgetFrameConfig, Void>builder(widgetId, id)
             .config(handle)
             .supports(supports)
             .data(constantSource(new Object()))
@@ -46,8 +60,11 @@ public final class TestWidgetDefinitions {
             .viewFactory(() -> {
                 throw new UnsupportedOperationException("No view configured for test stub " + id);
             })
-            .actionHandler((_, _) -> {})
-            .build();
+            .actionHandler((_, _) -> {});
+        if (collapsible) {
+            builder.collapsible();
+        }
+        return builder.build();
     }
 
     public static <D> WidgetDataSource<D> constantSource(D value) {

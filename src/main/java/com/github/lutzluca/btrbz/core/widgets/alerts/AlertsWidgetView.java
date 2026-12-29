@@ -7,8 +7,11 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
+import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
+import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
@@ -17,6 +20,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.alerts.AlertsWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -39,7 +43,27 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
     private static final int MAX_ROWS = 3;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd MMM, HH:mm", Locale.ENGLISH)
         .withZone(ZoneId.systemDefault());
+
     private final UiFlow root = BazaarUi.panel(1);
+    private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiLabel collapsedCount = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
+
+    private List<UiNode> expandedChildren = List.of();
+    private Runnable onToggleCollapse = () -> {};
+
+    AlertsWidgetView() {
+        var bellIcon = UiIconView.of(UiIcons.BELL, 7);
+        bellIcon.margins(UiInsets.of(0, 0, 1, 2));
+        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(bellIcon);
+        this.collapsedHeader.child(new UiLabel(
+            Component.literal("Alerts").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+        this.collapsedHeader.child(BazaarUi.spacer());
+        this.collapsedHeader.child(this.collapsedCount);
+    }
 
     @Override
     public UiNode root() {
@@ -56,19 +80,16 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
         var font = Minecraft.getInstance().font;
         var label = Component.literal("Alerts").withStyle(UiStyles.heading())
             .append(Component.literal(" " + data.entries().size()).withStyle(UiStyles.muted()));
-        int headerWidth = 14 + 3 + 7 + 4 + font.width(label) + 10;
-        int width = config.collapsed
-            ? headerWidth
-            : Math.max(headerWidth, Math.max(100, config.contentWidth));
+        int headerWidth = WidgetChrome.COLLAPSE_TOGGLE_RESERVATION + 7 + 4 + font.width(label) + 10;
+        int width = Math.max(headerWidth, Math.max(100, config.contentWidth));
         this.root.horizontalSizing(UiSizing.fixed(width));
+        this.collapsedCount.text(Component.literal(Integer.toString(data.entries().size())));
 
         var children = new ArrayList<UiNode>();
-        var header = BazaarUi.line();
-        header.child(UiKitButton.compactIcon(
-            config.collapsed ? UiIcons.CHEVRON_RIGHT : UiIcons.CHEVRON_DOWN,
-            7,
-            Component.literal(config.collapsed ? "Expand alerts" : "Collapse alerts"),
-            () -> actions.accept(new Action.Toggle())));
+        var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+        header.child(WidgetChrome.collapseToggle("Alerts", () -> this.onToggleCollapse.run()));
         header.child(UiKitButton.compactIcon(
             UiIcons.BELL,
             7,
@@ -77,53 +98,57 @@ final class AlertsWidgetView implements WidgetView<AlertsWidgetData.Snapshot, Al
             () -> actions.accept(new Action.Inbox())));
         children.add(header);
 
-        if (!config.collapsed) {
-            for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
-                var name = UiStyles.productName(entry.nativeName(), false);
-                var condition = AlertNotice.conditionText(entry.condition());
-                var line = BazaarUi.line();
-                boolean current = session.inBazaarMenu(BazaarMenuType.Item)
-                    && session.product().map(product -> product.productId().equals(entry.productId()))
-                        .orElse(false);
-                boolean canOpen = entry.canTradeOnBazaar() && data.remoteAccessAvailable() && !current;
-                var item = new Link(
-                    width - 17,
-                    canOpen ? () -> actions.accept(new Action.Open(entry.id())) : null);
-                item.gap(3);
-                item.child(new UiItem(entry.stack(), 12));
-                item.child(new Text(name, width - 32));
-                item.tooltip(WidgetTooltips.wrapped(tooltip(
-                    entry, name, condition, current, data.remoteAccessAvailable())));
-                if (current) {
-                    item.surface((graphics, node) -> graphics.fill(
-                        node.x(), node.y(), node.x() + node.width(), node.y() + node.height(),
-                        UiTokens.colors().rowSelected()));
-                }
-                line.child(item);
-
-                var dismiss = UiKitButton.compactIcon(
-                    UiIcons.CHECK,
-                    7,
-                    Component.literal("Dismiss alert. Move to History and stop reminders."),
-                    () -> actions.accept(new Action.Dismiss(entry.id())));
-                dismiss.tooltip(WidgetTooltips.wrapped(List.of(
-                    Component.literal("Dismiss alert for ").append(name),
-                    condition,
-                    Component.literal("Move to History and stop reminders"))));
-                line.child(dismiss);
-                children.add(line);
+        for (var entry : data.entries().stream().limit(MAX_ROWS).toList()) {
+            var name = UiStyles.productName(entry.nativeName(), false);
+            var condition = AlertNotice.conditionText(entry.condition());
+            var line = BazaarUi.line();
+            boolean current = session.inBazaarMenu(BazaarMenuType.Item)
+                && session.product().map(product -> product.productId().equals(entry.productId()))
+                    .orElse(false);
+            boolean canOpen = entry.canTradeOnBazaar() && data.remoteAccessAvailable() && !current;
+            var item = new Link(
+                width - 17,
+                canOpen ? () -> actions.accept(new Action.Open(entry.id())) : null);
+            item.gap(3);
+            item.child(new UiItem(entry.stack(), 12));
+            item.child(new Text(name, width - 32));
+            item.tooltip(WidgetTooltips.wrapped(tooltip(
+                entry, name, condition, current, data.remoteAccessAvailable())));
+            if (current) {
+                item.surface((graphics, node) -> graphics.fill(
+                    node.x(), node.y(), node.x() + node.width(), node.y() + node.height(),
+                    UiTokens.colors().rowSelected()));
             }
+            line.child(item);
 
-            if (data.entries().size() > MAX_ROWS) {
-                var more = new Link(width, () -> actions.accept(new Action.Inbox()));
-                more.child(new Text(Component.literal("+" + (data.entries().size() - MAX_ROWS) + " more")
-                    .withStyle(UiStyles.muted()), width));
-                more.tooltip(Component.literal("Open all pending alerts in Inbox"));
-                children.add(more);
-            }
+            var dismiss = UiKitButton.compactIcon(
+                UiIcons.CHECK,
+                7,
+                Component.literal("Dismiss alert. Move to History and stop reminders."),
+                () -> actions.accept(new Action.Dismiss(entry.id())));
+            dismiss.tooltip(WidgetTooltips.wrapped(List.of(
+                Component.literal("Dismiss alert for ").append(name),
+                condition,
+                Component.literal("Move to History and stop reminders"))));
+            line.child(dismiss);
+            children.add(line);
         }
 
-        this.root.setChildren(children);
+        if (data.entries().size() > MAX_ROWS) {
+            var more = new Link(width, () -> actions.accept(new Action.Inbox()));
+            more.child(new Text(Component.literal("+" + (data.entries().size() - MAX_ROWS) + " more")
+                .withStyle(UiStyles.muted()), width));
+            more.tooltip(Component.literal("Open all pending alerts in Inbox"));
+            children.add(more);
+        }
+
+        this.expandedChildren = List.copyOf(children);
+    }
+
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.onToggleCollapse = onToggleCollapse;
+        this.root.setChildren(collapsed ? List.of(this.collapsedHeader) : this.expandedChildren);
     }
 
     private static List<Component> tooltip(

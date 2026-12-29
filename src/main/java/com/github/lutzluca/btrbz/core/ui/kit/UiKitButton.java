@@ -162,7 +162,10 @@ public final class UiKitButton extends UiNode {
         if (!this.active) {
             return;
         }
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        var client = Minecraft.getInstance();
+        if (client != null && client.getSoundManager() != null) {
+            client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        }
         this.action.accept(this);
     }
 
