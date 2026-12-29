@@ -65,12 +65,12 @@ final class WidgetSnapper {
             yTargets.add(sibling.y() + sibling.height());
         }
 
-        var snapX = snapAxis(rawX, width, xTargets);
-        var snapY = snapAxis(rawY, height, yTargets);
+        var snapX = snapAxis(rawX, width, leftEdge, Math.max(leftEdge, rightEdge - width), xTargets);
+        var snapY = snapAxis(rawY, height, topEdge, Math.max(topEdge, bottomEdge - height), yTargets);
         return new SnapResult(snapX.value(), snapY.value(), snapX.guide(), snapY.guide());
     }
 
-    private static AxisSnap snapAxis(int rawPos, int span, List<Integer> targets) {
+    private static AxisSnap snapAxis(int rawPos, int span, int minPos, int maxPos, List<Integer> targets) {
         int bestPos = rawPos;
         int bestDist = SNAP_THRESHOLD + 1;
         Integer bestGuide = null;
@@ -79,22 +79,25 @@ final class WidgetSnapper {
         int end = rawPos + span;
 
         for (int target : targets) {
+            int startCandidate = target;
             int distStart = Math.abs(rawPos - target);
-            if (distStart < bestDist) {
+            if (startCandidate >= minPos && startCandidate <= maxPos && distStart < bestDist) {
                 bestDist = distStart;
-                bestPos = target;
+                bestPos = startCandidate;
                 bestGuide = target;
             }
+            int centerCandidate = target - span / 2;
             int distCenter = Math.abs(center - target);
-            if (distCenter < bestDist) {
+            if (centerCandidate >= minPos && centerCandidate <= maxPos && distCenter < bestDist) {
                 bestDist = distCenter;
-                bestPos = target - span / 2;
+                bestPos = centerCandidate;
                 bestGuide = target;
             }
+            int endCandidate = target - span;
             int distEnd = Math.abs(end - target);
-            if (distEnd < bestDist) {
+            if (endCandidate >= minPos && endCandidate <= maxPos && distEnd < bestDist) {
                 bestDist = distEnd;
-                bestPos = target - span;
+                bestPos = endCandidate;
                 bestGuide = target;
             }
         }

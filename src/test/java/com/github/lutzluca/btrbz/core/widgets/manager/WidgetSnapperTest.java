@@ -36,4 +36,15 @@ final class WidgetSnapperTest {
         Assertions.assertNull(free.guideX());
         Assertions.assertNull(free.guideY());
     }
+
+    @Test
+    void rejectsOutOfBoundsSnapCandidatesThatClampingWouldInvalidate() {
+        var canvas = new WidgetCanvas(0, 0, 800, 500);
+        var rightSibling = new WidgetBounds(750, 100, 50, 40);
+
+        // An 80px wide widget at rawX=750 would be clamped to 720, so snapping left to 750 must be rejected.
+        var clamped = WidgetSnapper.snap(750, 200, 80, 40, canvas, null, List.of(rightSibling));
+        Assertions.assertEquals(750, clamped.x());
+        Assertions.assertNull(clamped.guideX());
+    }
 }

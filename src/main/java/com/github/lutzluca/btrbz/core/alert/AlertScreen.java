@@ -264,15 +264,9 @@ public final class AlertScreen extends UiScreen {
 
         if (this.tab == Tab.Inbox) {
             this.dismissAllButton = UiKitButton.text(
-                this.confirmingDismissAll
-                    ? Component.literal("Confirm dismiss all").withStyle(UiStyles.color(colors.warning()))
-                    : Component.literal("Dismiss all"),
+                Component.literal("Dismiss all"),
                 _ -> this.handleDismissAll());
-            this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
-                this.confirmingDismissAll
-                    ? "Click again to move all pending alerts to History."
-                    : "Move these alerts to History and stop their reminders. "
-                        + "Repeating watches resume after dismissal."));
+            this.updateDismissAllButton();
             this.dismissAllDivider = new UiDivider();
             this.dismissAllFooter = UiFlow.row(UiFlow.spacer(), this.dismissAllButton).gap(6);
             panel.child(this.dismissAllDivider);
@@ -510,6 +504,21 @@ public final class AlertScreen extends UiScreen {
         }
     }
 
+    private void updateDismissAllButton() {
+        if (this.dismissAllButton == null) {
+            return;
+        }
+        var colors = UiTokens.colors();
+        this.dismissAllButton.message(this.confirmingDismissAll
+            ? Component.literal("Confirm dismiss all").withStyle(UiStyles.color(colors.warning()))
+            : Component.literal("Dismiss all"));
+        this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
+            this.confirmingDismissAll
+                ? "Click again to move all pending alerts to History."
+                : "Move these alerts to History and stop their reminders. "
+                    + "Repeating watches resume after dismissal."));
+    }
+
     private void refreshTabs() {
         if (this.tab != Tab.Editor && this.tabControl != null) {
             this.tabControl.updateLabel(Tab.Inbox, this.tabLabel(Tab.Inbox));
@@ -566,6 +575,10 @@ public final class AlertScreen extends UiScreen {
             }
         }
         if (this.tab != Tab.Editor) {
+            if (alertsChanged && this.confirmingDismissAll) {
+                this.confirmingDismissAll = false;
+                this.updateDismissAllButton();
+            }
             if (alertsChanged || indexChanged || accessChanged) {
                 this.refreshAlertRows();
             } else if (marketChanged) {

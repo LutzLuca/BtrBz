@@ -492,7 +492,8 @@ public final class WidgetEditor {
         WidgetRenderResult selectedResult = null;
         for (var result : this.lastResults) {
             if (result.definition().getId().equals(this.selectedWidget)
-                && this.canvasVisibleWidgets.contains(this.selectedWidget)) {
+                && this.canvasVisibleWidgets.contains(this.selectedWidget)
+                && result.placementProfile().equals(this.currentProfile(result.definition()))) {
                 selectedResult = result;
                 break;
             }

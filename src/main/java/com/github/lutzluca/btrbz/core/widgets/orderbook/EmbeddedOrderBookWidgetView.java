@@ -71,6 +71,8 @@ final class EmbeddedOrderBookWidgetView
     private OrderType workflowSide;
     private Consumer<OrderBookAction> actions = _ -> {};
     private boolean collapsed;
+    private boolean showingBuy;
+    private boolean showingSell;
     private Runnable onToggleCollapse = () -> {};
 
     EmbeddedOrderBookWidgetView(Supplier<OrderBookHintConfig> hintConfig) {
@@ -148,6 +150,8 @@ final class EmbeddedOrderBookWidgetView
     public void updateLayout(UiSize availableSpace) {
         boolean showBuy = showsEmbeddedSide(this.config, this.data, OrderSide.Buy);
         boolean showSell = showsEmbeddedSide(this.config, this.data, OrderSide.Sell);
+        this.showingBuy = showBuy;
+        this.showingSell = showSell;
         boolean single = !showBuy || !showSell;
         var font = Minecraft.getInstance().font;
         var measured = OrderBookColumns.measure(showBuy ? this.book.buy() : List.of(),
@@ -339,8 +343,10 @@ final class EmbeddedOrderBookWidgetView
 
             var font = Minecraft.getInstance().font;
             var colors = UiTokens.colors();
-            var hovered = EmbeddedOrderBookWidgetView.this.buy.hoveredLevel();
-            if (hovered == null) {
+            var hovered = EmbeddedOrderBookWidgetView.this.showingBuy
+                ? EmbeddedOrderBookWidgetView.this.buy.hoveredLevel()
+                : null;
+            if (hovered == null && EmbeddedOrderBookWidgetView.this.showingSell) {
                 hovered = EmbeddedOrderBookWidgetView.this.sell.hoveredLevel();
             }
 
