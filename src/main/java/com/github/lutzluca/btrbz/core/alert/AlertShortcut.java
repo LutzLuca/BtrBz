@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.alert;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
@@ -12,6 +13,7 @@ import com.github.lutzluca.btrbz.screen.slot.SlotHookRegistry;
 import com.github.lutzluca.btrbz.screen.slot.SlotRenderContext;
 import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import com.github.lutzluca.btrbz.utils.GameUtils;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -21,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.Nullable;
 
 /** Product-page entry to the shared Alerts editor. */
@@ -67,6 +70,9 @@ public final class AlertShortcut implements DisplaySlotHook {
             this.displayStack.set(DataComponents.ITEM_MODEL, BELL_MODEL);
             this.displayStack.set(DataComponents.CUSTOM_NAME,
                 Component.literal("Open Alerts").withStyle(style -> style.withItalic(false)));
+            this.displayStack.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("Create or manage price and liquidity alerts")
+                    .withStyle(UiStyles.muted().withItalic(false)))));
         }
         return this.displayStack.copy();
     }

@@ -8,6 +8,7 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
+import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
@@ -17,8 +18,10 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScreen;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
+import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
@@ -133,6 +136,7 @@ public final class PresetSetsScreen extends UiScreen {
         int modalHeight = Math.min(390, Math.min(Math.max(160, this.height - 12), Math.max(220, this.height - 24)));
         boolean twoPane = modalWidth >= TWO_PANE_MIN_WIDTH;
 
+        root.surface(UiSurface.flat(colors.scrim()));
         root.horizontalAlignment(UiAlign.Horizontal.CENTER)
             .verticalAlignment(UiAlign.Vertical.CENTER);
 
@@ -271,6 +275,7 @@ public final class PresetSetsScreen extends UiScreen {
                 "Reset this profile's preset groups back to shared defaults."));
             top.child(resetButton);
         }
+        top.child(UiKitButton.close(Component.literal("Close Quantity Presets"), this::onClose));
         this.scopeBarHost.child(top);
 
         if (!scopeMatches) {
@@ -327,8 +332,11 @@ public final class PresetSetsScreen extends UiScreen {
 
     private UiNode buildLeftGroupsPane(int paneWidth) {
         var colors = UiTokens.colors();
-        var pane = UiFlow.vertical(UiSizing.fixed(paneWidth), UiSizing.fill(100)).gap(6);
-        pane.child(new UiLabel(Component.literal("GROUPS"), colors.textMuted()));
+        var pane = UiFlow.vertical(UiSizing.fixed(paneWidth), UiSizing.fill(100))
+            .padding(UiInsets.of(6))
+            .gap(6);
+        pane.surface(UiKitSurfaces.subtleCard());
+        pane.child(new UiLabel(Component.literal("Groups").withStyle(UiStyles.heading()), colors.textSecondary()));
 
         this.groupsListHost = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(3);
         this.refreshGroupsListInPlace();
@@ -406,6 +414,9 @@ public final class PresetSetsScreen extends UiScreen {
                 this.rebuildFull(FocusTarget.QuantityInput);
             } else {
                 input.invalid(true);
+                this.statusMessage = "Enter a unique group name (1 to " + OrderPresetsData.MAX_SET_NAME_LENGTH
+                    + " characters).";
+                this.updateFooterStatus();
             }
         };
         input.onChanged(_ -> input.invalid(false));
@@ -634,6 +645,8 @@ public final class PresetSetsScreen extends UiScreen {
             var parsed = OrderPresetsWidgetSettings.parsePresetVolume(raw);
             if (parsed.isEmpty()) {
                 addQtyInput.invalid(true);
+                this.statusMessage = "Invalid quantity. Enter a positive whole number such as 64 or 1k.";
+                this.updateFooterStatus();
                 return;
             }
             int volume = parsed.getAsInt();
@@ -895,7 +908,8 @@ public final class PresetSetsScreen extends UiScreen {
                     this.itemsListHost.child(new ItemChecklistRow(
                         item.icon(),
                         item.formattedName(),
-                        "✓ Assigned",
+                        UiIcons.CHECK,
+                        "Assigned",
                         colors.accent(),
                         "Click to return " + item.strippedName() + " to Default",
                         this.currentItemsRowWidth,
@@ -913,26 +927,31 @@ public final class PresetSetsScreen extends UiScreen {
             } else {
                 for (var product : matches) {
                     var currentAssignedSet = data.resolvedSetId(product.productId()).orElse(null);
+                    UiDrawableIcon badgeIcon;
                     String badge;
                     int badgeColor;
                     String tip;
                     if (groupId.equals(currentAssignedSet)) {
-                        badge = "✓ Assigned";
+                        badgeIcon = UiIcons.CHECK;
+                        badge = "Assigned";
                         badgeColor = colors.accent();
                         tip = "In " + groupName + ". Click to return to Default.";
                     } else if (currentAssignedSet != null) {
                         String otherName = data.setDisplayName(currentAssignedSet);
-                        badge = "↪ " + otherName;
+                        badgeIcon = UiIcons.ARROW_RIGHT;
+                        badge = otherName;
                         badgeColor = colors.warning();
                         tip = "Currently in " + otherName + ". Click to move to " + groupName + ".";
                     } else {
-                        badge = "+ Add";
+                        badgeIcon = UiIcons.PLUS;
+                        badge = "Add";
                         badgeColor = colors.textMuted();
                         tip = "Click to assign " + product.strippedName() + " to " + groupName + ".";
                     }
                     this.itemsListHost.child(new ItemChecklistRow(
                         this.bazaarData.productStack(product),
                         product.formattedName(),
+                        badgeIcon,
                         badge,
                         badgeColor,
                         tip,
@@ -994,8 +1013,7 @@ public final class PresetSetsScreen extends UiScreen {
         this.creatingGroup = false;
         this.renamingGroup = false;
         this.confirmingDelete = false;
-        this.savedEditorScroll = 0.0;
-        this.rebuildFull(FocusTarget.None);
+        this.rebuildFull(FocusTarget.None, true);
     }
 
     private void refreshInPlace(boolean checkRemovedSelection) {
@@ -1032,6 +1050,10 @@ public final class PresetSetsScreen extends UiScreen {
     }
 
     private void rebuildFull(FocusTarget focusTarget) {
+        this.rebuildFull(focusTarget, false);
+    }
+
+    private void rebuildFull(FocusTarget focusTarget, boolean resetEditorScroll) {
         var host = this.uiHost();
         if (host == null) {
             return;
@@ -1039,7 +1061,9 @@ public final class PresetSetsScreen extends UiScreen {
         if (this.groupsScroller != null) {
             this.savedGroupsScroll = this.groupsScroller.scrollOffset();
         }
-        if (this.editorScroller != null) {
+        if (resetEditorScroll) {
+            this.savedEditorScroll = 0.0;
+        } else if (this.editorScroller != null) {
             this.savedEditorScroll = this.editorScroller.scrollOffset();
         }
         host.focus(null);
@@ -1185,6 +1209,7 @@ public final class PresetSetsScreen extends UiScreen {
         private ItemChecklistRow(
             Optional<ItemStack> icon,
             String formattedName,
+            @Nullable UiDrawableIcon statusIcon,
             String statusText,
             int statusColor,
             String tooltipText,
@@ -1204,14 +1229,18 @@ public final class PresetSetsScreen extends UiScreen {
             this.tooltip(WidgetTooltips.wrapped(tooltipText));
 
             var font = Minecraft.getInstance().font;
+            int badgeIconSpace = statusIcon != null ? 10 : 0;
             int badgeWidth = Math.min(100, font.width(statusText) + 4);
             int iconSpace = icon.isPresent() ? 22 : 0;
-            int nameWidth = Math.max(50, availableWidth - iconSpace - badgeWidth - 20);
+            int nameWidth = Math.max(50, availableWidth - iconSpace - badgeWidth - badgeIconSpace - 20);
 
             icon.ifPresent(stack -> this.child(new UiItem(stack, 16)));
             this.child(new UiLabel(UiStyles.productName(formattedName), UiTokens.colors().textPrimary())
                 .maxWidth(nameWidth));
             this.child(UiFlow.spacer());
+            if (statusIcon != null) {
+                this.child(UiIconView.tinted(statusIcon, 7, 7, () -> statusColor));
+            }
             this.child(new UiLabel(Component.literal(statusText), statusColor).maxWidth(badgeWidth));
         }
 

@@ -21,8 +21,6 @@ class WidgetStateStoreTest {
         var saves = new AtomicInteger();
         var store = new WidgetStateStore(() -> config, saves::incrementAndGet);
 
-        store.setManagerPanelWidth(190);
-        store.setManagerPanelHeightPercent(70);
         store.setRuntimeDragging(true);
         store.setManagerLauncherVisible(false);
         store.setManagerLauncherScale(1.4);
@@ -31,8 +29,6 @@ class WidgetStateStoreTest {
         Assertions.assertEquals(0, saves.get());
         store.save();
 
-        Assertions.assertEquals(190, config.managerPanelWidth);
-        Assertions.assertEquals(70, config.managerPanelHeightPercent);
         Assertions.assertTrue(config.runtimeDragging);
         Assertions.assertFalse(config.managerLauncherVisible);
         Assertions.assertEquals(1.4, config.managerLauncherScale);
@@ -103,7 +99,7 @@ class WidgetStateStoreTest {
         Assertions.assertEquals(1, bookmarksToken.revision());
         Assertions.assertEquals(0, otherToken.revision());
 
-        store.setManagerPanelWidth(180);
+        store.setRuntimeDragging(true);
         Assertions.assertEquals(1, store.globalFrameChanges().revision());
         Assertions.assertEquals(1, bookmarksToken.revision());
     }

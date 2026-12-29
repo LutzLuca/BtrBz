@@ -7,7 +7,6 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiScrollView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
-import com.github.lutzluca.btrbz.core.ui.style.UiGlyphs;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrderSide;
@@ -26,21 +25,16 @@ import net.minecraft.util.FormattedCharSequence;
 
 /** Retained price, quantity, optional order count and depth for one exact level. */
 final class OrderBookRow extends UiNode {
-    static final String MARKER = UiGlyphs.MARKER;
-    static final int MARKER_GAP = 2;
-
     private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
     private final UiScrollView viewport;
     private final boolean wholeRowClickable;
     private Level level;
     private OrderBookColumns columns = new OrderBookColumns(1, 1, 1, 0, 0, false, 0, 0);
     private Consumer<OrderBookAction> actions = _ -> {};
-    private FormattedCharSequence marker = FormattedCharSequence.EMPTY;
     private FormattedCharSequence price = FormattedCharSequence.EMPTY;
     private FormattedCharSequence quantity = FormattedCharSequence.EMPTY;
     private FormattedCharSequence orders = FormattedCharSequence.EMPTY;
     private FormattedCharSequence depth = FormattedCharSequence.EMPTY;
-    private int markerWidth;
     private int priceWidth;
     private int quantityWidth;
     private int ordersWidth;
@@ -76,7 +70,6 @@ final class OrderBookRow extends UiNode {
 
         var side = level.entry().side();
         int priceColor = this.priceColor(side);
-        this.marker = Component.literal(MARKER).withStyle(UiStyles.primary()).getVisualOrderText();
         this.price = Component.literal(level.entry().priceText())
             .withStyle(UiStyles.color(priceColor)).getVisualOrderText();
         this.quantity = Component.literal(level.entry().quantityText()).getVisualOrderText();
@@ -85,7 +78,8 @@ final class OrderBookRow extends UiNode {
         var hint = level.hint().filter(OrderBookDepth.Hint::detailed);
         if (hint.isPresent()) {
             int count = hint.orElseThrow().orders().count();
-            orderText.append(Component.literal(" (" + count + ")").withStyle(UiStyles.primary()));
+            orderText.append(Component.literal(" (" + count + ")")
+                .withStyle(UiStyles.color(UiTokens.colors().matched())));
         }
         this.orders = orderText.getVisualOrderText();
 
@@ -130,6 +124,10 @@ final class OrderBookRow extends UiNode {
         return tooltip;
     }
 
+    Level level() {
+        return this.level;
+    }
+
     void suppressHover(boolean suppressed) {
         this.hoverSuppressed = suppressed;
     }
@@ -172,32 +170,52 @@ final class OrderBookRow extends UiNode {
         if (!this.visible) {
             return;
         }
-        if (this.level.hint().isPresent()) {
-            graphics.fill(this.x, this.y + 1, this.x + 2, this.y + this.height - 1, UiTokens.colors().matched());
-        }
-        if (this.wholeRowClickable && !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY)) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
+        var colors = UiTokens.colors();
+        var side = this.level.entry().side();
+        boolean rightEdgePrice = this.columns.isRightEdgePrice(side);
+        boolean hovered = !this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY);
+        if (hovered) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, colors.rowHover());
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
 
-        var side = this.level.entry().side();
-        int laneWidth = this.columns.barWidth();
+        int sideColor = side == OrderSide.Buy ? colors.buyOrder() : colors.sellOffer();
         if (this.columns.hasDepth()) {
+            int laneWidth = this.columns.barWidth();
             int laneX = this.x + this.columns.barX(side);
-            int barY = this.y + 4;
-            int barBottom = this.y + this.height - 4;
+            int barY = this.y + 1;
+            int barBottom = this.y + this.height - 1;
             graphics.fill(laneX, barY, laneX + laneWidth, barBottom,
-                UiTokens.withAlpha(UiTokens.colors().border(), 0.18));
+                UiTokens.withAlpha(colors.border(), 0.14));
             int fill = (int) Math.round(laneWidth * this.level.fillFraction(this.maximum));
-            int fillX = side == OrderSide.Buy ? laneX + laneWidth - fill : laneX;
-            graphics.fill(fillX, barY, fillX + fill, barBottom, barFillColor(side));
+            if (fill > 0) {
+                int fillX = side == OrderSide.Buy ? laneX + laneWidth - fill : laneX;
+                graphics.fill(fillX, barY, fillX + fill, barBottom, barFillColor(side));
+                int edgeX = side == OrderSide.Buy ? fillX : fillX + fill - 1;
+                graphics.fill(edgeX, barY, edgeX + 1, barBottom, UiTokens.withAlpha(sideColor, 0.55));
+            }
+        } else if (this.maximum > 0) {
+            int fill = (int) Math.round(this.width * this.level.fillFraction(this.maximum));
+            if (fill > 0) {
+                int fillX = rightEdgePrice ? this.x : this.x + this.width - fill;
+                graphics.fill(
+                    fillX, this.y, fillX + fill, this.y + this.height,
+                    UiTokens.withAlpha(sideColor, this.bestLevel ? 0.16 : 0.10));
+            }
+        }
+
+        if (this.level.hint().isPresent()) {
+            graphics.fill(
+                this.x, this.y, this.x + this.width, this.y + this.height,
+                UiTokens.withAlpha(colors.matched(), 0.14));
+            int railX = rightEdgePrice ? this.x + this.width - 2 : this.x;
+            graphics.fill(railX, this.y + 1, railX + 2, this.y + this.height - 1, colors.matched());
         }
 
         var font = Minecraft.getInstance().font;
         long revision = TextRenderRevision.current();
         if (this.cachedWidthRevision != revision) {
             this.cachedWidthRevision = revision;
-            this.markerWidth = font.width(this.marker);
             this.priceWidth = font.width(this.price);
             this.quantityWidth = font.width(this.quantity);
             this.ordersWidth = font.width(this.orders);
@@ -210,24 +228,20 @@ final class OrderBookRow extends UiNode {
         int middleY = this.y + (this.height - font.lineHeight) / 2;
         int priceColor = this.priceColor(side);
         this.text.begin();
-        if (this.level.hint().isPresent()) {
-            this.text.draw(graphics, font, this.marker, this.x + priceX - this.markerWidth - MARKER_GAP,
-                middleY, UiTokens.colors().matched(), false);
-        }
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
-        if (!this.hoverSuppressed && this.isInBoundingBox(mouseX, mouseY) && this.overPrice(mouseX - this.x)) {
+        if (hovered && this.overPrice(mouseX - this.x)) {
             graphics.fill(this.x + priceX, middleY + font.lineHeight,
                 this.x + priceX + this.priceWidth, middleY + font.lineHeight + 1,
                 priceColor);
         }
         this.text.draw(graphics, font, this.quantity, this.x + quantityX, middleY,
-            UiTokens.colors().textPrimary(), this.columns.quantityBar());
+            colors.textPrimary(), this.columns.quantityBar());
         if (this.columns.hasOrders()) {
             this.text.draw(graphics, font, this.orders, this.x + ordersX, middleY,
-                UiTokens.colors().textMuted(), false);
+                colors.textMuted(), false);
         }
         if (this.columns.hasTotal()) {
-            this.text.draw(graphics, font, this.depth, this.x + depthX, middleY, UiTokens.colors().textPrimary(),
+            this.text.draw(graphics, font, this.depth, this.x + depthX, middleY, colors.textPrimary(),
                 true);
         }
     }
@@ -238,6 +252,6 @@ final class OrderBookRow extends UiNode {
         if (this.bestLevel) {
             return sideColor;
         }
-        return ARGB.srgbLerp(0.45F, ARGB.opaque(colors.textPrimary()), ARGB.opaque(sideColor));
+        return ARGB.srgbLerp(0.74F, ARGB.opaque(colors.textPrimary()), ARGB.opaque(sideColor));
     }
 }

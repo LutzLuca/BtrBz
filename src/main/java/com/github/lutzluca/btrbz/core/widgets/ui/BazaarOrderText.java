@@ -18,6 +18,19 @@ import org.jetbrains.annotations.Nullable;
 public final class BazaarOrderText {
     private BazaarOrderText() {}
 
+    public static Component headerTitleComponent(String title, int activeOrderCount) {
+        return Component.literal(title).withStyle(UiStyles.heading())
+            .append(Component.literal(" (" + activeOrderCount + ")").withStyle(UiStyles.muted()));
+    }
+
+    public static Component headerStatusComponent(BazaarWidgetViewData.OrdersData data) {
+        if (data.filledOrderCount() <= 0) {
+            return Component.empty();
+        }
+        return Component.literal(data.filledOrderCount() + " filled")
+            .withStyle(UiStyles.color(UiStyles.palette().filled()));
+    }
+
     public static Component orderIdentity(BazaarWidgetViewData.Order order) {
         return Component.literal(order.amountText()).withStyle(UiStyles.quantity())
             .append(Component.literal("x @ ").withStyle(UiStyles.label()))
@@ -53,13 +66,18 @@ public final class BazaarOrderText {
         List<Component> marketCandidates
     ) {
         var side = Component.literal(orderSide.label());
-        var status = Component.literal(orderStatus.label()).withStyle(ChatFormatting.BOLD);
+        var status = orderStatus == BazaarWidgetViewData.OrderStatus.Undercut
+            ? Component.literal(orderStatus.label()).withStyle(ChatFormatting.BOLD)
+            : Component.literal(orderStatus.label());
         int sideX = right - font.width(side);
         int statusX = sideX - WidgetLayoutTokens.ORDER_TEXT_GAP - font.width(status);
 
-        var productText = UiText.ellipsize(
-            productName,
-            Math.max(0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft));
+        int maxNameWidth = Math.max(0, statusX - WidgetLayoutTokens.ORDER_TEXT_GAP - textLeft);
+        var displayName = productName;
+        if (font.width(displayName) > maxNameWidth && displayName.getString().startsWith("Enchanted ")) {
+            displayName = UiStyles.productName(displayName, true);
+        }
+        var productText = UiText.ellipsize(displayName, maxNameWidth);
 
         FormattedCharSequence identityText = null;
         FormattedCharSequence marketText = null;

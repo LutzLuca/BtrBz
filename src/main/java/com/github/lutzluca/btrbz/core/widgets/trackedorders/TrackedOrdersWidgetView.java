@@ -14,6 +14,7 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition.Action;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -28,6 +29,8 @@ import net.minecraft.network.chat.Component;
 public final class TrackedOrdersWidgetView implements
     WidgetView<BazaarWidgetViewData.OrdersData, TrackedOrdersWidgetConfig, Action>,
     ScrollOffsetView {
+    private static final int ROW_GAP = 1;
+
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
     private final UiFlow expandedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
         .verticalAlignment(UiAlign.Vertical.CENTER)
@@ -44,13 +47,15 @@ public final class TrackedOrdersWidgetView implements
         Component.literal("Tracked Orders").withStyle(UiStyles.heading()),
         UiTokens.colors().textPrimary());
     private final UiLabel collapsedStatus = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
+    private final UiLabel overflowCue = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
     private final UiKeyedList<TrackedOrderId, BazaarWidgetViewData.Order, BazaarTrackedOrderRowComponent> list;
+    private boolean hasOverflow;
     private Runnable onToggleCollapse = () -> {};
 
     TrackedOrdersWidgetView() {
         this.list = new UiKeyedList<>(
-            BazaarTrackedOrderRowComponent.STANDARD_HEIGHT, WidgetLayoutTokens.LIST_GAP, true);
+            BazaarTrackedOrderRowComponent.STANDARD_HEIGHT, ROW_GAP, true);
         this.root.gap(WidgetLayoutTokens.SECTION_GAP);
 
         this.expandedHeader.child(WidgetChrome.collapseToggle("Tracked Orders", () -> this.onToggleCollapse.run()));
@@ -58,7 +63,7 @@ public final class TrackedOrdersWidgetView implements
         this.expandedHeader.child(BazaarUi.spacer());
         this.expandedHeader.child(this.status);
 
-        this.collapsedHeader.child(WidgetChrome.expandIcon());
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Tracked Orders", () -> this.onToggleCollapse.run()));
         this.collapsedHeader.child(this.collapsedTitle);
         this.collapsedHeader.child(BazaarUi.spacer());
         this.collapsedHeader.child(this.collapsedStatus);
@@ -92,24 +97,34 @@ public final class TrackedOrdersWidgetView implements
         int rowHeight = config.layout == TrackedOrdersWidgetConfig.TrackedLayout.Compact
             ? BazaarTrackedOrderRowComponent.COMPACT_HEIGHT
             : BazaarTrackedOrderRowComponent.STANDARD_HEIGHT;
-        int viewportHeight = WidgetLayoutTokens.configuredListViewportHeight(
-            rowHeight, sorted.size(), config.visibleRows, true);
-        boolean reserveScrollbarSpace = WidgetLayoutTokens.requiresScrollbar(
-            rowHeight, sorted.size(), viewportHeight);
+        int visibleCount = Math.min(sorted.size(), Math.max(1, config.visibleRows));
+        int viewportHeight = listHeight(rowHeight, visibleCount);
+        int totalHeight = listHeight(rowHeight, sorted.size());
+        boolean reserveScrollbarSpace = totalHeight > viewportHeight;
         boolean manual = config.sort == TrackedOrdersWidgetConfig.TrackedSort.Manual;
 
-        String statusText = headerStatus(data, sorted.size());
-        var statusComponent = Component.literal(statusText);
-        int statusWidth = Minecraft.getInstance().font.width(statusComponent);
+        var titleComponent = BazaarOrderText.headerTitleComponent("Tracked Orders", sorted.size());
+        var statusComponent = BazaarOrderText.headerStatusComponent(data);
+        int statusWidth = statusComponent.getString().isEmpty()
+            ? 0
+            : Minecraft.getInstance().font.width(statusComponent) + 6;
         int maxTitleWidth = Math.max(
             16,
-            config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - statusWidth - 6);
+            config.contentWidth - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - statusWidth);
 
         this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
-        this.expandedTitle.maxWidth(maxTitleWidth);
-        this.collapsedTitle.maxWidth(maxTitleWidth);
+        this.expandedTitle.text(titleComponent).maxWidth(maxTitleWidth);
+        this.collapsedTitle.text(titleComponent).maxWidth(maxTitleWidth);
         this.status.text(statusComponent);
         this.collapsedStatus.text(statusComponent);
+
+        int hiddenCount = Math.max(0, sorted.size() - visibleCount);
+        this.hasOverflow = hiddenCount > 0;
+        if (this.hasOverflow) {
+            this.overflowCue.text(Component.literal("+" + hiddenCount + " more (scroll)")
+                .withStyle(UiStyles.muted()));
+            this.overflowCue.maxWidth(config.contentWidth);
+        }
 
         this.list.reorderable(manual, manual
             ? (key, index) -> actions.accept(new Action.Reorder(key, index))
@@ -118,9 +133,9 @@ public final class TrackedOrdersWidgetView implements
             sorted,
             BazaarWidgetViewData.Order::id,
             (order, _) -> new BazaarTrackedOrderRowComponent(
-                this.list, order, config, OrderTooltipFormatter.format(order.tooltip()), true, reserveScrollbarSpace),
+                this.list, order, config, tooltipFor(order), true, reserveScrollbarSpace),
             (row, order, _) -> row.update(
-                order, config, OrderTooltipFormatter.format(order.tooltip()), true, reserveScrollbarSpace),
+                order, config, tooltipFor(order), true, reserveScrollbarSpace),
             viewportHeight,
             true);
     }
@@ -128,13 +143,25 @@ public final class TrackedOrdersWidgetView implements
     @Override
     public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
         this.onToggleCollapse = onToggleCollapse;
-        this.root.setChildren(collapsed
-            ? List.of(this.collapsedHeader)
-            : List.of(this.expandedHeader, this.list));
+        if (collapsed) {
+            this.root.setChildren(List.of(this.collapsedHeader));
+        } else if (this.hasOverflow) {
+            this.root.setChildren(List.of(this.expandedHeader, this.list, this.overflowCue));
+        } else {
+            this.root.setChildren(List.of(this.expandedHeader, this.list));
+        }
     }
 
-    static String headerStatus(BazaarWidgetViewData.OrdersData data, int activeOrderCount) {
-        return activeOrderCount + " active, " + data.filledOrderCount() + " filled";
+    private static List<Component> tooltipFor(BazaarWidgetViewData.Order order) {
+        return OrderTooltipFormatter.format(
+            order.tooltip(),
+            UiStyles.productName(order.nativeName(), false),
+            order.side());
+    }
+
+    private static int listHeight(int rowHeight, int rows) {
+        int safeRows = Math.max(0, rows);
+        return Math.max(1, Math.max(1, rowHeight) * safeRows + ROW_GAP * Math.max(0, safeRows - 1));
     }
 
     public static List<BazaarWidgetViewData.Order> sortedOrders(

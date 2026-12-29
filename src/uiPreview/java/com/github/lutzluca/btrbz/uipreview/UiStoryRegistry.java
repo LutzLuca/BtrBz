@@ -1,17 +1,30 @@
 package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
-import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
+import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
+import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrdersData;
+import com.github.lutzluca.btrbz.core.widgets.data.OrdersWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
+import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetConfig;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import java.util.ArrayList;
 import java.util.List;
@@ -68,6 +81,66 @@ public final class UiStoryRegistry {
                     widget.getDisplayName() + " (Collapsed)",
                     parent -> StorySurfaces.widget(widget, true, PREVIEW_RUNTIME, parent)));
             }
+        }
+
+        stories.add(new UiStory(
+            "widget/tracked_orders_narrow",
+            UiStory.Category.Widgets,
+            "Tracked Orders (Narrow 180px)",
+            parent -> {
+                var narrowConfig = new TrackedOrdersWidgetConfig();
+                narrowConfig.contentWidth = 180;
+                narrowConfig.visibleRows = 3;
+                var source = new WidgetDataSource<OrdersData>() {
+                    @Override
+                    public CacheDependencies cacheDependencies() {
+                        return CacheDependencies.none();
+                    }
+
+                    @Override
+                    public OrdersData snapshot(WidgetSession session) {
+                        return OrdersWidgetData.preview();
+                    }
+                };
+                var narrowWidget = TrackedOrdersWidgetDefinition.create(source, null, () -> narrowConfig);
+                return StorySurfaces.widget(narrowWidget, false, PREVIEW_RUNTIME, parent);
+            }));
+
+        stories.add(new UiStory(
+            "widget/product_context_detailed",
+            UiStory.Category.Widgets,
+            "Product Context (Detailed)",
+            parent -> {
+                var detailedConfig = new ProductContextWidgetConfig();
+                detailedConfig.mode = ProductContextWidgetConfig.Mode.Detailed;
+                var detailedWidget = ProductContextWidgetDefinition.create(new BazaarData(), () -> detailedConfig);
+                return StorySurfaces.widget(detailedWidget, false, PREVIEW_RUNTIME, parent);
+            }));
+
+        for (var hintMode : OrderBookHintConfig.Mode.values()) {
+            String slug = hintMode.name().toLowerCase(Locale.ROOT);
+            stories.add(new UiStory(
+                "widget/order_book_hint_" + slug,
+                UiStory.Category.Widgets,
+                "Order Book Hint (" + hintMode.name() + ")",
+                parent -> {
+                    var bookConfig = new OrderBookPriceWidgetConfig();
+                    var hints = new OrderBookHintConfig();
+                    hints.mode = hintMode;
+                    var source = new WidgetDataSource<OrderBookWidgetData.Snapshot>() {
+                        @Override
+                        public CacheDependencies cacheDependencies() {
+                            return CacheDependencies.none();
+                        }
+
+                        @Override
+                        public OrderBookWidgetData.Snapshot snapshot(WidgetSession session) {
+                            return OrderBookWidgetData.preview();
+                        }
+                    };
+                    var bookWidget = OrderBookPriceWidgetDefinition.create(source, null, () -> bookConfig, () -> hints);
+                    return StorySurfaces.widget(bookWidget, false, PREVIEW_RUNTIME, parent);
+                }));
         }
 
         for (var spec : WidgetScenarios.SPECIFIC) {
@@ -150,6 +223,30 @@ public final class UiStoryRegistry {
             "Item Info: Order Book",
             parent -> StorySurfaces.nativeScreen(
                 () -> ItemInfoPreviewFixtures.orderBook(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/item-info-orderbook-quote",
+            UiStory.Category.Screens,
+            "Item Info: Order Book + Quote",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ItemInfoPreviewFixtures.orderBookWithQuote(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/preset-sets",
+            UiStory.Category.Screens,
+            "Quantity Presets",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ScreenPreviewFixtures.presetSets(parent),
+                _ -> {})));
+
+        stories.add(new UiStory(
+            "screen/profile-management",
+            UiStory.Category.Screens,
+            "SkyBlock Profiles",
+            parent -> StorySurfaces.nativeScreen(
+                () -> ScreenPreviewFixtures.profileManagement(parent),
                 _ -> {})));
 
         stories.add(new UiStory(

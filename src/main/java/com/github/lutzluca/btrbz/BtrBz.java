@@ -495,6 +495,11 @@ public class BtrBz implements ClientModInitializer {
             this.orderManager,
             () -> configStore.config().orderBookHints,
             this.profileConfig::effectiveTax);
+        this.itemInfoController.onOpenAlert((parent, product) -> {
+            var screen = this.createAlertScreen(parent);
+            screen.preselectProduct(product, true);
+            GameUtils.setScreen(screen);
+        });
         new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
             var screen = this.createAlertScreen(parent);
             screen.preselectProduct(product);

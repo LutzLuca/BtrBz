@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
-import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartScale;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
@@ -40,8 +39,7 @@ final class LiveQuoteStrip extends UiFlow {
         this.gap(10);
         this.verticalAlignment(UiAlign.Vertical.CENTER);
         var colors = UiTokens.colors();
-        int background = UiPalette.blend(colors.surface(), colors.surfaceRaised(), 0.72);
-        this.surface(UiKitSurfaces.roundedPanel(background, 4));
+        this.surface(UiKitSurfaces.subtleCard());
 
         this.buyColumn = column(this.buyHeader, this.buyOrders,
             "Highest open buy order (instant sell price).");

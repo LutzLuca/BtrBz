@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.widgets.hud;
 
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
+import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiIconView;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
@@ -14,6 +15,7 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.ui.kit.RetainedRows;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
@@ -31,6 +33,7 @@ public final class BazaarOrdersWidgetView
 
     private final Detailed detailed = new Detailed();
     private final Counts counts = new Counts();
+    private final UiDivider hintDivider = new UiDivider();
     private final UiLabel toggleHint = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
     private final Supplier<Component> toggleKeyLabel;
 
@@ -66,6 +69,7 @@ public final class BazaarOrdersWidgetView
             this.toggleHint.text(Component.translatable(
                 "text.btrbz.bazaar_orders_hud_hint",
                 this.toggleKeyLabel.get()));
+            children.add(this.hintDivider);
             children.add(this.toggleHint);
         }
 
@@ -76,6 +80,9 @@ public final class BazaarOrdersWidgetView
         private final UiFlow root = UiFlow.vertical(UiSizing.fill(100), UiSizing.content());
 
         private final UiFlow header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content());
+        private final UiLabel title = new UiLabel(
+            Component.literal("Bazaar Orders").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary());
         private final UiLabel count = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
         private final UiLabel empty = new UiLabel(Component.empty(), UiTokens.colors().textMuted());
 
@@ -87,9 +94,7 @@ public final class BazaarOrdersWidgetView
         private Detailed() {
             this.root.gap(WidgetLayoutTokens.SECTION_GAP);
             this.header.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.header.child(new UiLabel(
-                Component.literal("Bazaar Orders").withStyle(UiStyles.heading()),
-                UiTokens.colors().textPrimary()));
+            this.header.child(this.title);
             this.header.child(BazaarUi.spacer());
             this.header.child(this.count);
 
@@ -97,8 +102,8 @@ public final class BazaarOrdersWidgetView
         }
 
         private void update(BazaarWidgetViewData.OrdersData data, BazaarOrdersWidgetConfig config) {
-            this.count.text(Component.literal(
-                data.counts().total() + " active, " + data.filledOrderCount() + " filled"));
+            this.title.text(BazaarOrderText.headerTitleComponent("Bazaar Orders", data.counts().total()));
+            this.count.text(BazaarOrderText.headerStatusComponent(data));
             this.empty.text(Component.literal(emptyText(data)));
 
             int visible = Math.min(config.supportedVisibleOrders(), data.orders().size());
@@ -262,7 +267,7 @@ public final class BazaarOrdersWidgetView
 
         private StatusCount(UiDrawableIcon icon) {
             this.root.verticalAlignment(UiAlign.Vertical.CENTER);
-            this.root.gap(2);
+            this.root.gap(3);
             this.count.margins(UiInsets.of(1, 0, 0, 0));
             this.root.child(UiIconView.of(icon, 9));
             this.root.child(this.count);

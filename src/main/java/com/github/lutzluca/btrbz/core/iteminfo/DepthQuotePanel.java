@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
-import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartScale;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
@@ -11,6 +10,7 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTextBox;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.DepthQuote;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
@@ -37,18 +37,21 @@ final class DepthQuotePanel extends UiFlow {
     private static final int MAX_QUANTITY = 10_000_000;
 
     private final IntConsumer onQuantityChanged;
+    private final Runnable onValidityChanged;
     private final UiTextBox quantityInput;
     private final UiFlow detailsColumn;
+    private final List<PresetChip> presetChips = new ArrayList<>();
     private int quantity;
+    private boolean inputInvalid;
 
-    DepthQuotePanel(int initialQuantity, IntConsumer onQuantityChanged) {
+    DepthQuotePanel(int initialQuantity, IntConsumer onQuantityChanged, Runnable onValidityChanged) {
         super(Axis.VERTICAL, UiSizing.fill(), UiSizing.content());
         this.quantity = clampQuantity(initialQuantity);
         this.onQuantityChanged = Objects.requireNonNull(onQuantityChanged, "onQuantityChanged");
+        this.onValidityChanged = Objects.requireNonNull(onValidityChanged, "onValidityChanged");
 
         var colors = UiTokens.colors();
-        int background = UiPalette.blend(colors.surface(), colors.surfaceRaised(), 0.55);
-        this.surface(UiKitSurfaces.roundedPanel(background, 4));
+        this.surface(UiKitSurfaces.subtleCard());
         this.padding(UiInsets.both(8, 6));
         this.gap(4);
 
@@ -71,6 +74,7 @@ final class DepthQuotePanel extends UiFlow {
 
         this.detailsColumn = UiFlow.vertical(UiSizing.fill(), UiSizing.content()).gap(3);
         this.child(this.detailsColumn);
+        this.syncPresetSelection();
     }
 
     int quantity() {
@@ -89,6 +93,12 @@ final class DepthQuotePanel extends UiFlow {
     ) {
         this.detailsColumn.clearChildren();
         int textWidth = Math.max(120, maxWidth - 16);
+        if (this.inputInvalid) {
+            this.detailsColumn.child(new UiWrappedLabel(
+                Component.literal("Enter a whole quantity from 1 to 10,000,000 (e.g. 64, 1k)."),
+                UiTokens.colors().warning()));
+            return;
+        }
         Double npcSellPrice = itemMetadata.flatMap(NpcItemMetadata::npcSellPriceOptional).orElse(null);
 
         if (showBazaarQuotes) {
@@ -178,7 +188,7 @@ final class DepthQuotePanel extends UiFlow {
         this.detailsColumn.child(label);
 
         if (quote.isPartial()) {
-            var warning = new UiLabel(formatShortfallLine(quote), palette.warning()).maxWidth(textWidth);
+            var warning = new UiWrappedLabel(formatShortfallLine(quote), palette.warning());
             warning.tooltip(tooltip);
             this.detailsColumn.child(warning);
         }
@@ -287,32 +297,59 @@ final class DepthQuotePanel extends UiFlow {
     }
 
     private UiKitButton presetButton(String label, int value) {
-        var button = UiKitButton.subtle(label, () -> this.setQuantity(value));
+        var button = UiKitButton.toggle(label, value == this.quantity, () -> this.setQuantity(value));
         button.verticalSizing(UiSizing.fixed(18));
+        this.presetChips.add(new PresetChip(value, button));
         return button;
+    }
+
+    private void syncPresetSelection() {
+        for (var chip : this.presetChips) {
+            chip.button().selected(!this.inputInvalid && chip.value() == this.quantity);
+        }
     }
 
     private void setQuantity(int value) {
         int clamped = clampQuantity(value);
         this.quantity = clamped;
+        boolean wasInvalid = this.inputInvalid;
+        this.inputInvalid = false;
         this.quantityInput.invalid(false);
         this.quantityInput.value(String.valueOf(clamped));
+        this.syncPresetSelection();
+        if (wasInvalid) {
+            this.onValidityChanged.run();
+        }
         this.onQuantityChanged.accept(clamped);
     }
 
     private void handleQuantityInput(String raw) {
         var parsed = parseQuantityInput(raw);
         if (parsed.isEmpty()) {
+            boolean changed = !this.inputInvalid;
+            this.inputInvalid = true;
             this.quantityInput.invalid(true);
+            this.syncPresetSelection();
+            if (changed) {
+                this.onValidityChanged.run();
+            }
             return;
         }
+        boolean wasInvalid = this.inputInvalid;
+        this.inputInvalid = false;
         this.quantityInput.invalid(false);
         int next = parsed.getAsInt();
-        if (next != this.quantity) {
-            this.quantity = next;
+        boolean qtyChanged = next != this.quantity;
+        this.quantity = next;
+        this.syncPresetSelection();
+        if (qtyChanged) {
             this.onQuantityChanged.accept(next);
+        } else if (wasInvalid) {
+            this.onValidityChanged.run();
         }
     }
+
+    private record PresetChip(int value, UiKitButton button) {}
 
     static OptionalInt parseQuantityInput(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {

@@ -44,6 +44,22 @@ public final class UiKitSurfaces {
         };
     }
 
+    public static UiSurface subtleCard() {
+        return (graphics, node) -> {
+            var colors = UiTokens.colors();
+            var density = UiTokens.density();
+            drawBorderedRoundedRect(
+                graphics,
+                node.x(),
+                node.y(),
+                node.width(),
+                node.height(),
+                colors.surfaceSubtle(),
+                colors.borderSubtle(),
+                density.panelRadius());
+        };
+    }
+
     public static UiSurface raisedCard() {
         return (graphics, node) -> {
             var colors = UiTokens.colors();
@@ -55,8 +71,23 @@ public final class UiKitSurfaces {
                 node.width(),
                 node.height(),
                 colors.surfaceRaised(),
-                colors.border(),
+                colors.borderSubtle(),
                 density.panelRadius());
+        };
+    }
+
+    public static UiSurface itemBadge() {
+        return (graphics, node) -> {
+            var colors = UiTokens.colors();
+            drawBorderedRoundedRect(
+                graphics,
+                node.x(),
+                node.y(),
+                node.width(),
+                node.height(),
+                UiTokens.withAlpha(0xFFFFFFFF, 0.06),
+                colors.borderSubtle(),
+                UiTokens.density().controlRadius());
         };
     }
 

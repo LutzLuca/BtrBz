@@ -44,7 +44,7 @@ public final class BookmarksWidgetDefinition {
             .viewFactory(BookmarksWidgetView::new)
             .actionHandler((action, current) -> handleAction(component, config, action, current))
             .settingsPanel(BookmarksWidgetDefinition::settingsPanel)
-            .minSize(WidgetLayoutTokens.panelWidth(200), 16)
+            .minSize(WidgetLayoutTokens.panelWidth(140), 16)
             .collapsible()
             .build();
     }
@@ -87,7 +87,7 @@ public final class BookmarksWidgetDefinition {
     ) {
         var panel = WidgetSettingsPanel.panel();
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
-            (c, v) -> c.contentWidth = v, 200, 300,
+            (c, v) -> c.contentWidth = v, 140, 300,
             "Controls horizontal space without changing text or icon scale.");
         WidgetSettingsPanel.integer(panel, "Visible rows", binding, c -> c.visibleRows,
             (c, v) -> c.visibleRows = v, 1, 12,

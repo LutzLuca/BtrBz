@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
+import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
@@ -27,10 +28,12 @@ import com.github.lutzluca.btrbz.utils.Notifier;
 import com.github.lutzluca.btrbz.utils.Utils;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.time.Clock;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -46,11 +49,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.Nullable;
 
 /** Owns Item Info entry points (hover key, Bazaar slot 8 hook, command, Alerts) and active session lifecycle. */
 public final class ItemInfoController implements AutoCloseable {
     private static final int CONTROLLER_SLOT = 8;
+    private static final Identifier CHART_MODEL = Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "item_info_chart");
     private static final BazaarMenuType[] SUPPORTED_MENUS = {
         BazaarMenuType.Item,
         BazaarMenuType.BuyOrderSetupVolume,
@@ -71,6 +76,7 @@ public final class ItemInfoController implements AutoCloseable {
     private final DoubleSupplier sellTaxPercent;
     private final @Nullable KeyMapping openKey;
     private @Nullable ItemInfoSession session;
+    private @Nullable BiConsumer<Screen, IndexedProduct> openAlert;
 
     public ItemInfoController(
         BazaarData market,
@@ -276,8 +282,13 @@ public final class ItemInfoController implements AutoCloseable {
             this.hints.get(),
             this.sellTaxPercent,
             initialSearch,
-            initialTab));
+            initialTab,
+            this.openAlert));
         return true;
+    }
+
+    public void onOpenAlert(@Nullable BiConsumer<Screen, IndexedProduct> openAlert) {
+        this.openAlert = openAlert;
     }
 
     @Override
@@ -342,10 +353,14 @@ public final class ItemInfoController implements AutoCloseable {
         @Override
         public ItemStack createDisplayStack(SlotRenderContext context) {
             if (this.displayStack == null) {
-                this.displayStack = new ItemStack(Items.BOOK);
+                this.displayStack = new ItemStack(Items.PAPER);
+                this.displayStack.set(DataComponents.ITEM_MODEL, CHART_MODEL);
                 this.displayStack.set(
                     DataComponents.CUSTOM_NAME,
                     Component.literal("Open Item Info").withStyle(style -> style.withItalic(false)));
+                this.displayStack.set(DataComponents.LORE, new ItemLore(List.of(
+                    Component.literal("Inspect order book depth and price history")
+                        .withStyle(UiStyles.muted().withItalic(false)))));
             }
             return this.displayStack.copy();
         }

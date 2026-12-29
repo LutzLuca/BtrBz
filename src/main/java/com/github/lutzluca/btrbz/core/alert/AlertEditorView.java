@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
+import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -27,6 +28,7 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
@@ -38,6 +40,7 @@ final class AlertEditorView {
     private final BazaarData data;
     private final AlertManager manager;
     private final AlertEditorState editor;
+    private final BooleanSupplier showItemInfoAction;
     private final Callbacks callbacks;
 
     private int contentWidth;
@@ -54,11 +57,13 @@ final class AlertEditorView {
         BazaarData data,
         AlertManager manager,
         AlertEditorState editor,
+        BooleanSupplier showItemInfoAction,
         Callbacks callbacks
     ) {
         this.data = data;
         this.manager = manager;
         this.editor = editor;
+        this.showItemInfoAction = showItemInfoAction;
         this.callbacks = callbacks;
     }
 
@@ -159,8 +164,9 @@ final class AlertEditorView {
         }
 
         var changeItem = UiKitButton.text("Change item", this.callbacks.onBeginSearch());
-        var itemInfo = UiKitButton.text("Item info", this.callbacks.onOpenItemInfo());
-        var actions = row(itemInfo, changeItem);
+        var actions = this.showItemInfoAction.getAsBoolean()
+            ? row(UiKitButton.text("Item info", this.callbacks.onOpenItemInfo()), changeItem)
+            : row(changeItem);
         actions.horizontalSizing(UiSizing.content());
         boolean inline = this.contentWidth >= 360;
         int nameWidth = this.contentWidth - (inline ? 180 : 16);
@@ -258,8 +264,8 @@ final class AlertEditorView {
         if (this.editor.mode() == Kind.Price) {
             trade.child(label("Price to watch", colors.textSecondary()));
             trade.child(this.segmentedChoices(this.editor.source(), this.editor::source, List.of(
-                Segment.of(PriceSource.Buy, "Buy price", Component.literal("Lowest sell offer")),
-                Segment.of(PriceSource.Sell, "Sell price", Component.literal("Highest buy order")))));
+                Segment.of(PriceSource.Buy, "Instant buy", Component.literal("Lowest sell offer")),
+                Segment.of(PriceSource.Sell, "Instant sell", Component.literal("Highest buy order")))));
             target.child(label("Alert when", colors.textSecondary()));
             target.child(this.segmentedChoices(this.editor.direction(), this.editor::direction, List.of(
                 Segment.of(Direction.Below, Direction.Below.label(),
@@ -400,8 +406,8 @@ final class AlertEditorView {
     }
 
     private static MutableComponent priceLabel(PriceSource source) {
-        return Component.literal(source == PriceSource.Buy ? "Buy price" : "Sell price")
-            .withStyle(UiStyles.primary());
+        return Component.literal(source == PriceSource.Buy ? "Instant buy" : "Instant sell")
+            .withStyle(UiStyles.color(source == PriceSource.Buy ? UiColor.Buy : UiColor.Sell));
     }
 
     record Callbacks(

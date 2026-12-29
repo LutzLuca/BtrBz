@@ -620,7 +620,7 @@ public final class WidgetHost {
             if (this.definition.isCollapsible()) {
                 this.view.updateCollapsed(collapsed, toggleCollapse != null ? toggleCollapse : () -> {});
             }
-            this.component.setCollapsed(collapsed, toggleCollapse, this.definition.getDisplayName());
+            this.component.refreshTooltip();
 
             var anchorCanvas = screenCanvas;
 

@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.TextRenderRevision;
 import com.github.lutzluca.btrbz.core.ui.UiText;
 import com.github.lutzluca.btrbz.core.ui.style.UiDrawableIcon;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import java.util.Objects;
@@ -26,7 +27,9 @@ public final class UiKitButton extends UiNode {
         PRIMARY,
         SUBTLE,
         COMPACT,
-        TAB
+        TAB,
+        TOGGLE,
+        CLOSE
     }
 
     private static final int ICON_GAP = 4;
@@ -66,7 +69,7 @@ public final class UiKitButton extends UiNode {
 
         int height = switch (variant) {
             case COMPACT -> UiTokens.density().compactControlHeight();
-            case SUBTLE, TAB -> UiTokens.density().controlHeight();
+            case SUBTLE, TAB, TOGGLE, CLOSE -> UiTokens.density().controlHeight();
             case STANDARD, PRIMARY -> UiTokens.density().controlHeight();
         };
 
@@ -94,6 +97,25 @@ public final class UiKitButton extends UiNode {
 
     public static UiKitButton subtle(String text, Runnable action) {
         return new UiKitButton(Component.literal(text), _ -> action.run(), null, 0, Variant.SUBTLE);
+    }
+
+    public static UiKitButton subtleWithIcon(UiDrawableIcon icon, int iconSize, String text, Runnable action) {
+        return new UiKitButton(Component.literal(text), _ -> action.run(), icon, iconSize, Variant.SUBTLE);
+    }
+
+    public static UiKitButton textWithIcon(UiDrawableIcon icon, int iconSize, String text, Runnable action) {
+        return new UiKitButton(Component.literal(text), _ -> action.run(), icon, iconSize, Variant.STANDARD);
+    }
+
+    public static UiKitButton toggle(String text, boolean selected, Runnable action) {
+        return new UiKitButton(Component.literal(text), _ -> action.run(), null, 0, Variant.TOGGLE)
+            .selected(selected);
+    }
+
+    public static UiKitButton close(Component description, Runnable action) {
+        var button = new UiKitButton(Component.empty(), _ -> action.run(), UiIcons.CLOSE, 7, Variant.CLOSE);
+        button.tooltip(description);
+        return button;
     }
 
     public static UiKitButton tab(String text, Runnable action) {
@@ -145,6 +167,7 @@ public final class UiKitButton extends UiNode {
 
     public UiKitButton active(boolean active) {
         this.active = active;
+        this.cursor(active ? CursorTypes.POINTING_HAND : null);
         return this;
     }
 
@@ -254,13 +277,37 @@ public final class UiKitButton extends UiNode {
             }
             case PRIMARY -> {
                 int fill = !this.active
-                    ? UiTokens.withAlpha(colors.accent(), 0.28)
+                    ? colors.surfaceDisabled()
                     : hovered ? colors.accentHover() : colors.accent();
                 int border = !this.active
-                    ? UiTokens.withAlpha(colors.accent(), 0.42)
+                    ? colors.borderSubtle()
                     : focused ? colors.textPrimary() : fill;
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);
+            }
+            case TOGGLE -> {
+                int fill = !this.active
+                    ? colors.surfaceDisabled()
+                    : this.selected
+                        ? colors.surfaceSelected()
+                        : hovered ? colors.surfaceHover() : colors.surfaceSubtle();
+                int border = !this.active
+                    ? colors.borderSubtle()
+                    : focused
+                        ? colors.focusRing()
+                        : this.selected
+                            ? colors.borderSelected()
+                            : hovered ? colors.borderHover() : colors.borderSubtle();
+                UiKitSurfaces.drawBorderedRoundedRect(
+                    graphics, this.x, this.y, this.width, this.height, fill, border, radius);
+            }
+            case CLOSE -> {
+                if (hovered || focused) {
+                    int fill = hovered ? UiTokens.withAlpha(colors.error(), 0.22) : colors.rowHover();
+                    int border = focused ? colors.focusRing() : UiTokens.withAlpha(colors.error(), 0.55);
+                    UiKitSurfaces.drawBorderedRoundedRect(
+                        graphics, this.x, this.y, this.width, this.height, fill, border, radius);
+                }
             }
             case STANDARD -> {
                 int fill = !this.active
@@ -269,10 +316,12 @@ public final class UiKitButton extends UiNode {
                         ? colors.surfaceSelected()
                         : hovered ? colors.surfaceHover() : colors.surfaceRaised();
                 int border = !this.active
-                    ? colors.border()
+                    ? colors.borderSubtle()
                     : focused
                         ? colors.focusRing()
-                        : hovered || this.selected ? colors.borderHover() : colors.border();
+                        : this.selected
+                            ? colors.borderSelected()
+                            : hovered ? colors.borderHover() : colors.border();
                 UiKitSurfaces.drawBorderedRoundedRect(
                     graphics, this.x, this.y, this.width, this.height, fill, border, radius);
             }
@@ -305,12 +354,14 @@ public final class UiKitButton extends UiNode {
             : this.x + (this.width - contentW) / 2;
 
         int fg = !this.active
-            ? (this.variant == Variant.PRIMARY
-                ? UiTokens.withAlpha(colors.textPrimary(), 0.65)
-                : colors.textDisabled())
+            ? colors.textDisabled()
             : this.variant == Variant.PRIMARY
                 ? colors.onAccent()
-                : hovered || focused || this.selected ? colors.textPrimary() : colors.textSecondary();
+                : this.variant == Variant.CLOSE
+                    ? hovered ? colors.error() : colors.textSecondary()
+                    : this.variant == Variant.TOGGLE
+                        ? this.selected ? colors.textPrimary() : hovered ? colors.textSecondary() : colors.textMuted()
+                        : hovered || focused || this.selected ? colors.textPrimary() : colors.textSecondary();
 
         if (this.icon != null) {
             this.icon.draw(graphics, contentX, this.y + (this.height - this.iconSize) / 2, this.iconSize, fg);

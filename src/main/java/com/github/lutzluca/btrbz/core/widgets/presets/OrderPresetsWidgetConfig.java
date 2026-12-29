@@ -5,10 +5,10 @@ import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 
 public final class OrderPresetsWidgetConfig {
     public WidgetFrameConfig frame = new WidgetFrameConfig(
-        WidgetPlacement.topLeft(0.642, 0.30),
+        WidgetPlacement.topLeft(0.65, 0.30),
         "sign",
         WidgetPlacement.topLeft(0.60, 0.183));
-    public int contentWidth = 64;
+    public int contentWidth = 78;
     public int visibleRows = 5;
     public boolean clipboard = true;
     public boolean showDisabled = false;

@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.orderdisplay;
 
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -9,17 +10,36 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 /** Resolves computed sections into current styles when a presentation is prepared. */
 public final class OrderTooltipFormatter {
     private OrderTooltipFormatter() {}
 
     public static List<Component> format(OrderTooltipData data) {
+        return format(data, null, null);
+    }
+
+    public static List<Component> format(
+        OrderTooltipData data,
+        @Nullable Component productName,
+        @Nullable BazaarWidgetViewData.OrderSide side
+    ) {
         if (data.unknownProduct() != null) {
             return List.of(Component.literal("Unknown Product: " + data.unknownProduct())
                 .withStyle(UiStyles.color(UiColor.Error)));
         }
         var lines = new ArrayList<Component>();
+        if (productName != null) {
+            var header = productName.copy();
+            if (side != null) {
+                header.append(Component.literal(" (").withStyle(UiStyles.muted()))
+                    .append(Component.literal(side == BazaarWidgetViewData.OrderSide.Buy ? "Buy Order" : "Sell Offer")
+                        .withStyle(UiStyles.color(side.role())))
+                    .append(Component.literal(")").withStyle(UiStyles.muted()));
+            }
+            lines.add(header);
+        }
         if (data.status() != null) {
             lines.add(switch (data.status()) {
                 case OrderStatus.Top _ -> Component.literal("Best Price!")

@@ -17,7 +17,7 @@ public final class BazaarOrdersWidgetConfig {
         Unseen, Shown, Dismissed
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(1, 0.006));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.008, 0.012));
     public HudMode mode = HudMode.Detailed;
     public int visibleOrders = 4;
     public int contentWidth = 200;

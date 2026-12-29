@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.widgets.trackedorders;
 
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
+import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -14,9 +15,13 @@ class TrackedOrdersWidgetViewTest {
     }
 
     @Test
-    void placesTheFilledCountInTheHeaderStatus() {
+    void formatsHeaderTitleAndOptionalFilledCount() {
         var data = new BazaarWidgetViewData.OrdersData(List.of(), 3);
+        var noFilled = new BazaarWidgetViewData.OrdersData(List.of(), 0);
 
-        Assertions.assertEquals("2 active, 3 filled", TrackedOrdersWidgetView.headerStatus(data, 2));
+        Assertions.assertEquals("Tracked Orders (2)",
+            BazaarOrderText.headerTitleComponent("Tracked Orders", 2).getString());
+        Assertions.assertEquals("3 filled", BazaarOrderText.headerStatusComponent(data).getString());
+        Assertions.assertEquals("", BazaarOrderText.headerStatusComponent(noFilled).getString());
     }
 }

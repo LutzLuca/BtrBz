@@ -122,22 +122,6 @@ public final class WidgetStateStore {
         this.globalFrameChanges.invalidate("global widget background changed");
     }
 
-    public int managerPanelWidth() {
-        return this.config().managerPanelWidth;
-    }
-
-    public void setManagerPanelWidth(int value) {
-        this.config().managerPanelWidth = value;
-    }
-
-    public int managerPanelHeightPercent() {
-        return this.config().managerPanelHeightPercent;
-    }
-
-    public void setManagerPanelHeightPercent(int value) {
-        this.config().managerPanelHeightPercent = value;
-    }
-
     public boolean runtimeDragging() {
         return this.config().runtimeDragging;
     }

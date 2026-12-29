@@ -63,7 +63,7 @@ class OrderBookWidgetTest {
                     new Match(2, OptionalLong.of(28))),
                 3_000_000_000L, Optional.of(new OrderBookDepth.Hint(new Match(2, OptionalLong.of(28)), true, false)))),
             String::length);
-        assertEquals("12,515,660.2".length() + 3, measured.price());
+        assertEquals("12,515,660.2".length(), measured.price());
         assertEquals("3,000,000,000".length(), measured.quantity());
         assertEquals("1,234,567 (2)".length(), measured.orders());
         var columns = OrderBookColumns.numeric(20, measured, true, 5, 4);
@@ -81,6 +81,12 @@ class OrderBookWidgetTest {
         assertFalse(withoutOrders.hasOrders());
         assertEquals(5, withoutOrders.quantityX(sell));
         assertTrue(withoutOrders.width() < columns.width());
+
+        var unmirrored = OrderBookColumns.numeric(20, measured, true, 5, 7, false);
+        assertEquals(5, unmirrored.priceX(sell));
+        assertEquals(unmirrored.priceX(buy), unmirrored.priceX(sell));
+        assertEquals(unmirrored.quantityX(buy), unmirrored.quantityX(sell));
+        assertEquals(unmirrored.ordersX(buy), unmirrored.ordersX(sell));
     }
 
     @Test

@@ -21,7 +21,7 @@ class AlertNoticeTest {
             new NoticeCase("sell-price target",
                 new AlertCondition.Price(new AlertType(PriceSource.Sell, Direction.Above), 1_000),
                 new AlertCondition.Observation.Price(1_012.5), "Price target reached",
-                "Sell price ≥ 1,000 coins", "Triggered at 1,012.5 coins"),
+                "Instant sell ≥ 1,000 coins", "Triggered at 1,012.5 coins"),
             new NoticeCase("buy-order liquidity",
                 new AlertCondition.Liquidity(AlertCondition.LiquiditySide.BuyOrders, 12, 12.0),
                 new AlertCondition.Observation.Liquidity(180), "Liquidity target reached",
@@ -64,8 +64,8 @@ class AlertNoticeTest {
         }
         Assertions.assertEquals(UiStyles.palette().sell() & 0xFFFFFF, colors.get("Instant sell "));
         Assertions.assertEquals(UiStyles.palette().buy() & 0xFFFFFF, colors.get("Instant buy "));
-        Assertions.assertEquals(UiStyles.palette().textPrimary() & 0xFFFFFF, colors.get("Buy price"));
-        Assertions.assertEquals(UiStyles.palette().textPrimary() & 0xFFFFFF, colors.get("Sell price"));
+        Assertions.assertEquals(UiStyles.palette().textPrimary() & 0xFFFFFF, colors.get("Instant buy"));
+        Assertions.assertEquals(UiStyles.palette().textPrimary() & 0xFFFFFF, colors.get("Instant sell"));
         Assertions.assertEquals(UiStyles.palette().money() & 0xFFFFFF, colors.get("12 coins"));
     }
 
