@@ -301,7 +301,7 @@ final class ProductContextWidgetView
     }
 
     private static int lineWidth(Component title, Component value) {
-        return textWidth(title) + textWidth(value) + 12;
+        return textWidth(title) + textWidth(value) + 16;
     }
 
     private static int textWidth(Component text) {

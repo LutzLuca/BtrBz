@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -350,22 +351,16 @@ public final class WidgetEditor {
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             if (this.dragGesture.update(event.x(), event.y())) {
-                int rawX = this.activeDrag.rawScreenX(event.x());
-                int rawY = this.activeDrag.rawScreenY(event.y());
-                if (event.hasAltDown()) {
-                    this.activeSnap = null;
-                    this.activeDrag.previewAt(this.stateStore, rawX, rawY);
-                } else {
-                    var snapped = WidgetSnapper.snap(
-                        rawX,
-                        rawY,
-                        this.activeDrag.scaledWidth(),
-                        this.activeDrag.scaledHeight(),
-                        this.lastCanvas,
-                        this.containerGuideBounds,
-                        this.siblingBounds(this.activeDrag.definition().getId()));
-                    this.activeSnap = snapped;
+                var snapped = this.resolveDragSnap(
+                    this.activeDrag, event.x(), event.y(), this.isSnapBypassed(event));
+                this.activeSnap = snapped;
+                if (snapped != null) {
                     this.activeDrag.previewAt(this.stateStore, snapped.x(), snapped.y());
+                } else {
+                    this.activeDrag.previewAt(
+                        this.stateStore,
+                        this.activeDrag.rawScreenX(event.x()),
+                        this.activeDrag.rawScreenY(event.y()));
                 }
             }
             return true;
@@ -402,8 +397,10 @@ public final class WidgetEditor {
             }
             boolean moved = this.dragGesture.end();
             if (moved) {
-                if (this.activeSnap != null && !event.hasAltDown()) {
-                    this.activeDrag.commitAt(this.stateStore, this.activeSnap.x(), this.activeSnap.y());
+                var snapped = this.resolveDragSnap(
+                    this.activeDrag, event.x(), event.y(), this.isSnapBypassed(event));
+                if (snapped != null) {
+                    this.activeDrag.commitAt(this.stateStore, snapped.x(), snapped.y());
                 } else {
                     this.activeDrag.commit(this.stateStore, event.x(), event.y());
                 }
@@ -525,6 +522,30 @@ public final class WidgetEditor {
             this.markDirty();
         }
         return true;
+    }
+
+    private boolean isSnapBypassed(MouseButtonEvent event) {
+        var minecraft = Minecraft.getInstance();
+        return event.hasAltDown() || (minecraft != null && minecraft.hasAltDown());
+    }
+
+    private @Nullable WidgetSnapper.SnapResult resolveDragSnap(
+        WidgetPlacementDrag drag,
+        double mouseX,
+        double mouseY,
+        boolean bypassSnap
+    ) {
+        if (bypassSnap) {
+            return null;
+        }
+        return WidgetSnapper.snap(
+            drag.rawScreenX(mouseX),
+            drag.rawScreenY(mouseY),
+            drag.scaledWidth(),
+            drag.scaledHeight(),
+            this.lastCanvas,
+            this.containerGuideBounds,
+            this.siblingBounds(drag.definition().getId()));
     }
 
     private List<WidgetBounds> siblingBounds(WidgetId excludedId) {

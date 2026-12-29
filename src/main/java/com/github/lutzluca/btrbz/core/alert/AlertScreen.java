@@ -71,6 +71,8 @@ public final class AlertScreen extends UiScreen {
     private UiScrollView scroller;
     private UiWrappedLabel feedback;
     private @Nullable UiKitSegmentedControl<Tab> tabControl;
+    private @Nullable UiDivider dismissAllDivider;
+    private @Nullable UiFlow dismissAllFooter;
     private @Nullable UiKitButton dismissAllButton;
 
     public AlertScreen(
@@ -178,11 +180,6 @@ public final class AlertScreen extends UiScreen {
     }
 
     @Override
-    protected boolean useBackgroundBlur() {
-        return true;
-    }
-
-    @Override
     protected void build(UiFlow root) {
         var colors = UiTokens.colors();
         int width = Math.max(200, Math.min(460, this.width - 24));
@@ -222,6 +219,8 @@ public final class AlertScreen extends UiScreen {
         panel.child(new UiDivider());
 
         this.tabControl = null;
+        this.dismissAllDivider = null;
+        this.dismissAllFooter = null;
         this.dismissAllButton = null;
         if (this.tab != Tab.Editor) {
             this.tabControl = UiKitSegmentedControl.tabs(
@@ -244,7 +243,7 @@ public final class AlertScreen extends UiScreen {
             .scrollbarThickness(3);
         panel.child(this.scroller);
 
-        if (this.tab == Tab.Inbox && this.manager.pendingCount() > 0) {
+        if (this.tab == Tab.Inbox) {
             this.dismissAllButton = UiKitButton.text(
                 this.confirmingDismissAll
                     ? Component.literal("Confirm dismiss all").withStyle(UiStyles.color(colors.warning()))
@@ -255,8 +254,10 @@ public final class AlertScreen extends UiScreen {
                     ? "Click again to move all pending alerts to History."
                     : "Move these alerts to History and stop their reminders. "
                         + "Repeating watches resume after dismissal."));
-            panel.child(new UiDivider());
-            panel.child(UiFlow.row(UiFlow.spacer(), this.dismissAllButton).gap(6));
+            this.dismissAllDivider = new UiDivider();
+            this.dismissAllFooter = UiFlow.row(UiFlow.spacer(), this.dismissAllButton).gap(6);
+            panel.child(this.dismissAllDivider);
+            panel.child(this.dismissAllFooter);
         }
 
         this.feedback = new UiWrappedLabel(Component.literal(this.error), colors.error());
@@ -493,6 +494,12 @@ public final class AlertScreen extends UiScreen {
                 boolean hasPending = this.manager.pendingCount() > 0;
                 this.dismissAllButton.active(hasPending);
                 this.dismissAllButton.visible(hasPending);
+                if (this.dismissAllDivider != null) {
+                    this.dismissAllDivider.visible(hasPending);
+                }
+                if (this.dismissAllFooter != null) {
+                    this.dismissAllFooter.visible(hasPending);
+                }
             }
         }
     }

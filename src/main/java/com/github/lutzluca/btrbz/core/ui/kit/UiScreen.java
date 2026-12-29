@@ -34,15 +34,8 @@ public abstract class UiScreen extends Screen {
         this.uiHost.ensureLayout();
     }
 
-    protected boolean useBackgroundBlur() {
-        return false;
-    }
-
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        if (this.useBackgroundBlur() && this.minecraft != null && this.minecraft.level != null) {
-            this.extractBlurredBackground(graphics);
-        }
         if (this.uiHost != null) {
             this.uiHost.moveAndResize(0, 0, Math.max(1, this.width), Math.max(1, this.height));
             this.uiHost.render(graphics, mouseX, mouseY, partialTick);

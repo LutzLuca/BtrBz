@@ -25,9 +25,6 @@ import net.minecraft.util.FormattedCharSequence;
 
 /** Retained price, quantity, optional order count and depth for one exact level. */
 final class OrderBookRow extends UiNode {
-    static final int MARKER_WIDTH = 0;
-    static final int MARKER_GAP = 0;
-
     private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
     private final UiScrollView viewport;
     private final boolean wholeRowClickable;

@@ -84,11 +84,6 @@ public final class ProfileManagementScreen extends UiScreen {
     }
 
     @Override
-    protected boolean useBackgroundBlur() {
-        return true;
-    }
-
-    @Override
     protected void build(UiFlow root) {
         var colors = UiTokens.colors();
         int modalWidth = Math.min(480, Math.max(300, this.width - 28));

@@ -43,9 +43,7 @@ record OrderBookColumns(
         for (var entries : List.of(buy, sell)) {
             for (var level : entries) {
                 var entry = level.entry();
-                int marker = level.hint().isPresent()
-                    ? OrderBookRow.MARKER_WIDTH + OrderBookRow.MARKER_GAP : 0;
-                price = Math.max(price, textWidth.applyAsInt(entry.priceText()) + marker);
+                price = Math.max(price, textWidth.applyAsInt(entry.priceText()));
                 quantity = Math.max(quantity, textWidth.applyAsInt(entry.quantityText()));
                 orders = Math.max(orders, textWidth.applyAsInt(level.ordersColumnText()));
             }

@@ -185,11 +185,6 @@ public final class PresetSetsScreen extends UiScreen {
     }
 
     @Override
-    protected boolean useBackgroundBlur() {
-        return true;
-    }
-
-    @Override
     public void tick() {
         super.tick();
         boolean presetsChanged = this.presetsRevision != this.profileConfig.presetsChanges().revision();

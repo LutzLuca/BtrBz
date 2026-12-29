@@ -91,6 +91,7 @@ public final class ItemInfoScreen extends UiScreen {
     private int ageTicks;
     private boolean dirty = true;
     private boolean openingExternalLink;
+    private boolean openingChildScreen;
 
     private @Nullable UiFlow headerTitleSlot;
     private @Nullable UiKitButton alertShortcutButton;
@@ -209,11 +210,6 @@ public final class ItemInfoScreen extends UiScreen {
         this.historyView = new HistoryView(config, save, session::range, session::refreshHistory);
         this.session.historyVisible(this.canShowHistoryTab() && !this.searching && this.activeTab == Tab.History);
         this.session.onChanged(() -> this.dirty = true);
-    }
-
-    @Override
-    protected boolean useBackgroundBlur() {
-        return true;
     }
 
     @Override
@@ -523,7 +519,16 @@ public final class ItemInfoScreen extends UiScreen {
         if (this.openAlert == null || target == null || target.bazaarProduct() == null || !this.session.isCurrent()) {
             return;
         }
-        this.market.resolveIndexedProduct(target.bazaarProduct()).ifPresent(this.openAlert);
+        var indexed = this.market.resolveIndexedProduct(target.bazaarProduct());
+        if (indexed.isEmpty()) {
+            return;
+        }
+        this.openingChildScreen = true;
+        try {
+            this.openAlert.accept(indexed.orElseThrow());
+        } finally {
+            this.openingChildScreen = false;
+        }
     }
 
     private void openCoflnetLink() {
@@ -790,7 +795,7 @@ public final class ItemInfoScreen extends UiScreen {
 
     @Override
     public void removed() {
-        if (!this.openingExternalLink) {
+        if (!this.openingExternalLink && !this.openingChildScreen) {
             this.session.close();
         }
         super.removed();

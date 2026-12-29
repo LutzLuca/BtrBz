@@ -1,17 +1,23 @@
 package com.github.lutzluca.btrbz.uipreview;
 
 import com.github.lutzluca.btrbz.BtrBz;
+import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.core.alert.AlertPreviewFixtures;
-import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoPreviewFixtures;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
+import com.github.lutzluca.btrbz.core.widgets.cache.WidgetDataSource;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
+import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData.OrdersData;
+import com.github.lutzluca.btrbz.core.widgets.data.OrdersWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetScenarios;
+import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
+import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetConfig;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import java.util.ArrayList;
@@ -71,16 +77,28 @@ public final class UiStoryRegistry {
             }
         }
 
-        registry.find(TrackedOrdersWidgetDefinition.ID).ifPresent(tracked -> stories.add(new UiStory(
+        stories.add(new UiStory(
             "widget/tracked_orders_narrow",
             UiStory.Category.Widgets,
             "Tracked Orders (Narrow 180px)",
             parent -> {
-                var cfg = new WidgetsConfig();
-                cfg.trackedOrders.contentWidth = 180;
-                cfg.trackedOrders.visibleRows = 3;
-                return StorySurfaces.widget(tracked, false, cfg, PREVIEW_RUNTIME, parent);
-            })));
+                var narrowConfig = new TrackedOrdersWidgetConfig();
+                narrowConfig.contentWidth = 180;
+                narrowConfig.visibleRows = 3;
+                var source = new WidgetDataSource<OrdersData>() {
+                    @Override
+                    public CacheDependencies cacheDependencies() {
+                        return CacheDependencies.none();
+                    }
+
+                    @Override
+                    public OrdersData snapshot(WidgetSession session) {
+                        return OrdersWidgetData.preview();
+                    }
+                };
+                var narrowWidget = TrackedOrdersWidgetDefinition.create(source, null, () -> narrowConfig);
+                return StorySurfaces.widget(narrowWidget, false, PREVIEW_RUNTIME, parent);
+            }));
 
         for (var spec : WidgetScenarios.SPECIFIC) {
             stories.add(new UiStory(

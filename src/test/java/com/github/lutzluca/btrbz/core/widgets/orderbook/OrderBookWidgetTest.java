@@ -63,7 +63,7 @@ class OrderBookWidgetTest {
                     new Match(2, OptionalLong.of(28))),
                 3_000_000_000L, Optional.of(new OrderBookDepth.Hint(new Match(2, OptionalLong.of(28)), true, false)))),
             String::length);
-        assertEquals("12,515,660.2".length() + OrderBookRow.MARKER_WIDTH + OrderBookRow.MARKER_GAP, measured.price());
+        assertEquals("12,515,660.2".length(), measured.price());
         assertEquals("3,000,000,000".length(), measured.quantity());
         assertEquals("1,234,567 (2)".length(), measured.orders());
         var columns = OrderBookColumns.numeric(20, measured, true, 5, 4);

@@ -18,7 +18,7 @@ public enum ConfigImages {
     OrderBookHintTooltipRemaining("order-book-hint-tooltip-remaining.png", 618, 286),
     ItemInfo("item-info.png", 1272, 912),
     PriceAlert("alert-screen.png", 952, 822),
-    ProductContext("product-context.png", 592, 142),
+    ProductContext("product-context.png", 608, 142),
     Bookmarks("bookmarks.png", 408, 242),
     ClaimableOrders("claimable.png", 456, 474),
     FlipHelper("flip-helper.png", 642, 402),

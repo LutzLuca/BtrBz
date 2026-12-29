@@ -12,7 +12,7 @@ public final class TrackedOrdersWidgetConfig {
         Manual, Newest, Status
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.02, 0.22));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.02, 0.265));
     public int contentWidth = 200;
     public int visibleRows = 5;
     public TrackedLayout layout = TrackedLayout.Standard;
