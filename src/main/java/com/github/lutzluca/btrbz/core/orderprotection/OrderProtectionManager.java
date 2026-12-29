@@ -34,7 +34,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
-import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.Nullable;
 
 @Slf4j
@@ -281,23 +280,36 @@ public class OrderProtectionManager {
         this.instantBuyCache.put(rawStack, new InstantBuyCacheEntry(menu, slotIdx, playerInv, title, lore, warning));
     }
 
-    public Optional<Pair<ValidationResult, Boolean>> getVisualOrderInfo(ItemStack stack) {
+    public Optional<VisualBadgeState> getVisualOrderInfo(ItemStack stack) {
         if (!ConfigStore.get().config().orderProtection.enabled) {
             return Optional.empty();
         }
 
         return this.getOrderValidationResult(stack)
-            .map(data -> Pair.of(data, data.protect() && Minecraft.getInstance().hasControlDown()));
+            .map(data -> badgeState(data, Minecraft.getInstance().hasControlDown()));
     }
 
-    public Optional<Pair<ValidationResult, Boolean>> getVisualInstantBuyInfo(ItemStack stack) {
+    public Optional<VisualBadgeState> getVisualInstantBuyInfo(ItemStack stack) {
         var cfg = ConfigStore.get().config().orderProtection;
         if (!cfg.enabled || !cfg.warnInstantBuySpend) {
             return Optional.empty();
         }
 
         return this.getInstantBuyWarning(stack)
-            .map(data -> Pair.of(data, data.protect() && Minecraft.getInstance().hasControlDown()));
+            .map(data -> badgeState(data, Minecraft.getInstance().hasControlDown()));
+    }
+
+    public static VisualBadgeState badgeState(ValidationResult result, boolean ctrlHeld) {
+        if (!result.protect()) {
+            return VisualBadgeState.Safe;
+        }
+        return ctrlHeld ? VisualBadgeState.Overridden : VisualBadgeState.Blocked;
+    }
+
+    public enum VisualBadgeState {
+        Safe,
+        Blocked,
+        Overridden
     }
 
     public final class InstantBuyHook implements DisplaySlotHook {

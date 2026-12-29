@@ -2,14 +2,13 @@ package com.github.lutzluca.btrbz.mixin;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
-import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationResult;
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.VisualBadgeState;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
-import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -33,7 +32,7 @@ public class DrawContextMixin {
             UiIcons.CLAIMABLE.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
-        Optional<Pair<ValidationResult, Boolean>> protectionBadge = Optional.empty();
+        Optional<VisualBadgeState> protectionBadge = Optional.empty();
         if (ScreenTracker.get().getCurrInfo().inMenu(BazaarMenuType.InstaBuy, BazaarMenuType.InstaBuyConfirmation)) {
             protectionBadge = BtrBz.orderProtectionManager().getVisualInstantBuyInfo(stack);
         }
@@ -63,11 +62,13 @@ public class DrawContextMixin {
         int x,
         int y,
         int iconSize,
-        Pair<ValidationResult, Boolean> pending
+        VisualBadgeState state
     ) {
-        var overridden = pending.getRight();
-        var blocked = pending.getLeft().protect();
-        var icon = !blocked || overridden ? UiIcons.GREEN_CHECK : UiIcons.RED_CROSS;
+        var icon = switch (state) {
+            case Safe -> UiIcons.GREEN_CHECK;
+            case Blocked -> UiIcons.RED_CROSS;
+            case Overridden -> UiIcons.PROTECTION_OVERRIDE;
+        };
         icon.draw(context, x + 16 - iconSize, y, iconSize, 0xFFFFFFFF);
     }
 }

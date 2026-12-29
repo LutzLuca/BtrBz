@@ -24,12 +24,12 @@ import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
 import org.jetbrains.annotations.Nullable;
 
 final class ProductContextWidgetView
     implements WidgetView<ProductContextWidgetData.Snapshot, ProductContextWidgetConfig, Void> {
-    private static final int COLUMN_GAP = 18;
+    private static final int COLUMN_GAP = 14;
+    private static final int TABLE_COL_GAP = 10;
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content()).gap(2);
     private List<UiNode> expandedChildren = List.of();
     private @Nullable UiFlow collapsedHeader;
@@ -55,28 +55,37 @@ final class ProductContextWidgetView
         }
 
         var metrics = metrics(data, config);
-        var difference = signed(data.perItem(), false, config);
+        boolean detailedTable = metrics.size() > 1;
+        var spreadPerItem = signed(data.perItem(), false, config);
         int quantity = data.quantity().orElse(0);
         boolean showInventory = config.showInventoryTotal && quantity > 0;
-        String inventoryLabel = Utils.formatDecimal(quantity, 0, true) + " items";
-        var inventory = signed(data.total(), true, config);
-        var differenceLabel = Component.literal("Difference").withStyle(UiStyles.primary());
-        var inventoryTitle = Component.literal(inventoryLabel).withStyle(UiStyles.label());
-        int resultWidth = lineWidth(differenceLabel, difference);
+        var inventorySpread = signed(data.total(), true, config);
+        var spreadLabel = Component.literal("Spread / item").withStyle(UiStyles.primary());
+        var inventoryLabel = Component.literal("Inventory spread").withStyle(UiStyles.label());
+        int resultWidth = lineWidth(spreadLabel, spreadPerItem);
         if (showInventory) {
-            resultWidth = Math.max(resultWidth, lineWidth(inventoryTitle, inventory));
+            resultWidth = Math.max(resultWidth, lineWidth(inventoryLabel, inventorySpread));
         }
 
-        int parallelWidth = 0;
-        for (var metric : metrics) {
-            String buyTitle = metric.quote() ? "Buy order" : metric.title();
-            String sellTitle = metric.quote() ? "Sell offer" : metric.title();
-            parallelWidth = Math.max(parallelWidth,
-                Math.max(textWidth(buyTitle) + textWidth(metric.buy()), textWidth(sellTitle) + textWidth(metric.sell()))
-                    + 16);
-        }
+        int width = Math.max(180, config.contentWidth);
+        int labelColWidth = 0;
+        int buyColWidth = textWidth("Buy order");
+        int sellColWidth = textWidth("Sell offer");
 
-        int width = Math.max(Math.max(180, config.contentWidth), parallelWidth * 2 + COLUMN_GAP);
+        if (detailedTable) {
+            for (var metric : metrics) {
+                labelColWidth = Math.max(labelColWidth, textWidth(metric.title()));
+                buyColWidth = Math.max(buyColWidth, textWidth(metric.buy()));
+                sellColWidth = Math.max(sellColWidth, textWidth(metric.sell()));
+            }
+            width = Math.max(width, labelColWidth + buyColWidth + sellColWidth + TABLE_COL_GAP * 2 + 8);
+        } else {
+            var quote = metrics.getFirst();
+            int parallelWidth = Math.max(
+                textWidth("Buy order") + textWidth(quote.buy()),
+                textWidth("Sell offer") + textWidth(quote.sell())) + 14;
+            width = Math.max(width, parallelWidth * 2 + COLUMN_GAP);
+        }
         width = Math.max(width, showInventory ? resultWidth * 2 + COLUMN_GAP : resultWidth);
         this.root.horizontalSizing(UiSizing.fixed(width));
 
@@ -88,28 +97,51 @@ final class ProductContextWidgetView
             && data.activity().isEmpty();
         if (noMarket) {
             children.add(label(Component.literal("Market unavailable").withStyle(UiStyles.muted())));
-        } else {
+        } else if (detailedTable) {
+            int remaining = Math.max(0, width - labelColWidth - TABLE_COL_GAP * 2);
+            int rightCol = Math.max(sellColWidth, Math.min(remaining - buyColWidth, remaining / 2));
+            int midCol = Math.max(buyColWidth, remaining - rightCol);
+            children.add(tableRow(
+                Component.empty(),
+                Component.literal("Buy order").withStyle(UiStyles.color(UiTokens.colors().buyOrder())),
+                Component.literal("Sell offer").withStyle(UiStyles.color(UiTokens.colors().sellOffer())),
+                labelColWidth, midCol, rightCol));
             for (var metric : metrics) {
-                var buyTitle = Component.literal(metric.quote() ? "Buy order" : metric.title())
-                    .withStyle(metric.quote() ? UiStyles.color(UiTokens.colors().buyOrder()) : UiStyles.label());
-                var sellTitle = Component.literal(metric.quote() ? "Sell offer" : metric.title())
-                    .withStyle(metric.quote() ? UiStyles.color(UiTokens.colors().sellOffer()) : UiStyles.label());
-                children.add(pairedRow(buyTitle, metric.buy(), sellTitle, metric.sell(), width));
+                children.add(tableRow(
+                    Component.literal(metric.title()).withStyle(UiStyles.label()),
+                    metric.buy(),
+                    metric.sell(),
+                    labelColWidth, midCol, rightCol));
             }
+        } else {
+            var quote = metrics.getFirst();
+            var buyTitle = Component.literal("Buy order").withStyle(UiStyles.color(UiTokens.colors().buyOrder()));
+            var sellTitle = Component.literal("Sell offer").withStyle(UiStyles.color(UiTokens.colors().sellOffer()));
+            children.add(pairedRow(buyTitle, quote.buy(), sellTitle, quote.sell(), width));
         }
 
         var divider = new UiDivider();
         divider.margins(UiInsets.both(0, 2));
         children.add(divider);
 
+        String spreadTooltip = "Raw difference between lowest sell offer and highest buy order. "
+            + "Excludes Bazaar taxes and order-book depth.";
         if (showInventory) {
-            children.add(pairedRow(differenceLabel, difference, inventoryTitle, inventory, width));
+            var spreadRow = pairedRow(spreadLabel, spreadPerItem, inventoryLabel, inventorySpread, width);
+            String formattedCount = Utils.formatDecimal(quantity, 0, true);
+            spreadRow.tooltip(WidgetTooltips.wrapped(List.of(
+                Component.literal(spreadTooltip).withStyle(UiStyles.label()),
+                Component.literal("Inventory spread multiplies per-item spread by " + formattedCount
+                    + (quantity == 1 ? " item." : " items.")).withStyle(UiStyles.muted()))));
+            children.add(spreadRow);
         } else {
-            children.add(valueLine(differenceLabel, difference));
+            var spreadRow = valueLine(spreadLabel, spreadPerItem);
+            spreadRow.tooltip(WidgetTooltips.wrapped(spreadTooltip));
+            children.add(spreadRow);
         }
 
         this.expandedChildren = List.copyOf(children);
-        this.collapsedHeader = buildCollapsedHeader(data, width);
+        this.collapsedHeader = buildCollapsedHeader(data, spreadPerItem, width);
     }
 
     @Override
@@ -132,54 +164,76 @@ final class ProductContextWidgetView
         stack.ifPresent(item -> header.child(new UiItem(item, 16)));
         var text = UiStyles.productName(product.displayName(), false);
         int nameWidth = Math.max(1, width - (WidgetChrome.COLLAPSE_TOGGLE_WIDTH + 4) - (stack.isPresent() ? 20 : 0));
-        var name = label(fitText(text, nameWidth));
+        var name = label(text).maxWidth(nameWidth);
         name.tooltip(WidgetTooltips.wrapped(List.of(text)));
         header.child(name);
         return header;
     }
 
-    private static UiFlow buildCollapsedHeader(ProductContextWidgetData.Snapshot data, int width) {
+    private static UiFlow buildCollapsedHeader(
+        ProductContextWidgetData.Snapshot data,
+        Component spreadPerItem,
+        int width
+    ) {
         var product = data.product().orElseThrow();
         var header = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
             .verticalAlignment(UiAlign.Vertical.CENTER)
             .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
         header.child(WidgetChrome.expandIcon());
         var text = UiStyles.productName(product.displayName(), false);
-        int nameWidth = Math.max(1, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION);
-        header.child(label(fitText(text, nameWidth)));
-        return header;
-    }
-
-    private static Component fitText(Component text, int maxWidth) {
-        var font = Minecraft.getInstance().font;
-        if (font.width(text) <= maxWidth) {
-            return text.copy();
+        int spreadReserve = data.perItem().isPresent() ? textWidth(spreadPerItem) + 8 : 0;
+        int nameWidth = Math.max(16, width - WidgetChrome.COLLAPSE_TOGGLE_RESERVATION - spreadReserve);
+        header.child(label(text).maxWidth(nameWidth));
+        if (data.perItem().isPresent()) {
+            header.child(BazaarUi.spacer());
+            header.child(label(spreadPerItem));
         }
-        var fitted = Component.empty();
-        font.substrByWidth(text, Math.max(0, maxWidth - font.width("\u2026"))).visit((style, part) -> {
-            fitted.append(Component.literal(part).withStyle(style));
-            return Optional.empty();
-        }, Style.EMPTY);
-        fitted.append(Component.literal("\u2026").withStyle(UiStyles.label()));
-        return fitted;
+        return header;
     }
 
     private static List<Metric> metrics(ProductContextWidgetData.Snapshot data, ProductContextWidgetConfig config) {
         var metrics = new ArrayList<Metric>();
-        metrics.add(new Metric("Price", price(data.prices().highestBuyOrderPrice()),
-            price(data.prices().lowestSellOfferPrice()), true));
+        metrics.add(new Metric("Price",
+            price(data.prices().highestBuyOrderPrice(), UiTokens.colors().buyOrder()),
+            price(data.prices().lowestSellOfferPrice(), UiTokens.colors().sellOffer())));
         if (config.mode == ProductContextWidgetConfig.Mode.Detailed && config.showBookTotals) {
             metrics.add(new Metric("Orders", activity(data, config, BazaarData.SideActivity::orders, true),
-                activity(data, config, BazaarData.SideActivity::orders, false), false));
+                activity(data, config, BazaarData.SideActivity::orders, false)));
             metrics.add(new Metric("Listed", activity(data, config, BazaarData.SideActivity::listedItems, true),
-                activity(data, config, BazaarData.SideActivity::listedItems, false), false));
+                activity(data, config, BazaarData.SideActivity::listedItems, false)));
         }
         if (config.mode == ProductContextWidgetConfig.Mode.Detailed && config.showWeeklyActivity) {
             metrics.add(new Metric("7d avg/h",
                 activity(data, config, BazaarData.SideActivity::weeklyAverageHourlyMovement, true),
-                activity(data, config, BazaarData.SideActivity::weeklyAverageHourlyMovement, false), false));
+                activity(data, config, BazaarData.SideActivity::weeklyAverageHourlyMovement, false)));
         }
         return metrics;
+    }
+
+    private static UiFlow tableRow(
+        Component metricTitle,
+        Component buyValue,
+        Component sellValue,
+        int labelWidth,
+        int buyWidth,
+        int sellWidth
+    ) {
+        var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(TABLE_COL_GAP);
+        var titleCell = UiFlow.horizontal(UiSizing.fixed(labelWidth), UiSizing.content());
+        titleCell.child(label(metricTitle));
+
+        var buyCell = UiFlow.horizontal(UiSizing.fixed(buyWidth), UiSizing.content());
+        buyCell.child(BazaarUi.spacer());
+        buyCell.child(label(buyValue));
+
+        var sellCell = UiFlow.horizontal(UiSizing.fixed(sellWidth), UiSizing.content());
+        sellCell.child(BazaarUi.spacer());
+        sellCell.child(label(sellValue));
+
+        row.child(titleCell).child(buyCell).child(sellCell);
+        return row;
     }
 
     private static UiFlow pairedRow(
@@ -219,10 +273,11 @@ final class ProductContextWidgetView
             .orElseGet(ProductContextWidgetView::unavailable);
     }
 
-    private static Component price(Optional<Double> value) {
+    private static Component price(Optional<Double> value, int sideColor) {
         return value
             .<Component>map(
-                number -> Component.literal(Utils.formatDecimal(number, 1, true)).withStyle(UiStyles.money()))
+                number -> Component.literal(Utils.formatDecimal(number, 1, true))
+                    .withStyle(UiStyles.color(sideColor)))
             .orElseGet(ProductContextWidgetView::unavailable);
     }
 
@@ -246,7 +301,7 @@ final class ProductContextWidgetView
     }
 
     private static int lineWidth(Component title, Component value) {
-        return textWidth(title) + textWidth(value) + 16;
+        return textWidth(title) + textWidth(value) + 12;
     }
 
     private static int textWidth(Component text) {
@@ -257,5 +312,5 @@ final class ProductContextWidgetView
         return Minecraft.getInstance().font.width(text);
     }
 
-    private record Metric(String title, Component buy, Component sell, boolean quote) {}
+    private record Metric(String title, Component buy, Component sell) {}
 }

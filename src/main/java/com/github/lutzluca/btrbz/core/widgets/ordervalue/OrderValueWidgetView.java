@@ -15,6 +15,7 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -47,7 +48,7 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
         this.root.gap(4);
         this.divider.margins(UiInsets.both(0, 1));
 
-        this.expandedHeader.child(WidgetChrome.collapseToggle("Order Value", () -> this.onToggleCollapse.run()));
+        this.expandedHeader.child(WidgetChrome.collapseToggle("Bazaar Overview", () -> this.onToggleCollapse.run()));
         this.expandedHeader.child(new UiLabel(
             Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
             UiTokens.colors().textPrimary()));
@@ -58,6 +59,8 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
             UiTokens.colors().textPrimary()));
         this.collapsedHeader.child(BazaarUi.spacer());
         this.collapsedHeader.child(this.collapsedTotal);
+        this.total.root.tooltip(WidgetTooltips.wrapped(
+            "Estimated total across locked buy coins, unclaimed filled items and coins, and pending sell offers."));
     }
 
     @Override

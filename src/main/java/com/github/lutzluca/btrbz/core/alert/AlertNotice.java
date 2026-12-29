@@ -32,7 +32,7 @@ public record AlertNotice(String formattedProductName, String title, Component c
     public static MutableComponent conditionText(AlertCondition condition) {
         return switch (condition) {
             case AlertCondition.Price price -> Component.empty()
-                .append(label(price.type().source() == AlertType.PriceSource.Buy ? "Buy price" : "Sell price"))
+                .append(label(price.type().source().label()))
                 .append(label(" " + price.type().direction().symbol() + " "))
                 .append(coins(price.price()));
             case AlertCondition.Liquidity liquidity -> Component.empty()

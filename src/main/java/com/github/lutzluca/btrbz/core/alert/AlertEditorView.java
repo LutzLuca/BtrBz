@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.core.alert.AlertType.Direction;
 import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
+import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -258,8 +259,8 @@ final class AlertEditorView {
         if (this.editor.mode() == Kind.Price) {
             trade.child(label("Price to watch", colors.textSecondary()));
             trade.child(this.segmentedChoices(this.editor.source(), this.editor::source, List.of(
-                Segment.of(PriceSource.Buy, "Buy price", Component.literal("Lowest sell offer")),
-                Segment.of(PriceSource.Sell, "Sell price", Component.literal("Highest buy order")))));
+                Segment.of(PriceSource.Buy, "Instant buy", Component.literal("Lowest sell offer")),
+                Segment.of(PriceSource.Sell, "Instant sell", Component.literal("Highest buy order")))));
             target.child(label("Alert when", colors.textSecondary()));
             target.child(this.segmentedChoices(this.editor.direction(), this.editor::direction, List.of(
                 Segment.of(Direction.Below, Direction.Below.label(),
@@ -400,8 +401,8 @@ final class AlertEditorView {
     }
 
     private static MutableComponent priceLabel(PriceSource source) {
-        return Component.literal(source == PriceSource.Buy ? "Buy price" : "Sell price")
-            .withStyle(UiStyles.primary());
+        return Component.literal(source == PriceSource.Buy ? "Instant buy" : "Instant sell")
+            .withStyle(UiStyles.color(source == PriceSource.Buy ? UiColor.Buy : UiColor.Sell));
     }
 
     record Callbacks(

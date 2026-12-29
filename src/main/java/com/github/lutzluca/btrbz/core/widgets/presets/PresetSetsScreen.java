@@ -994,8 +994,7 @@ public final class PresetSetsScreen extends UiScreen {
         this.creatingGroup = false;
         this.renamingGroup = false;
         this.confirmingDelete = false;
-        this.savedEditorScroll = 0.0;
-        this.rebuildFull(FocusTarget.None);
+        this.rebuildFull(FocusTarget.None, true);
     }
 
     private void refreshInPlace(boolean checkRemovedSelection) {
@@ -1032,6 +1031,10 @@ public final class PresetSetsScreen extends UiScreen {
     }
 
     private void rebuildFull(FocusTarget focusTarget) {
+        this.rebuildFull(focusTarget, false);
+    }
+
+    private void rebuildFull(FocusTarget focusTarget, boolean resetEditorScroll) {
         var host = this.uiHost();
         if (host == null) {
             return;
@@ -1039,7 +1042,9 @@ public final class PresetSetsScreen extends UiScreen {
         if (this.groupsScroller != null) {
             this.savedGroupsScroll = this.groupsScroller.scrollOffset();
         }
-        if (this.editorScroller != null) {
+        if (resetEditorScroll) {
+            this.savedEditorScroll = 0.0;
+        } else if (this.editorScroller != null) {
             this.savedEditorScroll = this.editorScroller.scrollOffset();
         }
         host.focus(null);

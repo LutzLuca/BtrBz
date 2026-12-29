@@ -91,8 +91,8 @@ public final class AlertConfig {
             .name(Component.literal("Alerts"))
             .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
                 ConfigUi.text("Get an alert when a Bazaar price or available quantity hits your target."),
-                ConfigUi.text("Price alerts compare Buy Price or Sell Price with your target. "
-                    + "Buy Price is the lowest sell offer. Sell Price is the highest buy order. "
+                ConfigUi.text("Price alerts compare Instant buy or Instant sell with your target. "
+                    + "Instant buy is the lowest sell offer. Instant sell is the highest buy order. "
                     + "At or below and At or above include equality."),
                 ConfigUi.note("Price alerts wait if that side of the market has no orders or no valid price."),
                 ConfigUi.text("Use liquidity alerts to watch how many items you can buy or sell instantly."),

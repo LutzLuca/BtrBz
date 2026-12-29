@@ -81,6 +81,12 @@ class OrderBookWidgetTest {
         assertFalse(withoutOrders.hasOrders());
         assertEquals(5, withoutOrders.quantityX(sell));
         assertTrue(withoutOrders.width() < columns.width());
+
+        var unmirrored = OrderBookColumns.numeric(20, measured, true, 5, 7, false);
+        assertEquals(5, unmirrored.priceX(sell));
+        assertEquals(unmirrored.priceX(buy), unmirrored.priceX(sell));
+        assertEquals(unmirrored.quantityX(buy), unmirrored.quantityX(sell));
+        assertEquals(unmirrored.ordersX(buy), unmirrored.ordersX(sell));
     }
 
     @Test

@@ -15,7 +15,27 @@ import org.joml.Matrix3x2f;
 
 /** Isolated retained-text submission adapter for version-stable GuiTextRenderState caching. */
 public final class TextCompat {
+    private static int forcedDropShadowDepth;
+
     private TextCompat() {}
+
+    /** Forces text drop shadows for the duration of {@code action} (e.g. over transparent widgets). */
+    public static void withForcedDropShadow(boolean force, Runnable action) {
+        if (!force) {
+            action.run();
+            return;
+        }
+        forcedDropShadowDepth++;
+        try {
+            action.run();
+        } finally {
+            forcedDropShadowDepth--;
+        }
+    }
+
+    public static boolean isDropShadowForced() {
+        return forcedDropShadowDepth > 0;
+    }
 
     public static final class RetainedLine {
         private @Nullable Key key;
@@ -34,16 +54,17 @@ public final class TextCompat {
                 return;
             }
 
+            boolean effectiveShadow = dropShadow || forcedDropShadowDepth > 0;
             var pose = graphics.pose();
             var scissor = graphics.scissorStack.peek();
             long revision = TextRenderRevision.current();
 
             if (this.key == null
-                || !this.key.matches(font, text, pose, x, y, color, dropShadow, scissor, revision)) {
+                || !this.key.matches(font, text, pose, x, y, color, effectiveShadow, scissor, revision)) {
                 var poseSnapshot = new Matrix3x2f(pose);
-                this.key = new Key(font, text, poseSnapshot, x, y, color, dropShadow, scissor, revision);
+                this.key = new Key(font, text, poseSnapshot, x, y, color, effectiveShadow, scissor, revision);
                 this.state = new GuiTextRenderState(
-                    font, text, poseSnapshot, x, y, color, 0, dropShadow, false, scissor);
+                    font, text, poseSnapshot, x, y, color, 0, effectiveShadow, false, scissor);
             }
 
             graphics.guiRenderState.addText(this.state);

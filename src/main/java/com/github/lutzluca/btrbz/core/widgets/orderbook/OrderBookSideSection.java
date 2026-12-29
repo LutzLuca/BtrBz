@@ -37,6 +37,7 @@ final class OrderBookSideSection extends UiNode {
     private final boolean compactRows;
 
     private List<OrderBookRow> rows = List.of();
+    private @Nullable Level hoveredLevel;
 
     OrderBookSideSection(
         OrderSide side,
@@ -47,7 +48,7 @@ final class OrderBookSideSection extends UiNode {
         boolean depthHeader
     ) {
         this.compactRows = compactRows;
-        this.headers = new Headers(side, inset, depthHeader);
+        this.headers = new Headers(side, inset, depthHeader, compactRows);
         this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.fixed(1), this.rowFlow)
             .scrollbarThickness(scrollbarThickness)
             .scrollbarColor(scrollbarColor);
@@ -63,6 +64,11 @@ final class OrderBookSideSection extends UiNode {
 
     UiScrollView scroller() {
         return this.scroller;
+    }
+
+    @Nullable
+    Level hoveredLevel() {
+        return this.hoveredLevel;
     }
 
     void update(
@@ -114,8 +120,13 @@ final class OrderBookSideSection extends UiNode {
         }
         boolean suppress = !this.scroller.isPointerInsideViewport(mouseX, mouseY)
             || this.scroller.thumbCaptured();
+        this.hoveredLevel = null;
+        double childY = suppress ? -10_000 : this.scroller.toChildY(mouseY);
         for (var row : this.rows) {
             row.suppressHover(suppress);
+            if (!suppress && this.hoveredLevel == null && row.isInBoundingBox(mouseX, childY)) {
+                this.hoveredLevel = row.level();
+            }
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         this.headers.draw(graphics, mouseX, mouseY, partialTick, delta);
@@ -129,16 +140,17 @@ final class OrderBookSideSection extends UiNode {
         private final TextCompat.RetainedRow text = new TextCompat.RetainedRow();
         private final FormattedCharSequence title;
         private final FormattedCharSequence price = Component.literal("Price").getVisualOrderText();
-        private final FormattedCharSequence quantity = Component.literal("Quantity").getVisualOrderText();
+        private final FormattedCharSequence quantity;
         private final FormattedCharSequence orders = Component.literal("Orders").getVisualOrderText();
         private final FormattedCharSequence total = Component.literal("Total").getVisualOrderText();
         private @Nullable OrderBookColumns columns;
         private boolean showTitle = true;
 
-        private Headers(OrderSide side, int inset, boolean depthHeader) {
+        private Headers(OrderSide side, int inset, boolean depthHeader, boolean compactRows) {
             this.side = side;
             this.inset = inset;
             this.depthHeader = depthHeader;
+            this.quantity = Component.literal(compactRows ? "Qty" : "Quantity").getVisualOrderText();
             this.title = Component.literal(side == OrderSide.Buy ? "Buy orders" : "Sell offers")
                 .getVisualOrderText();
         }

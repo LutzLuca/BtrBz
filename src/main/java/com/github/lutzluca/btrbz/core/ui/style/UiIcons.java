@@ -14,6 +14,7 @@ public final class UiIcons {
     public static final UiDrawableIcon CLAIMABLE = texture("textures/claimable.png", 8);
     public static final UiDrawableIcon GREEN_CHECK = texture("textures/green-check.png", 16);
     public static final UiDrawableIcon RED_CROSS = texture("textures/red-cross.png", 16);
+    public static final UiDrawableIcon PROTECTION_OVERRIDE = UiIcons::drawProtectionOverride;
     public static final UiDrawableIcon TRASH = texture("textures/trashcan.png", 32);
     public static final UiDrawableIcon REFRESH = UiIcons::drawRefresh;
     public static final UiDrawableIcon HELP = UiIcons::drawHelp;
@@ -285,6 +286,47 @@ public final class UiIcons {
                 graphics.fill(ox + start, oy + row, ox + col, oy + row + 1, color);
             }
         }
+    }
+
+    private static final String[] PROTECTION_OVERRIDE_OUTLINE = {
+        "...##...",
+        "..#..#..",
+        "..#..#..",
+        ".#....#.",
+        ".#....#.",
+        "#......#",
+        "#......#",
+        "########",
+    };
+
+    private static final String[] PROTECTION_OVERRIDE_FILL = {
+        "........",
+        "...##...",
+        "...##...",
+        "..####..",
+        "..####..",
+        ".######.",
+        ".######.",
+        "........",
+    };
+
+    private static final String[] PROTECTION_OVERRIDE_MARK = {
+        "........",
+        "........",
+        "...##...",
+        "...##...",
+        "...##...",
+        "........",
+        "...##...",
+        "........",
+    };
+
+    private static void drawProtectionOverride(GuiGraphicsExtractor graphics, int x, int y, int size, int ignored) {
+        int ox = x + (size - 8) / 2;
+        int oy = y + (size - 8) / 2;
+        drawMask(graphics, ox, oy, PROTECTION_OVERRIDE_OUTLINE, 0xFF2B1B06);
+        drawMask(graphics, ox, oy, PROTECTION_OVERRIDE_FILL, UiTokens.colors().accent());
+        drawMask(graphics, ox, oy, PROTECTION_OVERRIDE_MARK, 0xFF1A1205);
     }
 
     private static void drawSliders(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {

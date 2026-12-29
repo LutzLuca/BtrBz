@@ -1,10 +1,12 @@
 package com.github.lutzluca.btrbz.core.orderprotection;
 
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.Allowed;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.OrderValidator;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.PercentageExceeded;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.SpreadCrossing;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationResult;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationUnavailable;
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.VisualBadgeState;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketPrices;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
@@ -107,6 +109,15 @@ class OrderProtectionManagerTest {
         config.blockUndercutPercentage = false;
         config.blockUndercutOfOpposing = false;
         Assertions.assertFalse(OrderValidator.validate(order, market, config).validationResult().protect());
+    }
+
+    @Test
+    void separatesSafeBlockedAndOverriddenVisualBadgeStates() {
+        var blocked = new SpreadCrossing(OrderType.Buy, 10.0, 10.0);
+        Assertions.assertEquals(VisualBadgeState.Safe, OrderProtectionManager.badgeState(new Allowed(), false));
+        Assertions.assertEquals(VisualBadgeState.Safe, OrderProtectionManager.badgeState(new Allowed(), true));
+        Assertions.assertEquals(VisualBadgeState.Blocked, OrderProtectionManager.badgeState(blocked, false));
+        Assertions.assertEquals(VisualBadgeState.Overridden, OrderProtectionManager.badgeState(blocked, true));
     }
 
     private static ValidationResult evaluate(

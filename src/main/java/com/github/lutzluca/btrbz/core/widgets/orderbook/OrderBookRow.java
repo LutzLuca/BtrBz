@@ -76,7 +76,7 @@ final class OrderBookRow extends UiNode {
 
         var side = level.entry().side();
         int priceColor = this.priceColor(side);
-        this.marker = Component.literal(MARKER).withStyle(UiStyles.primary()).getVisualOrderText();
+        this.marker = Component.literal(MARKER).getVisualOrderText();
         this.price = Component.literal(level.entry().priceText())
             .withStyle(UiStyles.color(priceColor)).getVisualOrderText();
         this.quantity = Component.literal(level.entry().quantityText()).getVisualOrderText();
@@ -128,6 +128,10 @@ final class OrderBookRow extends UiNode {
                 .append(Component.literal(amount).withStyle(UiStyles.primary())));
         }
         return tooltip;
+    }
+
+    Level level() {
+        return this.level;
     }
 
     void suppressHover(boolean suppressed) {
