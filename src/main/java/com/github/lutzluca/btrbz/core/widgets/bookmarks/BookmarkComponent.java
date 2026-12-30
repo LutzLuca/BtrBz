@@ -41,6 +41,8 @@ public final class BookmarkComponent {
 
     private final Set<String> buyProducts = new HashSet<>();
     private final Set<String> sellProducts = new HashSet<>();
+    private final Set<String> bookmarkedIds = new HashSet<>();
+    private long bookmarkedIdsRevision = Long.MIN_VALUE;
 
     @Getter
     @Accessors(fluent = true)
@@ -54,6 +56,20 @@ public final class BookmarkComponent {
         ProfileConfig profileConfig,
         Predicate<String> canTradeOnBazaar,
         BooleanSupplier remoteBazaarAccess
+    ) {
+        this(bazaarData, productContext, trackedOrders, config, profileConfig, canTradeOnBazaar, remoteBazaarAccess,
+            true);
+    }
+
+    BookmarkComponent(
+        BazaarData bazaarData,
+        BazaarProductContext productContext,
+        TrackedOrderManager trackedOrders,
+        Supplier<BookmarksWidgetConfig> config,
+        ProfileConfig profileConfig,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess,
+        boolean registerHooks
     ) {
         this.bazaarData = Objects.requireNonNull(bazaarData, "bazaarData");
         this.productContext = Objects.requireNonNull(productContext, "productContext");
@@ -72,7 +88,9 @@ public final class BookmarkComponent {
         trackedOrders.addOnOrdersResetListener(this::rebuildOrderCache);
 
         bazaarData.addIndexChangeListener(this::refreshProducts);
-        SlotHookRegistry.register(new BookmarkHook());
+        if (registerHooks) {
+            SlotHookRegistry.register(new BookmarkHook());
+        }
     }
 
     public CacheDependencies dataDependencies() {
@@ -110,7 +128,20 @@ public final class BookmarkComponent {
     }
 
     public boolean contains(String productId) {
-        return this.bookmarks().stream().anyMatch(bookmark -> bookmark.product().productId().equals(productId));
+        this.syncBookmarkedIds();
+        return this.bookmarkedIds.contains(productId);
+    }
+
+    private void syncBookmarkedIds() {
+        long revision = this.profileConfig.bookmarksChanges().revision();
+        if (this.bookmarkedIdsRevision == revision) {
+            return;
+        }
+        this.bookmarkedIds.clear();
+        for (var bookmark : this.profileConfig.effectiveBookmarks()) {
+            this.bookmarkedIds.add(bookmark.product().productId());
+        }
+        this.bookmarkedIdsRevision = revision;
     }
 
     public boolean open(String productId) {

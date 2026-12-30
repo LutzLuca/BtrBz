@@ -352,17 +352,18 @@ public final class ItemInfoController implements AutoCloseable {
 
         @Override
         public ItemStack createDisplayStack(SlotRenderContext context) {
-            if (this.displayStack == null) {
-                this.displayStack = new ItemStack(Items.PAPER);
-                this.displayStack.set(DataComponents.ITEM_MODEL, CHART_MODEL);
-                this.displayStack.set(
+            if (this.displayStack == null || this.displayStack.isEmpty() || this.displayStack.getCount() != 1) {
+                var item = new ItemStack(Items.PAPER);
+                item.set(DataComponents.ITEM_MODEL, CHART_MODEL);
+                item.set(
                     DataComponents.CUSTOM_NAME,
                     Component.literal("Open Item Info").withStyle(style -> style.withItalic(false)));
-                this.displayStack.set(DataComponents.LORE, new ItemLore(List.of(
+                item.set(DataComponents.LORE, new ItemLore(List.of(
                     Component.literal("Inspect order book depth and price history")
                         .withStyle(UiStyles.muted().withItalic(false)))));
+                this.displayStack = item;
             }
-            return this.displayStack.copy();
+            return this.displayStack;
         }
 
         @Override

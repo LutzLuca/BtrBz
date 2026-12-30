@@ -337,6 +337,7 @@ public final class ScreenTracker {
         @Getter
         private final @Nullable Screen screen;
         private final @Nullable ContainerScreen containerScreen;
+        private final @Nullable String containerTitle;
         private final @Nullable BazaarMenuClassifier state;
 
         public ScreenInfo(@Nullable Screen screen) {
@@ -347,10 +348,12 @@ public final class ScreenTracker {
             this.screen = screen;
             if (screen instanceof ContainerScreen container) {
                 this.containerScreen = container;
+                this.containerTitle = container.getTitle().getString();
                 var size = container.getMenu().getContainer().getContainerSize();
-                this.state = new BazaarMenuClassifier(container.getTitle().getString(), size, previous);
+                this.state = new BazaarMenuClassifier(this.containerTitle, size, previous);
             } else {
                 this.containerScreen = null;
+                this.containerTitle = null;
                 this.state = null;
             }
         }
@@ -397,6 +400,9 @@ public final class ScreenTracker {
         }
 
         public Optional<String> containerName() {
+            if (this.containerTitle != null) {
+                return Optional.of(this.containerTitle);
+            }
             return Optional.ofNullable(this.screen).map(Screen::getTitle).map(Component::getString);
         }
     }

@@ -24,6 +24,7 @@ import com.github.lutzluca.btrbz.screen.slot.SlotView;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -31,9 +32,11 @@ import java.util.function.BiConsumer;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import org.jetbrains.annotations.Nullable;
 
 @Slf4j
@@ -67,9 +70,16 @@ public class OrderProtectionManager {
     private @Nullable BiConsumer<ItemStack, Optional<PendingOrderData>> setOrderCallback = null;
 
     public OrderProtectionManager(BazaarData bazaarData) {
+        this(bazaarData, true);
+    }
+
+    OrderProtectionManager(BazaarData bazaarData, boolean registerHooks) {
         this.bazaarData = bazaarData;
         this.bazaarData.addListener(_ -> this.clearOrderValidationCache());
         this.bazaarData.addIndexChangeListener(this::clearOrderValidationCache);
+        if (!registerHooks) {
+            return;
+        }
         SlotHookRegistry.register(new ConfirmationHook());
         SlotHookRegistry.register(new InstantBuyHook());
 
@@ -261,23 +271,47 @@ public class OrderProtectionManager {
 
     private void evaluateInstantBuySlot(SlotView view, ItemStack rawStack, boolean allowCached) {
         this.invalidateChangedSettings();
+        this.evaluateInstantBuySlot(
+            view.getCurrInfo().getMenuType().orElse(null),
+            view.slotIdx(),
+            view.playerInventorySlot(),
+            rawStack,
+            ConfigStore.get().config().orderProtection,
+            allowCached);
+    }
+
+    /** Returns {@code true} when cache missed and lore/title were freshly evaluated. */
+    boolean evaluateInstantBuySlot(
+        @Nullable BazaarMenuType menu,
+        int slotIdx,
+        boolean playerInv,
+        ItemStack rawStack,
+        OrderProtectionConfig cfg,
+        boolean allowCached
+    ) {
         if (rawStack.isEmpty()) {
-            return;
+            return false;
         }
-        var menu = view.getCurrInfo().getMenuType().orElse(null);
-        int slotIdx = view.slotIdx();
-        boolean playerInv = view.playerInventorySlot();
-        String title = rawStack.getHoverName().getString();
-        var lore = GameUtils.getLore(rawStack);
+        Component hoverName = rawStack.getHoverName();
+        ItemLore rawLore = rawStack.get(DataComponents.LORE);
         if (allowCached) {
             var cached = this.instantBuyCache.get(rawStack);
-            if (cached != null && cached.matches(menu, slotIdx, playerInv, title, lore)) {
-                return;
+            if (cached != null && cached.matches(menu, slotIdx, playerInv, hoverName, rawLore)) {
+                return false;
             }
         }
-        var cfg = ConfigStore.get().config().orderProtection;
+        String title = hoverName.getString();
+        var lore = GameUtils.getLore(rawStack);
         var warning = InstantBuyGuard.evaluate(menu, slotIdx, playerInv, title, lore, cfg).orElse(null);
-        this.instantBuyCache.put(rawStack, new InstantBuyCacheEntry(menu, slotIdx, playerInv, title, lore, warning));
+        this.instantBuyCache.put(
+            rawStack,
+            new InstantBuyCacheEntry(menu, slotIdx, playerInv, hoverName, rawLore, warning));
+        return true;
+    }
+
+    Optional<ValidationResult> cachedInstantBuyWarning(ItemStack stack) {
+        var cached = this.instantBuyCache.get(stack);
+        return cached == null ? Optional.empty() : Optional.ofNullable(cached.warning());
     }
 
     public Optional<VisualBadgeState> getVisualOrderInfo(ItemStack stack) {
@@ -431,22 +465,22 @@ public class OrderProtectionManager {
         @Nullable BazaarMenuType menu,
         int slotIdx,
         boolean playerInventorySlot,
-        String title,
-        List<String> lore,
+        Component hoverName,
+        @Nullable ItemLore lore,
         @Nullable ValidationResult warning
     ) {
         boolean matches(
             @Nullable BazaarMenuType otherMenu,
             int otherSlotIdx,
             boolean otherPlayerInventorySlot,
-            String otherTitle,
-            List<String> otherLore
+            Component otherHoverName,
+            @Nullable ItemLore otherLore
         ) {
             return this.menu == otherMenu
                 && this.slotIdx == otherSlotIdx
                 && this.playerInventorySlot == otherPlayerInventorySlot
-                && this.title.equals(otherTitle)
-                && this.lore.equals(otherLore);
+                && Objects.equals(this.hoverName, otherHoverName)
+                && Objects.equals(this.lore, otherLore);
         }
     }
 
