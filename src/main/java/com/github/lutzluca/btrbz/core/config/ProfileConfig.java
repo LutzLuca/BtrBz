@@ -38,10 +38,6 @@ public final class ProfileConfig {
 
     @Getter
     @Accessors(fluent = true)
-    private final CacheToken changes = CacheToken.named("profile.config");
-
-    @Getter
-    @Accessors(fluent = true)
     private final CacheToken dailyLimitChanges = CacheToken.named("profile.daily-limit");
 
     @Getter
@@ -52,10 +48,6 @@ public final class ProfileConfig {
     @Accessors(fluent = true)
     private final CacheToken presetsChanges = CacheToken.named("profile.presets");
 
-    @Getter
-    @Accessors(fluent = true)
-    private final CacheToken taxChanges = CacheToken.named("profile.tax");
-
     private Scope scope = Scope.OutsideSkyBlock.INSTANCE;
 
     public ProfileConfig(Supplier<Config> configSupplier, Runnable saveAction) {
@@ -64,16 +56,8 @@ public final class ProfileConfig {
     }
 
     /** Creates an isolated in-memory ProfileConfig for UI previews and Storybook. */
-    public static ProfileConfig isolated(Config snapshot) {
+    public static ProfileConfig isolated() {
         var copy = new Config();
-        var src = Objects.requireNonNull(snapshot, "snapshot").profileDefaults;
-        if (src != null) {
-            copy.profileDefaults.profileMode = src.safeProfileMode();
-            copy.profileDefaults.tax = src.safeTax();
-            copy.profileDefaults.dailyLimit = src.safeDailyLimit();
-            copy.profileDefaults.bookmarks = new ArrayList<>(src.safeBookmarks());
-            copy.profileDefaults.orderPresets = src.safeOrderPresets().copy();
-        }
         return new ProfileConfig(() -> copy, () -> {});
     }
 
@@ -251,7 +235,6 @@ public final class ProfileConfig {
             }
             this.defaults().profileMode = value;
         }
-        this.changes.invalidate("profile mode changed");
         this.saveAction.run();
         return WriteResult.Changed;
     }
@@ -279,8 +262,6 @@ public final class ProfileConfig {
             }
             this.defaults().tax = rate;
         }
-        this.taxChanges.invalidate("tax rate changed");
-        this.changes.invalidate("tax rate changed");
         this.saveAction.run();
         return WriteResult.Changed;
     }
@@ -305,7 +286,6 @@ public final class ProfileConfig {
             this.defaults().dailyLimit = limit;
         }
         this.dailyLimitChanges.invalidate("daily limit changed");
-        this.changes.invalidate("daily limit changed");
         this.saveAction.run();
         return WriteResult.Changed;
     }
@@ -338,7 +318,6 @@ public final class ProfileConfig {
             this.defaults().bookmarks = working;
         }
         this.bookmarksChanges.invalidate("bookmarks changed");
-        this.changes.invalidate("bookmarks changed");
         this.saveAction.run();
         return WriteResult.Changed;
     }
@@ -366,7 +345,6 @@ public final class ProfileConfig {
             this.defaults().orderPresets = working;
         }
         this.presetsChanges.invalidate("order presets changed");
-        this.changes.invalidate("order presets changed");
         this.saveAction.run();
         return WriteResult.Changed;
     }
@@ -430,6 +408,7 @@ public final class ProfileConfig {
             }
         }
         if (changed) {
+            this.bookmarksChanges.invalidate("bookmark products refreshed");
             this.saveAction.run();
         }
         return changed;
@@ -549,7 +528,6 @@ public final class ProfileConfig {
             return false;
         }
         cfg.legacyPromptDismissed = true;
-        this.changes.invalidate("legacy prompt dismissed");
         this.saveAction.run();
         return true;
     }
@@ -818,22 +796,18 @@ public final class ProfileConfig {
 
     private void invalidateDomain(Domain domain, String reason) {
         switch (domain) {
-            case ProfileMode -> {
+            case ProfileMode, Tax -> {
             }
-            case Tax -> this.taxChanges.invalidate(reason);
             case DailyLimit -> this.dailyLimitChanges.invalidate(reason);
             case Bookmarks -> this.bookmarksChanges.invalidate(reason);
             case OrderPresets -> this.presetsChanges.invalidate(reason);
         }
-        this.changes.invalidate(reason);
     }
 
     private void invalidateAll(String reason) {
-        this.taxChanges.invalidate(reason);
         this.dailyLimitChanges.invalidate(reason);
         this.bookmarksChanges.invalidate(reason);
         this.presetsChanges.invalidate(reason);
-        this.changes.invalidate(reason);
     }
 
     public enum Domain {

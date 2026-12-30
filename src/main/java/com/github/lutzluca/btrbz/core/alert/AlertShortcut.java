@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -32,14 +33,17 @@ public final class AlertShortcut implements DisplaySlotHook {
     private static final Identifier BELL_MODEL = Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "alert_bell");
 
     private final BazaarProductContext productContext;
+    private final Predicate<String> canTradeOnBazaar;
     private final BiFunction<Screen, IndexedProduct, AlertScreen> createScreen;
     private @Nullable ItemStack displayStack;
 
     public AlertShortcut(
         BazaarProductContext productContext,
+        Predicate<String> canTradeOnBazaar,
         BiFunction<Screen, IndexedProduct, AlertScreen> createScreen
     ) {
         this.productContext = Objects.requireNonNull(productContext);
+        this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar);
         this.createScreen = Objects.requireNonNull(createScreen);
         SlotHookRegistry.register(this);
     }
@@ -56,11 +60,13 @@ public final class AlertShortcut implements DisplaySlotHook {
 
     @Override
     public boolean matches(SlotView view) {
+        var opened = this.productContext.openedProduct();
         return view.slotIdx() == ALERT_SLOT
             && !view.playerInventorySlot()
             && ConfigStore.get().config().alert.enabled
             && view.getCurrInfo().inMenu(BazaarMenuType.Item)
-            && this.productContext.openedProduct() != null;
+            && opened != null
+            && this.canTradeOnBazaar.test(opened.productId());
     }
 
     @Override

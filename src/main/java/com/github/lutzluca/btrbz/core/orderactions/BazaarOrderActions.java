@@ -55,10 +55,6 @@ public class BazaarOrderActions {
     private OrderOptionsContext orderOptionsContext = OrderOptionsContext.None.INSTANCE;
     private ReopenShortcut reopenShortcut = ReopenShortcut.None.INSTANCE;
 
-    public BazaarOrderActions(BazaarData bazaarData) {
-        this(bazaarData, () -> true);
-    }
-
     public BazaarOrderActions(BazaarData bazaarData, BooleanSupplier remoteBazaarAccess) {
         this(
             () -> ConfigStore.get().config().orderActions,

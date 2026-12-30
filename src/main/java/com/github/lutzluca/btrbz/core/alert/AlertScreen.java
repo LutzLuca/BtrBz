@@ -63,11 +63,15 @@ public final class AlertScreen extends UiScreen {
     private boolean returnToParentOnBack;
     private String error = "";
     private boolean confirmingDismissAll;
+    private long armedDismissAllRevision = Long.MIN_VALUE;
     private long marketRevision;
     private long indexRevision;
     private long alertRevision;
     private long profileModeRevision;
     private long remoteAccessRevision;
+    private BooleanSupplier parentValid = () -> true;
+    private @Nullable Runnable onAbandonParent;
+    private boolean returningToParent;
 
     private UiScrollView scroller;
     private UiWrappedLabel feedback;
@@ -83,37 +87,14 @@ public final class AlertScreen extends UiScreen {
         FeatureRuntime runtime,
         BiPredicate<Screen, IndexedProduct> openItemInfo
     ) {
-        this(parent, data, manager, runtime, openItemInfo, _ -> true);
-    }
-
-    public AlertScreen(
-        @Nullable Screen parent,
-        BazaarData data,
-        AlertManager manager,
-        FeatureRuntime runtime,
-        BiPredicate<Screen, IndexedProduct> openItemInfo,
-        Predicate<String> canTradeOnBazaar
-    ) {
-        this(parent, data, manager, runtime, openItemInfo, canTradeOnBazaar, () -> true);
-    }
-
-    public AlertScreen(
-        @Nullable Screen parent,
-        BazaarData data,
-        AlertManager manager,
-        FeatureRuntime runtime,
-        BiPredicate<Screen, IndexedProduct> openItemInfo,
-        Predicate<String> canTradeOnBazaar,
-        BooleanSupplier remoteBazaarAccess
-    ) {
         this(
             parent,
             data,
             manager,
             runtime,
             openItemInfo,
-            canTradeOnBazaar,
-            remoteBazaarAccess,
+            _ -> true,
+            () -> true,
             CacheToken.named("alert-screen.profile-mode"),
             CacheToken.named("alert-screen.remote-access"));
     }
@@ -165,6 +146,11 @@ public final class AlertScreen extends UiScreen {
 
     public void preselectProduct(IndexedProduct product) {
         this.preselectProduct(product, false);
+    }
+
+    public void attachParentLifecycle(BooleanSupplier parentValid, Runnable onAbandonParent) {
+        this.parentValid = Objects.requireNonNull(parentValid, "parentValid");
+        this.onAbandonParent = Objects.requireNonNull(onAbandonParent, "onAbandonParent");
     }
 
     public void preselectProduct(IndexedProduct product, boolean returnToParent) {
@@ -382,7 +368,7 @@ public final class AlertScreen extends UiScreen {
 
     private void beginNewAlert() {
         this.returnToParentOnBack = false;
-        this.confirmingDismissAll = false;
+        this.clearDismissAllConfirm();
         this.listView.clearArmedDelete();
         this.editor.reset();
         this.returnTab = this.tab == Tab.Editor ? this.returnTab : this.tab;
@@ -392,7 +378,7 @@ public final class AlertScreen extends UiScreen {
 
     private void dismiss(UUID id) {
         double offset = this.scrollOffset();
-        this.confirmingDismissAll = false;
+        this.clearDismissAllConfirm();
         this.listView.clearArmedDelete();
         this.manager.dismiss(id);
         this.rebuild();
@@ -400,17 +386,24 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void handleDismissAll() {
-        if (!this.confirmingDismissAll) {
+        long currentRevision = this.manager.changes().revision();
+        if (!this.confirmingDismissAll || this.armedDismissAllRevision != currentRevision) {
             this.confirmingDismissAll = true;
+            this.armedDismissAllRevision = currentRevision;
             this.listView.clearArmedDelete();
             double offset = this.scrollOffset();
             this.rebuild();
             this.restoreScroll(offset);
             return;
         }
-        this.confirmingDismissAll = false;
+        this.clearDismissAllConfirm();
         this.manager.dismissAll();
         this.rebuild();
+    }
+
+    private void clearDismissAllConfirm() {
+        this.confirmingDismissAll = false;
+        this.armedDismissAllRevision = Long.MIN_VALUE;
     }
 
     private void edit(UUID id) {
@@ -465,7 +458,7 @@ public final class AlertScreen extends UiScreen {
         if (this.tab == nextTab) {
             return;
         }
-        this.confirmingDismissAll = false;
+        this.clearDismissAllConfirm();
         this.listView.clearArmedDelete();
         this.rebuildPreserving(
             nextTab == Tab.Editor ? () -> null : () -> this.tabControl,
@@ -576,7 +569,7 @@ public final class AlertScreen extends UiScreen {
         }
         if (this.tab != Tab.Editor) {
             if (alertsChanged && this.confirmingDismissAll) {
-                this.confirmingDismissAll = false;
+                this.clearDismissAllConfirm();
                 this.updateDismissAllButton();
             }
             if (alertsChanged || indexChanged || accessChanged) {
@@ -597,7 +590,7 @@ public final class AlertScreen extends UiScreen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (event.isEscape() && (this.confirmingDismissAll || this.listView.hasArmedDelete())) {
-            this.confirmingDismissAll = false;
+            this.clearDismissAllConfirm();
             this.listView.clearArmedDelete();
             double offset = this.scrollOffset();
             this.rebuild();
@@ -650,11 +643,29 @@ public final class AlertScreen extends UiScreen {
     @Override
     public void onClose() {
         this.editor.reset();
-        GameUtils.setScreen(this.returnScreen());
+        var target = this.returnScreen();
+        if (target != null && target == this.parent) {
+            this.returningToParent = true;
+            try {
+                GameUtils.setScreen(target);
+            } finally {
+                this.returningToParent = false;
+            }
+            return;
+        }
+        GameUtils.setScreen(target);
+    }
+
+    @Override
+    public void removed() {
+        if (!this.returningToParent && this.onAbandonParent != null) {
+            this.onAbandonParent.run();
+        }
+        super.removed();
     }
 
     private @Nullable Screen returnScreen() {
-        if (!this.sameSession() || this.parent instanceof ChatScreen) {
+        if (!this.sameSession() || !this.parentValid.getAsBoolean() || this.parent instanceof ChatScreen) {
             return null;
         }
         if (this.parent instanceof AbstractContainerScreen<?> container

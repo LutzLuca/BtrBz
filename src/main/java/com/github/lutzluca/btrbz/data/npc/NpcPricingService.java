@@ -24,6 +24,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import lombok.Getter;
@@ -46,6 +47,7 @@ public final class NpcPricingService implements AutoCloseable {
 
     private final Path cacheDir;
     private final ItemsFetcher itemsFetcher;
+    private final @Nullable HttpClient ownedHttpClient;
     private final ScheduledExecutorService scheduler;
     private final Consumer<Runnable> clientExecutor;
     private final Clock clock;
@@ -58,6 +60,9 @@ public final class NpcPricingService implements AutoCloseable {
     private final AtomicBoolean initialLoadQueued = new AtomicBoolean();
     private final AtomicBoolean itemsRefreshInFlight = new AtomicBoolean();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean pendingScheduledCheck = new AtomicBoolean();
+    private final AtomicReference<@Nullable InitialLoadResult> pendingInitialLoad = new AtomicReference<>();
+    private final AtomicReference<@Nullable CompletedRefresh> pendingRefresh = new AtomicReference<>();
 
     private volatile NpcItemCatalog itemCatalog = NpcItemCatalog.empty();
     private volatile @Nullable String lastFailure;
@@ -78,7 +83,8 @@ public final class NpcPricingService implements AutoCloseable {
     ) {
         this(
             cacheDir,
-            createDefaultFetcher(HypixelItemsClient.DEFAULT_URI),
+            createDefaultHttpClient(),
+            HypixelItemsClient.DEFAULT_URI,
             Executors.newSingleThreadScheduledExecutor(runnable -> {
                 var thread = new Thread(runnable, "btrbz-npc-pricing");
                 thread.setDaemon(true);
@@ -86,6 +92,25 @@ public final class NpcPricingService implements AutoCloseable {
             }),
             clientExecutor,
             Clock.systemUTC(),
+            sessionRunning);
+    }
+
+    private NpcPricingService(
+        Path cacheDir,
+        HttpClient ownedHttpClient,
+        URI uri,
+        ScheduledExecutorService scheduler,
+        Consumer<Runnable> clientExecutor,
+        Clock clock,
+        BooleanSupplier sessionRunning
+    ) {
+        this(
+            cacheDir,
+            now -> HypixelItemsClient.fetch(ownedHttpClient, uri, now),
+            ownedHttpClient,
+            scheduler,
+            clientExecutor,
+            clock,
             sessionRunning);
     }
 
@@ -97,48 +122,120 @@ public final class NpcPricingService implements AutoCloseable {
         Clock clock,
         BooleanSupplier sessionRunning
     ) {
+        this(cacheDir, itemsFetcher, null, scheduler, clientExecutor, clock, sessionRunning);
+    }
+
+    private NpcPricingService(
+        Path cacheDir,
+        ItemsFetcher itemsFetcher,
+        @Nullable HttpClient ownedHttpClient,
+        ScheduledExecutorService scheduler,
+        Consumer<Runnable> clientExecutor,
+        Clock clock,
+        BooleanSupplier sessionRunning
+    ) {
         this.cacheDir = Objects.requireNonNull(cacheDir, "cacheDir");
         this.itemsFetcher = Objects.requireNonNull(itemsFetcher, "itemsFetcher");
+        this.ownedHttpClient = ownedHttpClient;
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.sessionRunning = Objects.requireNonNull(sessionRunning, "sessionRunning");
     }
 
-    private static ItemsFetcher createDefaultFetcher(URI uri) {
-        var http = HttpClient.newBuilder()
+    private static HttpClient createDefaultHttpClient() {
+        return HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
-        return now -> HypixelItemsClient.fetch(http, uri, now);
     }
 
     public void loadCachedAsync() {
         if (this.closed.get() || !this.initialLoadQueued.compareAndSet(false, true)) {
             return;
         }
-        this.executeIo(() -> {
+        if (!this.executeIo(() -> {
+            if (this.closed.get()) {
+                this.initialLoadQueued.set(false);
+                return;
+            }
             NpcItemCatalog loadedItems = this.readItemsCache();
-            this.dispatchClient(() -> {
-                if (this.closed.get()) {
-                    return;
-                }
-                this.initialLoadCompleted = true;
-                if (loadedItems != null && this.itemCatalog.isEmpty()) {
-                    this.itemCatalog = loadedItems;
-                    this.changes.invalidate("npc items cache loaded");
-                }
-                if (this.sessionRunning.getAsBoolean()) {
-                    this.refreshOrScheduleNext();
-                }
-            });
-        });
+            this.pendingInitialLoad.set(new InitialLoadResult(loadedItems));
+            this.dispatchClient(() -> this.drainPendingClientWork(true));
+        })) {
+            this.initialLoadQueued.set(false);
+        }
+    }
+
+    public void drainPendingClientWork() {
+        this.drainPendingClientWork(true);
+    }
+
+    private void drainPendingClientWork(boolean allowSchedule) {
+        if (this.pendingInitialLoad.get() == null
+            && this.pendingRefresh.get() == null
+            && !this.pendingScheduledCheck.get()) {
+            return;
+        }
+        if (this.closed.get()) {
+            this.pendingInitialLoad.set(null);
+            this.pendingRefresh.set(null);
+            this.pendingScheduledCheck.set(false);
+            this.itemsRefreshInFlight.set(false);
+            return;
+        }
+        var initial = this.pendingInitialLoad.getAndSet(null);
+        if (initial != null) {
+            this.applyInitialLoad(initial.catalog());
+        }
+        var completed = this.pendingRefresh.getAndSet(null);
+        if (completed != null) {
+            this.itemsRefreshInFlight.set(false);
+            this.applyCompletedRefresh(completed, allowSchedule);
+        }
+        boolean scheduled = this.pendingScheduledCheck.getAndSet(false);
+        if (!allowSchedule || completed != null || !this.sessionRunning.getAsBoolean()) {
+            return;
+        }
+        if (scheduled || initial != null) {
+            this.refreshOrScheduleNext();
+        }
+    }
+
+    private void applyInitialLoad(@Nullable NpcItemCatalog loadedItems) {
+        this.initialLoadCompleted = true;
+        if (loadedItems != null && this.itemCatalog.isEmpty()) {
+            this.itemCatalog = loadedItems;
+            this.changes.invalidate("npc items cache loaded");
+        }
+    }
+
+    private void applyCompletedRefresh(CompletedRefresh completed, boolean allowSchedule) {
+        if (completed.failure() == null && completed.catalog() != null) {
+            this.failedRefreshAttempts = 0;
+            this.lastFailure = null;
+            this.itemCatalog = completed.catalog();
+            this.changes.invalidate("hypixel items refreshed");
+            log.debug("Refreshed Hypixel SkyBlock item catalog ({} items)", completed.catalog().size());
+            if (allowSchedule) {
+                this.scheduleNextFreshnessCheck();
+            }
+        } else {
+            this.failedRefreshAttempts++;
+            this.lastFailure = shortFailureMessage(completed.failure());
+            log.warn("Failed to refresh Hypixel SkyBlock items (attempt {})",
+                this.failedRefreshAttempts, completed.failure());
+            if (allowSchedule) {
+                this.scheduleRetryIfRunning();
+            }
+        }
     }
 
     public void onSessionStarted() {
         if (this.closed.get()) {
             return;
         }
+        this.drainPendingClientWork(false);
         if (!this.initialLoadCompleted) {
             this.loadCachedAsync();
             return;
@@ -148,6 +245,7 @@ public final class NpcPricingService implements AutoCloseable {
 
     /** Stops scheduled freshness checks and retries when the session ends (not called on Bazaar hibernation). */
     public void onSessionEnded() {
+        this.drainPendingClientWork(false);
         this.cancelScheduled();
     }
 
@@ -163,7 +261,12 @@ public final class NpcPricingService implements AutoCloseable {
     }
 
     public boolean refreshItemsIfStale() {
-        if (this.closed.get() || !this.isItemsStale()) {
+        if (this.closed.get()) {
+            return false;
+        }
+        this.drainPendingClientWork(false);
+        if (!this.isItemsStale()) {
+            this.scheduleNextFreshnessCheck();
             return false;
         }
         return this.refreshItemsNow();
@@ -178,11 +281,19 @@ public final class NpcPricingService implements AutoCloseable {
     }
 
     public boolean refreshItemsNow() {
-        if (this.closed.get() || !this.itemsRefreshInFlight.compareAndSet(false, true)) {
+        if (this.closed.get()) {
+            return false;
+        }
+        this.drainPendingClientWork(false);
+        if (!this.itemsRefreshInFlight.compareAndSet(false, true)) {
             return false;
         }
         this.cancelScheduled();
-        this.executeIo(() -> {
+        if (!this.executeIo(() -> {
+            if (this.closed.get()) {
+                this.itemsRefreshInFlight.set(false);
+                return;
+            }
             NpcItemCatalog fetched = null;
             Exception failure = null;
             try {
@@ -190,36 +301,23 @@ public final class NpcPricingService implements AutoCloseable {
             } catch (IOException | RuntimeException err) {
                 failure = err;
             }
-            if (fetched != null) {
+            if (fetched != null && !this.closed.get()) {
                 try {
                     this.persistItemsCache(fetched);
                 } catch (IOException | RuntimeException err) {
                     log.warn("Failed to persist local NPC item cache: {}", err.getMessage());
                 }
             }
-            var finalFetched = fetched;
-            var finalFailure = failure;
-            this.dispatchClient(() -> {
+            if (this.closed.get()) {
                 this.itemsRefreshInFlight.set(false);
-                if (this.closed.get()) {
-                    return;
-                }
-                if (finalFailure == null && finalFetched != null) {
-                    this.failedRefreshAttempts = 0;
-                    this.lastFailure = null;
-                    this.itemCatalog = finalFetched;
-                    this.changes.invalidate("hypixel items refreshed");
-                    log.debug("Refreshed Hypixel SkyBlock item catalog ({} items)", finalFetched.size());
-                    this.scheduleNextFreshnessCheck();
-                } else {
-                    this.failedRefreshAttempts++;
-                    this.lastFailure = shortFailureMessage(finalFailure);
-                    log.warn("Failed to refresh Hypixel SkyBlock items (attempt {})",
-                        this.failedRefreshAttempts, finalFailure);
-                    this.scheduleRetryIfRunning();
-                }
-            });
-        });
+                return;
+            }
+            this.pendingRefresh.set(new CompletedRefresh(fetched, failure));
+            this.dispatchClient(() -> this.drainPendingClientWork(true));
+        })) {
+            this.itemsRefreshInFlight.set(false);
+            return false;
+        }
         return true;
     }
 
@@ -289,21 +387,21 @@ public final class NpcPricingService implements AutoCloseable {
     private void scheduleSessionCheck(long delayMs) {
         this.cancelScheduled();
         try {
-            this.scheduledTask = this.scheduler.schedule(
-                () -> this.dispatchClient(() -> {
-                    if (this.closed.get() || !this.sessionRunning.getAsBoolean()) {
-                        return;
-                    }
-                    this.refreshOrScheduleNext();
-                }),
-                delayMs,
-                TimeUnit.MILLISECONDS);
+            Runnable scheduledRunnable = () -> {
+                if (this.closed.get()) {
+                    return;
+                }
+                this.pendingScheduledCheck.set(true);
+                this.dispatchClient(() -> this.drainPendingClientWork(true));
+            };
+            this.scheduledTask = this.scheduler.schedule(scheduledRunnable, delayMs, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException _) {
             // Shutdown in progress.
         }
     }
 
     private void cancelScheduled() {
+        this.pendingScheduledCheck.set(false);
         var existing = this.scheduledTask;
         if (existing != null) {
             existing.cancel(false);
@@ -311,21 +409,25 @@ public final class NpcPricingService implements AutoCloseable {
         }
     }
 
-    private void executeIo(Runnable task) {
+    private boolean executeIo(Runnable task) {
         try {
             this.scheduler.execute(task);
+            return true;
         } catch (RejectedExecutionException _) {
             if (!this.closed.get()) {
                 log.debug("NPC pricing IO task rejected during shutdown");
             }
+            return false;
         }
     }
 
-    private void dispatchClient(Runnable task) {
+    private boolean dispatchClient(Runnable task) {
         try {
             this.clientExecutor.accept(task);
+            return true;
         } catch (RuntimeException err) {
             log.error("Failed to dispatch NPC pricing update to client thread", err);
+            return false;
         }
     }
 
@@ -392,9 +494,22 @@ public final class NpcPricingService implements AutoCloseable {
         if (!this.closed.compareAndSet(false, true)) {
             return;
         }
+        this.pendingInitialLoad.set(null);
+        this.pendingRefresh.set(null);
+        this.pendingScheduledCheck.set(false);
         this.cancelScheduled();
         this.scheduler.shutdownNow();
+        if (this.ownedHttpClient != null) {
+            this.ownedHttpClient.shutdownNow();
+        }
     }
+
+    private record InitialLoadResult(@Nullable NpcItemCatalog catalog) {}
+
+    private record CompletedRefresh(
+        @Nullable NpcItemCatalog catalog,
+        @Nullable Exception failure
+    ) {}
 
     private record ItemsCacheSnapshot(
         int schemaVersion,

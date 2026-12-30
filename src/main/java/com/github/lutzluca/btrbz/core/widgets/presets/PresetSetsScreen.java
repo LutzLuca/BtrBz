@@ -73,6 +73,7 @@ public final class PresetSetsScreen extends UiScreen {
     private @Nullable UiScrollView groupsScroller;
     private @Nullable UiScrollView editorScroller;
     private @Nullable UiFlow groupsListHost;
+    private @Nullable UiKitButton compactGroupSelector;
     private @Nullable UiFlow scopeBarHost;
     private @Nullable UiFlow quantitiesHost;
     private @Nullable UiFlow itemsListHost;
@@ -114,6 +115,7 @@ public final class PresetSetsScreen extends UiScreen {
         this.groupsScroller = null;
         this.editorScroller = null;
         this.groupsListHost = null;
+        this.compactGroupSelector = null;
         this.scopeBarHost = null;
         this.quantitiesHost = null;
         this.itemsListHost = null;
@@ -365,6 +367,7 @@ public final class PresetSetsScreen extends UiScreen {
             this.selectGroup(ids.get((idx + 1) % ids.size()));
         });
         selector.horizontalSizing(UiSizing.expand(100));
+        this.compactGroupSelector = selector;
         controls.child(selector);
         row.child(controls);
         row.child(this.buildNewGroupControl());
@@ -436,11 +439,14 @@ public final class PresetSetsScreen extends UiScreen {
     }
 
     private void refreshGroupsListInPlace() {
+        var data = this.profileConfig.effectiveOrderPresets();
+        if (this.compactGroupSelector != null) {
+            this.compactGroupSelector.message(Component.literal("Group: " + data.setDisplayName(this.selectedSetId)));
+        }
         if (this.groupsListHost == null) {
             return;
         }
         this.groupsListHost.clearChildren();
-        var data = this.profileConfig.effectiveOrderPresets();
         int defaultQtyCount = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes()).size();
         this.groupsListHost.child(new GroupRow(
             OrderPresetsData.DEFAULT_SET_NAME,

@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.runtime;
 
 import com.github.lutzluca.btrbz.core.runtime.BoosterCookieTracker.Evidence;
 import com.github.lutzluca.btrbz.core.runtime.BoosterCookieTracker.State;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -227,5 +228,46 @@ class BoosterCookieTrackerTest {
         tracker.onDisconnect();
         tracker.onLocation(Optional.of("miniA"));
         Assertions.assertEquals(State.Unknown, tracker.state());
+    }
+
+    @Test
+    void disconnectEventDefersStateResetToClientThreadAndRecoversIfQueuedTaskIsDropped() {
+        var clientQueue = new ArrayDeque<Runnable>();
+        var states = new ArrayList<State>();
+        var tracker = new BoosterCookieTracker(() -> true, List::of, states::add, clientQueue::add);
+
+        tracker.onLocation(Optional.of("miniA"));
+        tracker.onTabFooterText("Cookie Buff\n4 days\n");
+        Assertions.assertEquals(State.Active, tracker.state());
+
+        // Netty disconnect event must not mutate state directly; it defers to the client executor.
+        tracker.onDisconnectEvent();
+        Assertions.assertEquals(State.Active, tracker.state());
+        Assertions.assertEquals(1, clientQueue.size());
+
+        // Simulating Minecraft.disconnect().dropAllTasks() discards the queued runnable.
+        clientQueue.clear();
+        Assertions.assertEquals(State.Active, tracker.state());
+
+        // Pending reset still drains cleanly on the client thread.
+        tracker.drainPendingDisconnect();
+        Assertions.assertEquals(State.Unknown, tracker.state());
+
+        // A stale queued disconnect callback after a newer join must not clobber the new join.
+        tracker.onLocation(Optional.of("miniB"));
+        tracker.onTabFooterText("Cookie Buff\nNot active!\n");
+        Assertions.assertEquals(State.Inactive, tracker.state());
+
+        tracker.onDisconnectEvent();
+        Assertions.assertEquals(1, clientQueue.size());
+
+        // New join runs before the stale queued disconnect task and consumes the pending reset first.
+        tracker.onPlayJoin();
+        tracker.onLocation(Optional.of("miniC"));
+        tracker.onTabFooterText("Cookie Buff\n2 days\n");
+        Assertions.assertEquals(State.Active, tracker.state());
+
+        clientQueue.remove().run();
+        Assertions.assertEquals(State.Active, tracker.state());
     }
 }

@@ -311,6 +311,7 @@ final class DepthQuotePanel extends UiFlow {
 
     private void setQuantity(int value) {
         int clamped = clampQuantity(value);
+        boolean qtyChanged = clamped != this.quantity;
         this.quantity = clamped;
         boolean wasInvalid = this.inputInvalid;
         this.inputInvalid = false;
@@ -320,7 +321,9 @@ final class DepthQuotePanel extends UiFlow {
         if (wasInvalid) {
             this.onValidityChanged.run();
         }
-        this.onQuantityChanged.accept(clamped);
+        if (qtyChanged) {
+            this.onQuantityChanged.accept(clamped);
+        }
     }
 
     private void handleQuantityInput(String raw) {

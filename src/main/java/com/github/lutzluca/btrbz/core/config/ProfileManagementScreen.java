@@ -55,6 +55,7 @@ public final class ProfileManagementScreen extends UiScreen {
     private @Nullable String selectedSourceKey;
     private PendingConfirm pendingConfirm = PendingConfirm.None;
     private String feedback = "";
+    private boolean scopeMatchedOnBuild = true;
 
     public ProfileManagementScreen(
         @Nullable Screen parent,
@@ -111,6 +112,7 @@ public final class ProfileManagementScreen extends UiScreen {
         card.child(header);
 
         boolean scopeMatches = this.profileConfig.scope().equals(this.capturedScope);
+        this.scopeMatchedOnBuild = scopeMatches;
         UUID activeProfileId = this.capturedScope instanceof Scope.Verified verified ? verified.profileId() : null;
         boolean writable = scopeMatches && this.profileConfig.canWriteActiveScope();
 
@@ -161,6 +163,19 @@ public final class ProfileManagementScreen extends UiScreen {
         card.child(footerLabel);
 
         root.child(card);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        boolean scopeMatches = this.profileConfig.scope().equals(this.capturedScope);
+        if (scopeMatches != this.scopeMatchedOnBuild) {
+            if (this.pendingConfirm != PendingConfirm.None) {
+                this.pendingConfirm = PendingConfirm.None;
+                this.feedback = "";
+            }
+            this.rebuild();
+        }
     }
 
     @Override
@@ -632,15 +647,28 @@ public final class ProfileManagementScreen extends UiScreen {
                 yield owner + ": " + names + more;
             }
             case OrderPresets -> {
-                var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(
-                    this.profileConfig.orderPresetsFor(profileId).volumes());
-                if (volumes.isEmpty()) {
+                var data = this.profileConfig.orderPresetsFor(profileId);
+                var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes());
+                int groups = data.safeSets().size();
+                if (volumes.isEmpty() && groups == 0) {
                     yield owner + ": No fixed amounts (Max and Clipboard only)";
                 }
-                String values = volumes.stream()
-                    .map(BazaarWidgetViewData::formatInt)
+                String defaultsText = volumes.isEmpty()
+                    ? "No default amounts"
+                    : volumes.stream()
+                        .map(BazaarWidgetViewData::formatInt)
+                        .collect(Collectors.joining(", "));
+                if (groups == 0) {
+                    yield owner + ": " + defaultsText;
+                }
+                String groupNames = data.safeSets().values().stream()
+                    .filter(Objects::nonNull)
+                    .limit(4)
+                    .map(set -> set.name())
                     .collect(Collectors.joining(", "));
-                yield owner + ": " + values;
+                String more = groups > 4 ? " +" + (groups - 4) + " more" : "";
+                yield owner + ": " + defaultsText + " (" + groups
+                    + (groups == 1 ? " group: " : " groups: ") + groupNames + more + ")";
             }
         };
     }

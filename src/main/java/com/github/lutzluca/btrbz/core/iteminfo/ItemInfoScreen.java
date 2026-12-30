@@ -109,6 +109,7 @@ public final class ItemInfoScreen extends UiScreen {
 
     private boolean headerRendered;
     private @Nullable ItemInfoTarget renderedHeaderTarget;
+    private long renderedHeaderIndexRevision = -1L;
     private Optional<LiveProductSnapshot> renderedBookLive = Optional.empty();
     private List<TrackedOrderSnapshot> renderedBookOrders = List.of();
     private @Nullable DepthMode renderedDepthMode;
@@ -272,6 +273,7 @@ public final class ItemInfoScreen extends UiScreen {
         this.bodyHeight = this.bodySlot.height();
         this.headerRendered = false;
         this.renderedHeaderTarget = null;
+        this.renderedHeaderIndexRevision = -1L;
         this.renderedBookHeight = -1;
         this.renderedBookLive = Optional.empty();
         this.renderedQuoteTarget = null;
@@ -334,13 +336,7 @@ public final class ItemInfoScreen extends UiScreen {
             this.coflnetButton.visible(showBazaar);
         }
         if (this.alertShortcutButton != null) {
-            var target = data.target();
-            this.alertShortcutButton.visible(!this.searching
-                && showBazaar
-                && this.openAlert != null
-                && target != null
-                && target.bazaarProduct() != null
-                && this.market.resolveIndexedProduct(target.bazaarProduct()).isPresent());
+            this.updateAlertShortcutVisibility(data.target(), showBazaar);
         }
         host.ensureLayout();
         this.bodyHeight = this.bodySlot.height();
@@ -539,6 +535,9 @@ public final class ItemInfoScreen extends UiScreen {
             this.session.refreshAccess();
             this.dirty = true;
         }
+        if (this.renderedHeaderIndexRevision != this.market.indexChanges().revision()) {
+            this.dirty = true;
+        }
         boolean copiedExpired = this.copiedTicks > 0 && --this.copiedTicks == 0;
         boolean periodic = ++this.ageTicks >= 20;
         if (periodic) {
@@ -557,7 +556,7 @@ public final class ItemInfoScreen extends UiScreen {
             this.mountActiveBody();
         }
 
-        this.refreshHeader(data.target());
+        this.refreshHeader(data.target(), showBazaar);
         if (showBazaar) {
             this.quotes.update(data.live().orElse(null), this.session.sellAllowedForTarget(), this.innerWidth < 460);
         }
@@ -616,13 +615,30 @@ public final class ItemInfoScreen extends UiScreen {
             metadata, tax, this.innerWidth);
     }
 
-    private void refreshHeader(@Nullable ItemInfoTarget target) {
+    private void updateAlertShortcutVisibility(@Nullable ItemInfoTarget target, boolean showBazaar) {
+        if (this.alertShortcutButton == null) {
+            return;
+        }
+        this.alertShortcutButton.visible(!this.searching
+            && showBazaar
+            && this.openAlert != null
+            && target != null
+            && target.bazaarProduct() != null
+            && this.market.resolveIndexedProduct(target.bazaarProduct()).isPresent());
+    }
+
+    private void refreshHeader(@Nullable ItemInfoTarget target, boolean showBazaar) {
+        long indexRev = this.market.indexChanges().revision();
         if (this.headerTitleSlot == null
-            || (this.headerRendered && Objects.equals(this.renderedHeaderTarget, target))) {
+            || (this.headerRendered
+                && Objects.equals(this.renderedHeaderTarget, target)
+                && this.renderedHeaderIndexRevision == indexRev)) {
             return;
         }
         this.headerRendered = true;
         this.renderedHeaderTarget = target;
+        this.renderedHeaderIndexRevision = indexRev;
+        this.updateAlertShortcutVisibility(target, showBazaar);
         this.headerTitleSlot.clearChildren();
         if (target != null) {
             Optional<ItemStack> iconStack = target.bazaarProduct() != null
@@ -636,9 +652,16 @@ public final class ItemInfoScreen extends UiScreen {
                 this.headerTitleSlot.child(badge);
             });
         }
-        var name = target == null
+        String resolvedDisplayName = target == null
+            ? null
+            : target.bazaarProduct() != null
+                ? this.market.resolveIndexedProduct(target.bazaarProduct())
+                    .map(IndexedProduct::formattedName)
+                    .orElse(target.displayName())
+                : target.displayName();
+        var name = resolvedDisplayName == null
             ? Component.literal("Item Info")
-            : UiStyles.productName(target.displayName());
+            : UiStyles.productName(resolvedDisplayName);
         var title = new UiLabel(
             name.copy().withStyle(style -> style.withBold(true)), UiTokens.colors().textPrimary());
         this.headerTitleSlot.child(title.horizontalSizing(UiSizing.expand()));
@@ -775,6 +798,14 @@ public final class ItemInfoScreen extends UiScreen {
 
     boolean ownsSession(ItemInfoSession candidate) {
         return this.session == candidate;
+    }
+
+    public boolean isSessionCurrent() {
+        return this.session.isCurrent();
+    }
+
+    public void closeOwnedSession() {
+        this.session.close();
     }
 
     public enum Tab {

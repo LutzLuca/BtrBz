@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
-import com.github.lutzluca.btrbz.core.config.Config;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig.Domain;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig.Scope;
@@ -29,7 +28,7 @@ public final class OrderPresetsWidgetSettings {
         ProfileConfig liveProfileConfig,
         Consumer<Boolean> openPresetGroupsScreen
     ) {
-        var profileConfig = binding.isIsolated() ? ProfileConfig.isolated(new Config()) : liveProfileConfig;
+        var profileConfig = binding.isIsolated() ? ProfileConfig.isolated() : liveProfileConfig;
         var panel = WidgetSettingsPanel.panel();
         var colors = UiTokens.colors();
 

@@ -42,7 +42,7 @@ public class Config {
     public Map<String, ProfileScopedConfig> profiles = new LinkedHashMap<>();
 
     /** Temporary pre-profile-scoped settings kept available until explicitly removed. */
-    @SerialEntry
+    @SerialEntry(nullable = true)
     public @Nullable ProfileScopedConfig legacyProfile;
 
     @SerialEntry

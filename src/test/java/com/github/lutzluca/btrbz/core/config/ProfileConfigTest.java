@@ -230,4 +230,24 @@ class ProfileConfigTest {
         Assertions.assertFalse(profileConfig.isOverridden(PROFILE_A, Domain.Tax));
         Assertions.assertEquals(ProfileDefaults.DEFAULT_TAX, profileConfig.effectiveTax());
     }
+
+    @Test
+    void refreshAllBookmarkProductsBumpsBookmarksChangesToken() {
+        var config = new Config();
+        var saves = new AtomicInteger();
+        var profileConfig = new ProfileConfig(() -> config, saves::incrementAndGet);
+        profileConfig.mutateBookmarks(list -> {
+            list.add(DIAMOND);
+            return true;
+        });
+
+        long revBefore = profileConfig.bookmarksChanges().revision();
+        int savesBefore = saves.get();
+        boolean changed = profileConfig.refreshAllBookmarkProducts(
+            product -> new IndexedProduct(product.productId(), "§b" + product.strippedName()));
+
+        Assertions.assertTrue(changed);
+        Assertions.assertTrue(profileConfig.bookmarksChanges().revision() > revBefore);
+        Assertions.assertEquals(savesBefore + 1, saves.get());
+    }
 }

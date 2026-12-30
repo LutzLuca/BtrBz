@@ -59,6 +59,10 @@ public class BazaarData implements AutoCloseable {
         this.conversionIndexService.loadConversionIndex();
     }
 
+    public void drainPendingConversionWork() {
+        this.conversionIndexService.drainPendingClientWork();
+    }
+
     @Override
     public void close() {
         this.conversionIndexService.close();

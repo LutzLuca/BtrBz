@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -16,6 +17,7 @@ import lombok.experimental.Accessors;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -42,6 +44,8 @@ public final class BoosterCookieTracker {
     private final BooleanSupplier enabled;
     private final Supplier<List<String>> tabListLines;
     private final Consumer<State> onStateChanged;
+    private final Consumer<Runnable> clientExecutor;
+    private final AtomicBoolean disconnectResetPending = new AtomicBoolean(false);
 
     @Getter
     @Accessors(fluent = true)
@@ -68,14 +72,24 @@ public final class BoosterCookieTracker {
         Supplier<List<String>> tabListLines,
         Consumer<State> onStateChanged
     ) {
+        this(enabled, tabListLines, onStateChanged, task -> Minecraft.getInstance().execute(task));
+    }
+
+    BoosterCookieTracker(
+        BooleanSupplier enabled,
+        Supplier<List<String>> tabListLines,
+        Consumer<State> onStateChanged,
+        Consumer<Runnable> clientExecutor
+    ) {
         this.enabled = Objects.requireNonNull(enabled, "enabled");
         this.tabListLines = Objects.requireNonNull(tabListLines, "tabListLines");
         this.onStateChanged = Objects.requireNonNull(onStateChanged, "onStateChanged");
+        this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
     }
 
     public void register() {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> this.onPlayJoin());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> this.onDisconnect());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> this.onDisconnectEvent());
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             if (!overlay) {
                 this.onMessage(Utils.stripFormattingCodes(message.getString()));
@@ -84,7 +98,22 @@ public final class BoosterCookieTracker {
         });
     }
 
+    void onDisconnectEvent() {
+        this.disconnectResetPending.set(true);
+        this.clientExecutor.accept(this::drainPendingDisconnect);
+    }
+
+    public void drainPendingDisconnect() {
+        if (!this.disconnectResetPending.get()) {
+            return;
+        }
+        if (this.disconnectResetPending.compareAndSet(true, false)) {
+            this.onDisconnect();
+        }
+    }
+
     public void onPlayJoin() {
+        this.drainPendingDisconnect();
         this.awaitingLocationAfterJoin = true;
         this.pendingFooterText = null;
         this.currentServerFooterText = null;
@@ -92,6 +121,7 @@ public final class BoosterCookieTracker {
     }
 
     public void onDisconnect() {
+        this.disconnectResetPending.set(false);
         this.awaitingLocationAfterJoin = false;
         this.pendingFooterText = null;
         this.currentServerFooterText = null;
@@ -100,6 +130,7 @@ public final class BoosterCookieTracker {
     }
 
     public void onLocation(Optional<String> skyBlockServer) {
+        this.drainPendingDisconnect();
         Objects.requireNonNull(skyBlockServer, "skyBlockServer");
         boolean changed = !this.server.equals(skyBlockServer);
         boolean wasAwaitingJoin = this.awaitingLocationAfterJoin;
@@ -130,6 +161,7 @@ public final class BoosterCookieTracker {
     }
 
     public void refreshEnabled() {
+        this.drainPendingDisconnect();
         if (!this.enabled.getAsBoolean()) {
             this.reset("mod disabled");
             return;
@@ -144,6 +176,7 @@ public final class BoosterCookieTracker {
     }
 
     public void onTabFooterText(@Nullable String footerText) {
+        this.drainPendingDisconnect();
         String normalized = footerText == null || footerText.isBlank() ? null : footerText;
         if (this.awaitingLocationAfterJoin || this.server.isEmpty()) {
             this.pendingFooterText = normalized;
@@ -176,6 +209,7 @@ public final class BoosterCookieTracker {
     }
 
     public void pollTabWidget() {
+        this.drainPendingDisconnect();
         if (!this.isTracking()) {
             return;
         }
@@ -208,6 +242,7 @@ public final class BoosterCookieTracker {
     }
 
     public void onMessage(String message) {
+        this.drainPendingDisconnect();
         if (!this.isTracking() || message == null || message.isBlank()) {
             return;
         }

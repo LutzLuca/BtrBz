@@ -210,6 +210,203 @@ class NeuIndexServiceTest {
         }
     }
 
+    @Test
+    void recoversFromDroppedClientCallbacksOnDisconnectWithoutStrandingRefreshes() throws Exception {
+        var clock = new MutableClock(Instant.parse("2026-06-01T00:00:00Z"));
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new java.util.ArrayDeque<Runnable>();
+        var sessionRunning = new AtomicBoolean(true);
+        var currentCommit = new AtomicReference<>(COMMIT_A);
+
+        var transport = new NeuRepositoryClient.Transport() {
+            @Override
+            public NeuRepositoryClient.CommitCheckResult fetchHeadCommit(@Nullable String ifNoneMatchEtag) {
+                return new NeuRepositoryClient.CommitCheckResult.Modified(currentCommit.get(), null);
+            }
+
+            @Override
+            public void downloadArchive(String commit, Path destination, long maxBytes) throws IOException {
+                NeuRepositoryClientTest.writeMinimalNeuZip(destination, commit, NeuIndexParserTest.baseValidEntries());
+            }
+        };
+
+        Path cacheDir = this.tempDir.resolve("disconnect-cache");
+        var store = new NeuIndexStore(cacheDir);
+        store.persist(buildFixtureIndex(COMMIT_A, clock.instant()));
+
+        try (
+            var repoClient = createRepoClient(transport, clock);
+            var service = new NeuIndexService(
+                cacheDir, repoClient, scheduler, clientQueue::add, clock, sessionRunning::get)
+        ) {
+            // Initial cache load completes on IO, then disconnect drops its queued client callback.
+            service.loadCachedAsync();
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(1, clientQueue.size());
+            clientQueue.clear();
+            Assertions.assertTrue(service.index().isEmpty());
+
+            // Reconnect drains the stranded initial cache load and publishes it cleanly.
+            service.onSessionStarted();
+            Assertions.assertEquals(Optional.of(COMMIT_A), service.index().neuCommit());
+
+            // Remote refresh finishes on IO, then disconnect drops its queued client callback.
+            currentCommit.set(COMMIT_B);
+            Assertions.assertTrue(service.refreshNow(true));
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(1, clientQueue.size());
+            Runnable droppedRefreshCallback = clientQueue.remove();
+
+            // Even without running the dropped callback, a subsequent refreshNow drains the completed result first.
+            Assertions.assertTrue(service.refreshNow(true));
+            Assertions.assertEquals(Optional.of(COMMIT_B), service.index().neuCommit());
+            Assertions.assertTrue(service.status().refreshInFlight());
+
+            // Running the stale older callback must not clear the newly started in-flight refresh.
+            droppedRefreshCallback.run();
+            Assertions.assertTrue(service.status().refreshInFlight());
+
+            scheduler.runAllImmediate();
+            while (!clientQueue.isEmpty()) {
+                clientQueue.remove().run();
+            }
+            Assertions.assertFalse(service.status().refreshInFlight());
+
+            // Scheduled freshness check callback dropped during disconnect (Always Active session survives).
+            clock.advance(Duration.ofHours(6));
+            currentCommit.set(COMMIT_A);
+            scheduler.runScheduled();
+            Assertions.assertEquals(1, clientQueue.size());
+            clientQueue.clear();
+            Assertions.assertFalse(service.status().refreshInFlight());
+
+            // Draining pending client work executes the preserved freshness check instead of stranding the schedule.
+            service.drainPendingClientWork();
+            Assertions.assertTrue(service.status().refreshInFlight());
+            scheduler.runAllImmediate();
+            while (!clientQueue.isEmpty()) {
+                clientQueue.remove().run();
+            }
+            Assertions.assertEquals(Optional.of(COMMIT_A), service.index().neuCommit());
+            Assertions.assertFalse(service.status().refreshInFlight());
+        }
+    }
+
+    @Test
+    void manualRefreshRetryPreservesCommitTtlBypass() throws Exception {
+        var clock = new MutableClock(Instant.parse("2026-06-01T00:00:00Z"));
+        var scheduler = new ManualScheduledExecutor();
+        var headChecks = new AtomicInteger();
+
+        var transport = new NeuRepositoryClient.Transport() {
+            @Override
+            public NeuRepositoryClient.CommitCheckResult fetchHeadCommit(@Nullable String ifNoneMatchEtag)
+                throws IOException {
+                int call = headChecks.incrementAndGet();
+                if (call == 1) {
+                    return new NeuRepositoryClient.CommitCheckResult.Modified(COMMIT_A, null);
+                }
+                if (call == 2) {
+                    throw new IOException("transient head error");
+                }
+                return new NeuRepositoryClient.CommitCheckResult.Modified(COMMIT_B, null);
+            }
+
+            @Override
+            public void downloadArchive(String commit, Path destination, long maxBytes) throws IOException {
+                NeuRepositoryClientTest.writeMinimalNeuZip(destination, commit, NeuIndexParserTest.baseValidEntries());
+            }
+        };
+
+        Path cacheDir = this.tempDir.resolve("manual-retry-ttl");
+        try (
+            var repoClient = createRepoClient(transport, clock);
+            var service = new NeuIndexService(cacheDir, repoClient, scheduler, Runnable::run, clock, () -> true)
+        ) {
+            service.loadCachedAsync();
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(Optional.of(COMMIT_A), service.index().neuCommit());
+
+            // Manual refresh within the 5-minute commit TTL fails HEAD once, then retry must still bypass TTL.
+            clock.advance(Duration.ofSeconds(10));
+            Assertions.assertTrue(service.refreshNow(true));
+            scheduler.runAllImmediate();
+            Assertions.assertTrue(service.status().lastFailure().isPresent());
+
+            clock.advance(Duration.ofSeconds(30));
+            scheduler.runScheduled();
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(Optional.of(COMMIT_B), service.index().neuCommit());
+            Assertions.assertTrue(service.status().lastFailure().isEmpty());
+        }
+    }
+
+    @Test
+    void concurrentStaleInitialLoadAndFailedForcedRefreshPreservesRetryDelayAndTtlBypass() throws Exception {
+        var clock = new MutableClock(Instant.parse("2026-06-01T00:00:00Z"));
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new java.util.ArrayDeque<Runnable>();
+        var headChecks = new AtomicInteger();
+
+        var transport = new NeuRepositoryClient.Transport() {
+            @Override
+            public NeuRepositoryClient.CommitCheckResult fetchHeadCommit(@Nullable String ifNoneMatchEtag)
+                throws IOException {
+                if (headChecks.incrementAndGet() == 1) {
+                    throw new IOException("forced refresh failed");
+                }
+                return new NeuRepositoryClient.CommitCheckResult.Modified(COMMIT_B, null);
+            }
+
+            @Override
+            public void downloadArchive(String commit, Path destination, long maxBytes) throws IOException {
+                NeuRepositoryClientTest.writeMinimalNeuZip(destination, commit, NeuIndexParserTest.baseValidEntries());
+            }
+        };
+
+        Path cacheDir = this.tempDir.resolve("concurrent-initial-and-forced");
+        var store = new NeuIndexStore(cacheDir);
+        store.persist(buildFixtureIndex(COMMIT_A, Instant.parse("2026-05-31T00:00:00Z")));
+
+        try (
+            var repoClient = createRepoClient(transport, clock);
+            var service = new NeuIndexService(cacheDir, repoClient, scheduler, clientQueue::add, clock, () -> true)
+        ) {
+            // Both stale initial cache load and forced manual refresh finish on IO before client drains either.
+            service.loadCachedAsync();
+            Assertions.assertTrue(service.refreshNow(true));
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(2, clientQueue.size());
+
+            while (!clientQueue.isEmpty()) {
+                clientQueue.remove().run();
+            }
+
+            // Must preserve the 30s retry delay rather than immediately starting an unforced refresh.
+            Assertions.assertFalse(service.status().refreshInFlight());
+            Assertions.assertTrue(service.status().lastFailure().isPresent());
+            Assertions.assertEquals(Optional.of(COMMIT_A), service.index().neuCommit());
+            Assertions.assertEquals(Duration.ofSeconds(30).toMillis(), scheduler.lastScheduledDelayMs());
+            Assertions.assertEquals(1, headChecks.get());
+        }
+    }
+
+    @Test
+    void withLastCheckedAtPreservesLookupsAndUpdatesTimestamp() throws Exception {
+        var t0 = Instant.parse("2026-06-01T00:00:00Z");
+        var t1 = Instant.parse("2026-06-01T06:00:00Z");
+        NeuIndex original = buildFixtureIndex(COMMIT_A, t0);
+        NeuIndex touched = original.withLastCheckedAt(t1);
+
+        var originalRecipes = original.craftingRecipesFor("BASE_CRAFT");
+        Assertions.assertEquals(1, originalRecipes.size());
+        Assertions.assertEquals(t1, touched.lastCheckedAt());
+        Assertions.assertEquals(original.generatedAt(), touched.generatedAt());
+        Assertions.assertSame(original.craftingRecipes(), touched.craftingRecipes());
+        Assertions.assertSame(original.stockToNeuId(), touched.stockToNeuId());
+        Assertions.assertEquals(originalRecipes, touched.craftingRecipesFor("BASE_CRAFT"));
+    }
+
     private NeuIndex buildFixtureIndex(String commit, Instant now) throws IOException {
         Path zipPath = this.tempDir.resolve("seed-" + commit + ".zip");
         NeuRepositoryClientTest.writeMinimalNeuZip(zipPath, commit, NeuIndexParserTest.baseValidEntries());

@@ -365,6 +365,119 @@ class NpcCatalogAndPricingTest {
         }
     }
 
+    @Test
+    void recoversFromDroppedClientCallbacksOnDisconnectWithoutStrandingRefreshes() {
+        var now = new AtomicReference<>(Instant.parse("2026-12-01T12:00:00Z"));
+        Clock fakeClock = new Clock() {
+            @Override
+            public ZoneOffset getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now.get();
+            }
+        };
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new ArrayDeque<Runnable>();
+        var running = new AtomicBoolean(true);
+        var calls = new AtomicInteger();
+
+        NpcPricingService.ItemsFetcher fetcher = instant -> {
+            int attempt = calls.incrementAndGet();
+            return new NpcItemCatalog(attempt, instant, Map.of(
+                "WHEAT", new NpcItemMetadata("WHEAT", "Wheat", 2.0 + attempt, null, null, null, null, Set.of())));
+        };
+
+        try (
+            var service = new NpcPricingService(
+                this.tempDir, fetcher, scheduler, clientQueue::add, fakeClock, running::get)
+        ) {
+            // Initial cache load callback dropped on disconnect recovers on next session start.
+            service.loadCachedAsync();
+            scheduler.recordedTasks().get(0).run();
+            Assertions.assertEquals(1, clientQueue.size());
+            clientQueue.clear();
+
+            service.onSessionStarted();
+            // Empty cache triggers immediate refresh.
+            Assertions.assertTrue(service.isRefreshInFlight());
+            Assertions.assertEquals(2, scheduler.recordedTasks().size());
+            scheduler.recordedTasks().get(1).run();
+            Assertions.assertEquals(1, clientQueue.size());
+
+            // Simulate disconnect dropping the refresh completion callback.
+            Runnable staleCallback = clientQueue.remove();
+            Assertions.assertTrue(service.items().isEmpty());
+
+            // Manual refresh drains the stranded completion and starts a new refresh cleanly.
+            Assertions.assertTrue(service.refreshItemsNow());
+            Assertions.assertEquals(3.0, service.npcSellPrice("WHEAT").orElseThrow());
+            Assertions.assertTrue(service.isRefreshInFlight());
+
+            // Stale dropped callback must not clear the newly started in-flight refresh.
+            staleCallback.run();
+            Assertions.assertTrue(service.isRefreshInFlight());
+
+            scheduler.recordedTasks().get(2).run();
+            drainClient(clientQueue);
+            Assertions.assertFalse(service.isRefreshInFlight());
+            Assertions.assertEquals(4.0, service.npcSellPrice("WHEAT").orElseThrow());
+
+            // Scheduled freshness check callback dropped during disconnect while session stays active.
+            now.set(now.get().plus(Duration.ofHours(6)));
+            scheduler.recordedTasks().get(3).run();
+            Assertions.assertEquals(1, clientQueue.size());
+            clientQueue.clear();
+            Assertions.assertFalse(service.isRefreshInFlight());
+
+            service.drainPendingClientWork();
+            Assertions.assertTrue(service.isRefreshInFlight());
+            scheduler.recordedTasks().get(4).run();
+            drainClient(clientQueue);
+            Assertions.assertFalse(service.isRefreshInFlight());
+            Assertions.assertEquals(5.0, service.npcSellPrice("WHEAT").orElseThrow());
+        }
+    }
+
+    @Test
+    void concurrentEmptyInitialLoadAndFailedRefreshPreservesRetryDelay() {
+        Clock fakeClock = Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC);
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new ArrayDeque<Runnable>();
+        var calls = new AtomicInteger();
+
+        NpcPricingService.ItemsFetcher fetcher = _ -> {
+            calls.incrementAndGet();
+            throw new IOException("forced refresh failed");
+        };
+
+        try (
+            var service = new NpcPricingService(
+                this.tempDir, fetcher, scheduler, clientQueue::add, fakeClock, () -> true)
+        ) {
+            service.loadCachedAsync();
+            Assertions.assertTrue(service.refreshItemsNow());
+            scheduler.recordedTasks().get(0).run();
+            scheduler.recordedTasks().get(1).run();
+            Assertions.assertEquals(2, clientQueue.size());
+
+            drainClient(clientQueue);
+
+            // Must preserve the scheduled retry instead of immediately launching a second refresh.
+            Assertions.assertFalse(service.isRefreshInFlight());
+            Assertions.assertTrue(service.lastFailure().isPresent());
+            Assertions.assertEquals(1, calls.get());
+            Assertions.assertEquals(3, scheduler.recordedTasks().size());
+        }
+    }
+
     private static void drainClient(ArrayDeque<Runnable> clientQueue) {
         while (!clientQueue.isEmpty()) {
             clientQueue.remove().run();

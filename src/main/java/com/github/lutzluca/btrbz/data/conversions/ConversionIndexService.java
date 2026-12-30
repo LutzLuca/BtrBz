@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -44,11 +45,12 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
     private final AtomicBoolean initialLoadQueued = new AtomicBoolean(false);
     private final AtomicBoolean refreshInFlight = new AtomicBoolean(false);
     private final AtomicBoolean closed = new AtomicBoolean(false);
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(runnable -> {
-        var thread = new Thread(runnable, "btrbz-conversion-io");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final AtomicReference<@Nullable InitialLoadOutcome> pendingInitialLoad = new AtomicReference<>();
+    private final AtomicReference<@Nullable CompletedRefresh> pendingRefresh = new AtomicReference<>();
+    private final ExecutorService ioExecutor;
+    private final Consumer<Runnable> clientExecutor;
+    private final RefreshRunner refreshRunner;
+    private final InitialLoadRunner initialLoadRunner;
     private final Map<ItemStack, Map<ResolvedStackKey, ProductIdentity>> resolvedStackCache = new WeakHashMap<>();
 
     @Getter
@@ -74,6 +76,22 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         Optional<ConversionRefreshException> persistFailure
     ) {}
 
+    private record CompletedRefresh(
+        @Nullable RemoteRefreshResult result,
+        @Nullable ConversionRefreshException failure,
+        boolean manual
+    ) {}
+
+    @FunctionalInterface
+    interface RefreshRunner {
+        RemoteRefreshResult run(boolean allowPartial, boolean bypassCommitTtl) throws ConversionRefreshException;
+    }
+
+    @FunctionalInterface
+    interface InitialLoadRunner {
+        ConversionLoader.LoadResult load() throws Exception;
+    }
+
     public ConversionIndexService() {
         this(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable, null);
     }
@@ -94,26 +112,75 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         ConversionStatus.IndexLoadSource source,
         @Nullable NeuRepositoryClient sharedNeuClient
     ) {
+        this(
+            initialIndex,
+            source,
+            sharedNeuClient,
+            Executors.newSingleThreadExecutor(runnable -> {
+                var thread = new Thread(runnable, "btrbz-conversion-io");
+                thread.setDaemon(true);
+                return thread;
+            }),
+            task -> Minecraft.getInstance().execute(task),
+            ConversionLoader::loadSync,
+            null);
+    }
+
+    ConversionIndexService(
+        ConversionIndex initialIndex,
+        ExecutorService ioExecutor,
+        Consumer<Runnable> clientExecutor,
+        InitialLoadRunner initialLoadRunner,
+        RefreshRunner refreshRunner
+    ) {
+        this(
+            initialIndex,
+            ConversionStatus.IndexLoadSource.Unavailable,
+            null,
+            ioExecutor,
+            clientExecutor,
+            initialLoadRunner,
+            refreshRunner);
+    }
+
+    private ConversionIndexService(
+        ConversionIndex initialIndex,
+        ConversionStatus.IndexLoadSource source,
+        @Nullable NeuRepositoryClient sharedNeuClient,
+        ExecutorService ioExecutor,
+        Consumer<Runnable> clientExecutor,
+        InitialLoadRunner initialLoadRunner,
+        @Nullable RefreshRunner refreshRunner
+    ) {
         this.currentIndex = ConversionIndex.empty();
         this.activeLoadSource = ConversionStatus.IndexLoadSource.Unavailable;
         this.sharedNeuClient = sharedNeuClient;
+        this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
+        this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
+        this.initialLoadRunner = Objects.requireNonNull(initialLoadRunner, "initialLoadRunner");
+        this.refreshRunner = refreshRunner != null ? refreshRunner : this::prepareRemoteRefresh;
         this.resolver = new ProductResolver(this);
         this.stackResolver = new ProductStackResolver(this);
         this.applyIndex(initialIndex, source);
     }
 
     public void loadConversionIndex() {
-        if (this.closed.get() || !this.initialLoadQueued.compareAndSet(false, true)) {
+        if (this.closed.get()) {
+            return;
+        }
+        this.drainPendingClientWork();
+        if (!this.initialLoadQueued.compareAndSet(false, true)) {
             return;
         }
         try {
             this.ioExecutor.execute(() -> {
                 if (this.closed.get()) {
+                    this.initialLoadQueued.set(false);
                     return;
                 }
                 InitialLoadOutcome outcome;
                 try {
-                    var loaded = ConversionLoader.loadSync();
+                    var loaded = this.initialLoadRunner.load();
                     if (this.ioIndex == null) {
                         this.ioIndex = loaded.index();
                     }
@@ -121,24 +188,59 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
                 } catch (Exception err) {
                     outcome = new InitialLoadOutcome.Failed(err);
                 }
-                var finalOutcome = outcome;
-                try {
-                    Minecraft.getInstance().execute(() -> {
-                        if (this.closed.get()) {
-                            return;
-                        }
-                        this.applyInitialLoadResult(finalOutcome);
-                    });
-                } catch (RuntimeException err) {
-                    this.initialLoadQueued.set(false);
-                    log.error("Failed to dispatch initial conversion index load to client thread", err);
+                if (this.closed.get()) {
+                    return;
                 }
+                this.pendingInitialLoad.set(outcome);
+                this.dispatchClient(this::drainPendingClientWork);
             });
         } catch (RejectedExecutionException _) {
             this.initialLoadQueued.set(false);
             if (!this.closed.get()) {
                 log.debug("Conversion index initial load task rejected during shutdown");
             }
+        }
+    }
+
+    public void drainPendingClientWork() {
+        if (this.pendingInitialLoad.get() == null && this.pendingRefresh.get() == null) {
+            return;
+        }
+        if (this.closed.get()) {
+            this.pendingInitialLoad.set(null);
+            this.pendingRefresh.set(null);
+            this.refreshInFlight.set(false);
+            return;
+        }
+        var initial = this.pendingInitialLoad.getAndSet(null);
+        if (initial != null) {
+            this.applyInitialLoadResult(initial);
+        }
+        var completed = this.pendingRefresh.getAndSet(null);
+        if (completed != null) {
+            try {
+                if (completed.failure() == null) {
+                    this.applyRemoteRefresh(completed.result(), completed.manual());
+                } else {
+                    this.handleRefreshFailure(completed.failure(), completed.manual());
+                }
+            } finally {
+                this.refreshInFlight.set(false);
+                if (!this.closed.get()) {
+                    log.info(
+                        "Finished Bazaar conversion refresh (manual={}, result={})",
+                        completed.manual(),
+                        completed.failure() == null ? "success" : "failure");
+                }
+            }
+        }
+    }
+
+    private void dispatchClient(Runnable task) {
+        try {
+            this.clientExecutor.accept(task);
+        } catch (RuntimeException err) {
+            log.error("Failed to dispatch Bazaar conversion update to client thread", err);
         }
     }
 
@@ -183,6 +285,7 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         if (this.closed.get()) {
             return false;
         }
+        this.drainPendingClientWork();
         if (!manual) {
             this.loadConversionIndex();
         }
@@ -210,39 +313,18 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
                 RemoteRefreshResult refresh = null;
                 ConversionRefreshException failure = null;
                 try {
-                    refresh = this.prepareRemoteRefresh(force, manual);
+                    refresh = this.refreshRunner.run(force, manual);
                 } catch (ConversionRefreshException err) {
                     failure = err;
                 } catch (Throwable err) {
                     failure = toRefreshException(unwrapCause(err));
                 }
-                var completedRefresh = refresh;
-                var completedFailure = failure;
-                try {
-                    Minecraft.getInstance().execute(() -> {
-                        try {
-                            if (this.closed.get()) {
-                                return;
-                            }
-                            if (completedFailure == null) {
-                                this.applyRemoteRefresh(completedRefresh, manual);
-                            } else {
-                                this.handleRefreshFailure(completedFailure, manual);
-                            }
-                        } finally {
-                            this.refreshInFlight.set(false);
-                            if (!this.closed.get()) {
-                                log.info(
-                                    "Finished Bazaar conversion refresh (manual={}, result={})",
-                                    manual,
-                                    completedFailure == null ? "success" : "failure");
-                            }
-                        }
-                    });
-                } catch (RuntimeException err) {
+                if (this.closed.get()) {
                     this.refreshInFlight.set(false);
-                    log.error("Failed to dispatch Bazaar conversion refresh result to client thread", err);
+                    return;
                 }
+                this.pendingRefresh.set(new CompletedRefresh(refresh, failure, manual));
+                this.dispatchClient(this::drainPendingClientWork);
             });
         } catch (RejectedExecutionException _) {
             this.refreshInFlight.set(false);
@@ -458,6 +540,8 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
             ownedToClose = this.ownedNeuClient;
             this.ownedNeuClient = null;
         }
+        this.pendingInitialLoad.set(null);
+        this.pendingRefresh.set(null);
         this.ioExecutor.shutdownNow();
         if (ownedToClose != null) {
             ownedToClose.close();
