@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
+import java.util.EnumMap;
 import java.util.Optional;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -13,8 +14,27 @@ import net.minecraft.network.chat.Style;
 /** Shared semantic text roles and formatting backed by UiTokens. */
 public final class UiStyles {
     private static final UiPalette PALETTE = UiPalette.fromTokens(UiTokens.colors());
+    private static final EnumMap<UiColor, Style> ROLE_STYLES = buildRoleStyles();
+    private static final Style PRIMARY = buildColorStyle(PALETTE.textPrimary());
+    private static final Style LABEL = buildColorStyle(PALETTE.textSecondary());
+    private static final Style MUTED = buildColorStyle(PALETTE.textMuted());
+    private static final Style HEADING = PRIMARY.withBold(true);
+    private static final Style ACTION = buildColorStyle(PALETTE.accent());
+    private static final Style MONEY = buildColorStyle(PALETTE.money());
 
     private UiStyles() {}
+
+    private static EnumMap<UiColor, Style> buildRoleStyles() {
+        var styles = new EnumMap<UiColor, Style>(UiColor.class);
+        for (var role : UiColor.values()) {
+            styles.put(role, buildColorStyle(role.color(PALETTE)));
+        }
+        return styles;
+    }
+
+    private static Style buildColorStyle(int argb) {
+        return Style.EMPTY.withColor(argb & 0xFFFFFF).withBold(false).withUnderlined(false);
+    }
 
     public static UiPalette palette() {
         return PALETTE;
@@ -36,7 +56,7 @@ public final class UiStyles {
             return name.copy()
                 .withStyle(style -> style.getColor() == null ? style.withColor(plainColor & 0xFFFFFF) : style);
         }
-        var result = Component.empty().withStyle(color(plainColor));
+        var result = Component.empty().withStyle(PRIMARY);
         int[] skipped = {0};
         name.visit((style, text) -> {
             if (skipped[0] == 0 && !text.isEmpty()) {
@@ -53,7 +73,7 @@ public final class UiStyles {
     }
 
     public static Style color(int argb) {
-        return Style.EMPTY.withColor(argb & 0xFFFFFF).withBold(false).withUnderlined(false);
+        return buildColorStyle(argb);
     }
 
     public static int argb(UiColor role) {
@@ -61,43 +81,43 @@ public final class UiStyles {
     }
 
     public static Style color(UiColor role) {
-        return color(argb(role));
+        return ROLE_STYLES.get(role);
     }
 
     public static Style primary() {
-        return color(PALETTE.textPrimary());
+        return PRIMARY;
     }
 
     public static Style label() {
-        return color(PALETTE.textSecondary());
+        return LABEL;
     }
 
     public static Style muted() {
-        return color(PALETTE.textMuted());
+        return MUTED;
     }
 
     public static Style quantity() {
-        return primary();
+        return PRIMARY;
     }
 
     public static Style heading() {
-        return primary().withBold(true);
+        return HEADING;
     }
 
     public static Style key() {
-        return primary().withBold(true);
+        return HEADING;
     }
 
     public static Style action() {
-        return color(PALETTE.accent());
+        return ACTION;
     }
 
     public static Style modLabel() {
-        return color(PALETTE.accent());
+        return ACTION;
     }
 
     public static Style money() {
-        return color(PALETTE.money());
+        return MONEY;
     }
 
     public static MutableComponent coins(double value) {

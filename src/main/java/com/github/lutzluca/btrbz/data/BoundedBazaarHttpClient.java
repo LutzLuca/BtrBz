@@ -1,6 +1,9 @@
 package com.github.lutzluca.btrbz.data;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -15,17 +18,22 @@ import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import net.hypixel.api.http.HypixelHttpClient;
 import net.hypixel.api.http.HypixelHttpResponse;
+import org.apache.http.HttpEntity;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.conn.DnsResolver;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.SystemDefaultDnsResolver;
-import org.apache.http.util.EntityUtils;
 
 /** Owns the actual HTTP operation; cancelling an SDK decoding stage cannot release its capacity. */
 @Slf4j
 final class BoundedBazaarHttpClient implements HypixelHttpClient {
+    private static final int MIN_BUFFER_BYTES = 4 * 1024;
+    private static final int INITIAL_UNKNOWN_LENGTH_BYTES = 512 * 1024;
+    private static final int MAX_PREALLOCATED_BYTES = 32 * 1024 * 1024;
+    private static final int MAX_BODY_BYTES = 128 * 1024 * 1024;
+
     private final CloseableHttpClient client;
     private final ThreadPoolExecutor worker;
     private final ScheduledExecutorService deadlines;
@@ -33,6 +41,7 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
     private final Runnable onSlotReleased;
     private final AtomicReference<HttpGet> activeRequest = new AtomicReference<>();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private volatile int estimatedUnknownLengthBytes = INITIAL_UNKNOWN_LENGTH_BYTES;
 
     BoundedBazaarHttpClient() {
         this(5_000, 15_000, 25_000);
@@ -126,7 +135,7 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
             }, this.totalTimeoutMs, TimeUnit.MILLISECONDS);
             try (var response = this.client.execute(request)) {
                 var entity = response.getEntity();
-                String body = entity == null ? "" : EntityUtils.toString(entity, "UTF-8");
+                String body = entity == null ? "" : this.readEntityUtf8(request, entity);
                 result.complete(new HypixelHttpResponse(response.getStatusLine().getStatusCode(), body, null));
             }
         } catch (Throwable error) {
@@ -142,6 +151,80 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
             }
         }
     }
+
+    private String readEntityUtf8(HttpGet request, HttpEntity entity) throws IOException {
+        long contentLength = entity.getContentLength();
+        if (contentLength > MAX_BODY_BYTES) {
+            request.abort();
+            throw new IOException("Bazaar HTTP response exceeded maximum size of " + MAX_BODY_BYTES + " bytes");
+        }
+        try {
+            try (var content = entity.getContent()) {
+                if (content == null) {
+                    return "";
+                }
+                int initialCapacity = initialBufferCapacity(contentLength, this.estimatedUnknownLengthBytes);
+                DecodedBody decoded;
+                try {
+                    decoded = readStreamUtf8(content, initialCapacity, MAX_BODY_BYTES);
+                } catch (IOException | RuntimeException err) {
+                    // Abort before closing so Apache HttpCore does not drain an oversized/broken stream.
+                    request.abort();
+                    throw err;
+                }
+                if (contentLength < 0 && decoded.byteLength() > 0) {
+                    int withHeadroom = decoded.byteLength() + (decoded.byteLength() >>> 4);
+                    this.estimatedUnknownLengthBytes = Math.clamp(
+                        withHeadroom, MIN_BUFFER_BYTES, MAX_PREALLOCATED_BYTES);
+                }
+                return decoded.body();
+            }
+        } catch (IOException | RuntimeException err) {
+            request.abort();
+            throw err;
+        }
+    }
+
+    static int initialBufferCapacity(long contentLength, int estimatedUnknownBytes) {
+        if (contentLength > 0L) {
+            return (int) Math.min(contentLength, MAX_PREALLOCATED_BYTES);
+        }
+        return Math.clamp(estimatedUnknownBytes, MIN_BUFFER_BYTES, MAX_PREALLOCATED_BYTES);
+    }
+
+    static DecodedBody readStreamUtf8(InputStream content, int initialCapacity) throws IOException {
+        return readStreamUtf8(content, initialCapacity, MAX_BODY_BYTES);
+    }
+
+    static DecodedBody readStreamUtf8(InputStream content, int initialCapacity, int maxBytes) throws IOException {
+        int capacity = Math.clamp(initialCapacity, Math.min(MIN_BUFFER_BYTES, maxBytes),
+            Math.min(MAX_PREALLOCATED_BYTES, maxBytes));
+        byte[] buffer = new byte[capacity];
+        int offset = 0;
+        while (true) {
+            if (offset == buffer.length) {
+                int extra = content.read();
+                if (extra < 0) {
+                    break;
+                }
+                if (buffer.length >= maxBytes) {
+                    throw new IOException("Bazaar HTTP response exceeded maximum size of " + maxBytes + " bytes");
+                }
+                int nextLength = (int) Math.min((long) maxBytes, (long) buffer.length * 2L);
+                buffer = Arrays.copyOf(buffer, nextLength);
+                buffer[offset++] = (byte) extra;
+                continue;
+            }
+            int read = content.read(buffer, offset, buffer.length - offset);
+            if (read < 0) {
+                break;
+            }
+            offset += read;
+        }
+        return new DecodedBody(offset == 0 ? "" : new String(buffer, 0, offset, StandardCharsets.UTF_8), offset);
+    }
+
+    record DecodedBody(String body, int byteLength) {}
 
     void abortCurrentRequest() {
         var request = this.activeRequest.get();

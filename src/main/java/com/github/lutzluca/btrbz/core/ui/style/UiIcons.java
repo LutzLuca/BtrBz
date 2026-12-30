@@ -1,7 +1,9 @@
 package com.github.lutzluca.btrbz.core.ui.style;
 
 import com.github.lutzluca.btrbz.BtrBz;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.github.lutzluca.btrbz.compat.mc.GuiCompat;
+import com.github.lutzluca.btrbz.compat.mc.GuiCompat.MaskBatch;
+import java.util.function.IntSupplier;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -18,11 +20,43 @@ public final class UiIcons {
     public static final UiDrawableIcon RED_CROSS = texture("textures/gui/slot/protection_block.png", 8);
     public static final UiDrawableIcon PROTECTION_OVERRIDE = texture("textures/gui/slot/protection_override.png", 8);
 
-    // Layer B: two-layer 9x9 semantic status badges
-    public static final UiDrawableIcon STATUS_BEST = UiIcons::drawStatusBest;
-    public static final UiDrawableIcon STATUS_MATCHED = UiIcons::drawStatusMatched;
-    public static final UiDrawableIcon STATUS_UNDERCUT = UiIcons::drawStatusUndercut;
-    public static final UiDrawableIcon STATUS_UNKNOWN = UiIcons::drawStatusUnknown;
+    // Layer B: two-layer 9x9 semantic status badges (precomputed into single batched render states)
+    private static final MaskBatch STATUS_BADGE_BACKGROUND = new MaskBatch.Builder(5)
+        .add(2, 0, 7, 1)
+        .add(1, 1, 8, 2)
+        .add(0, 2, 9, 7)
+        .add(1, 7, 8, 8)
+        .add(2, 8, 7, 9)
+        .build();
+
+    public static final UiDrawableIcon STATUS_BEST = statusBadge(
+        () -> UiTokens.colors().success(),
+        new MaskBatch.Builder(4)
+            .add(2, 4, 3, 5)
+            .add(3, 5, 5, 6)
+            .add(5, 4, 6, 5)
+            .add(6, 3, 7, 4)
+            .build());
+    public static final UiDrawableIcon STATUS_MATCHED = statusBadge(
+        () -> UiTokens.colors().matched(),
+        new MaskBatch.Builder(2)
+            .add(2, 3, 7, 4)
+            .add(2, 5, 7, 6)
+            .build());
+    public static final UiDrawableIcon STATUS_UNDERCUT = statusBadge(
+        () -> UiTokens.colors().warning(),
+        new MaskBatch.Builder(2)
+            .add(4, 2, 5, 5)
+            .add(4, 6, 5, 7)
+            .build());
+    public static final UiDrawableIcon STATUS_UNKNOWN = statusBadge(
+        () -> UiTokens.colors().unknown(),
+        new MaskBatch.Builder(4)
+            .add(3, 2, 6, 3)
+            .add(5, 3, 6, 4)
+            .add(4, 4, 5, 5)
+            .add(4, 6, 5, 7)
+            .build());
 
     // Layer B: 5x5 / 7x7 micro chrome icons
     public static final UiDrawableIcon DOT_FILLED = mask(new String[]{
@@ -296,83 +330,23 @@ public final class UiIcons {
     private static UiDrawableIcon mask(String[] rows) {
         int maskHeight = rows.length;
         int maskWidth = rows.length == 0 ? 0 : rows[0].length();
-        return (graphics, x, y, size, color) -> drawMask(
+        MaskBatch batch = MaskBatch.fromMask(rows);
+        return (graphics, x, y, size, color) -> GuiCompat.drawMaskBatch(
             graphics,
+            batch,
             x + (size - maskWidth) / 2,
             y + (size - maskHeight) / 2,
-            rows,
             color);
     }
 
-    private static void drawStatusBadge(GuiGraphicsExtractor graphics, int x, int y, int size, int badgeColor) {
-        int ox = x + (size - 9) / 2;
-        int oy = y + (size - 9) / 2;
-        graphics.fill(ox + 2, oy, ox + 7, oy + 9, badgeColor);
-        graphics.fill(ox + 1, oy + 1, ox + 8, oy + 8, badgeColor);
-        graphics.fill(ox, oy + 2, ox + 9, oy + 7, badgeColor);
-    }
-
-    private static void drawStatusBest(GuiGraphicsExtractor graphics, int x, int y, int size, int ignoredColor) {
-        var colors = UiTokens.colors();
-        drawStatusBadge(graphics, x, y, size, colors.success());
-        int ox = x + (size - 9) / 2;
-        int oy = y + (size - 9) / 2;
-        int ink = colors.onAccent();
-        graphics.fill(ox + 2, oy + 4, ox + 3, oy + 5, ink);
-        graphics.fill(ox + 3, oy + 5, ox + 4, oy + 6, ink);
-        graphics.fill(ox + 4, oy + 5, ox + 5, oy + 6, ink);
-        graphics.fill(ox + 5, oy + 4, ox + 6, oy + 5, ink);
-        graphics.fill(ox + 6, oy + 3, ox + 7, oy + 4, ink);
-    }
-
-    private static void drawStatusMatched(GuiGraphicsExtractor graphics, int x, int y, int size, int ignoredColor) {
-        var colors = UiTokens.colors();
-        drawStatusBadge(graphics, x, y, size, colors.matched());
-        int ox = x + (size - 9) / 2;
-        int oy = y + (size - 9) / 2;
-        int ink = colors.onAccent();
-        graphics.fill(ox + 2, oy + 3, ox + 7, oy + 4, ink);
-        graphics.fill(ox + 2, oy + 5, ox + 7, oy + 6, ink);
-    }
-
-    private static void drawStatusUndercut(GuiGraphicsExtractor graphics, int x, int y, int size, int ignoredColor) {
-        var colors = UiTokens.colors();
-        drawStatusBadge(graphics, x, y, size, colors.warning());
-        int ox = x + (size - 9) / 2;
-        int oy = y + (size - 9) / 2;
-        int ink = colors.onAccent();
-        graphics.fill(ox + 4, oy + 2, ox + 5, oy + 5, ink);
-        graphics.fill(ox + 4, oy + 6, ox + 5, oy + 7, ink);
-    }
-
-    private static void drawStatusUnknown(GuiGraphicsExtractor graphics, int x, int y, int size, int ignoredColor) {
-        var colors = UiTokens.colors();
-        drawStatusBadge(graphics, x, y, size, colors.unknown());
-        int ox = x + (size - 9) / 2;
-        int oy = y + (size - 9) / 2;
-        int ink = colors.onAccent();
-        graphics.fill(ox + 3, oy + 2, ox + 6, oy + 3, ink);
-        graphics.fill(ox + 5, oy + 3, ox + 6, oy + 4, ink);
-        graphics.fill(ox + 4, oy + 4, ox + 5, oy + 5, ink);
-        graphics.fill(ox + 4, oy + 6, ox + 5, oy + 7, ink);
-    }
-
-    /** Draws a pixel mask where '#' marks a filled pixel, merging horizontal runs into single fills. */
-    private static void drawMask(GuiGraphicsExtractor graphics, int ox, int oy, String[] mask, int color) {
-        for (int row = 0; row < mask.length; row++) {
-            String line = mask[row];
-            int col = 0;
-            while (col < line.length()) {
-                if (line.charAt(col) != '#') {
-                    col++;
-                    continue;
-                }
-                int start = col;
-                while (col < line.length() && line.charAt(col) == '#') {
-                    col++;
-                }
-                graphics.fill(ox + start, oy + row, ox + col, oy + row + 1, color);
-            }
-        }
+    private static UiDrawableIcon statusBadge(IntSupplier badgeColor, MaskBatch glyph) {
+        return (graphics, x, y, size, ignoredColor) -> GuiCompat.drawTwoToneMaskBatch(
+            graphics,
+            STATUS_BADGE_BACKGROUND,
+            badgeColor.getAsInt(),
+            glyph,
+            UiTokens.colors().onAccent(),
+            x + (size - 9) / 2,
+            y + (size - 9) / 2);
     }
 }

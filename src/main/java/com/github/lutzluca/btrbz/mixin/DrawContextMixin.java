@@ -24,29 +24,31 @@ public class DrawContextMixin {
         if (!BtrBz.isRunning()) {
             return;
         }
+        var menu = ScreenTracker.get().getCurrInfo().getMenuType().orElse(null);
+        if (menu == null) {
+            return;
+        }
 
         GuiGraphicsExtractor context = (GuiGraphicsExtractor) (Object) this;
         int iconSize = 8;
-        var claimable = ConfigStore.get().config().claimableOrderIndicator;
-        if (claimable.enabled && Boolean.TRUE.equals(stack.get(BtrBz.CLAIMABLE))) {
+        if (menu == BazaarMenuType.Main
+            && ConfigStore.get().config().claimableOrderIndicator.enabled
+            && Boolean.TRUE.equals(stack.get(BtrBz.CLAIMABLE))) {
             UiIcons.CLAIMABLE.draw(context, x, y, iconSize, 0xFFFFFFFF);
         }
 
         Optional<VisualBadgeState> protectionBadge = Optional.empty();
-        if (ScreenTracker.get().getCurrInfo().inMenu(BazaarMenuType.InstaBuy, BazaarMenuType.InstaBuyConfirmation)) {
+        if (menu == BazaarMenuType.InstaBuy || menu == BazaarMenuType.InstaBuyConfirmation) {
             protectionBadge = BtrBz.orderProtectionManager().getVisualInstantBuyInfo(stack);
-        }
-
-        if (BtrBz.isMarketActive() && ScreenTracker.inBazaar()) {
-            @Nullable
-            var isBookmarked = stack.get(BtrBz.BOOKMARKED);
-            if (isBookmarked != null && ConfigStore.get().config().widgets.bookmarks.frame.enabled) {
-                var icon = isBookmarked ? UiIcons.BOOKMARK_STAR : UiIcons.BOOKMARK;
-                icon.draw(context, x, y, iconSize, 0xFFFFFFFF);
-            }
-
-            if (protectionBadge.isEmpty()
-                && ScreenTracker.inMenu(BazaarMenuType.BuyOrderConfirmation, BazaarMenuType.SellOfferConfirmation)) {
+        } else if (BtrBz.isMarketActive()) {
+            if (menu == BazaarMenuType.Item && ConfigStore.get().config().widgets.bookmarks.frame.enabled) {
+                @Nullable
+                var isBookmarked = stack.get(BtrBz.BOOKMARKED);
+                if (isBookmarked != null) {
+                    var icon = isBookmarked ? UiIcons.BOOKMARK_STAR : UiIcons.BOOKMARK;
+                    icon.draw(context, x, y, iconSize, 0xFFFFFFFF);
+                }
+            } else if (menu == BazaarMenuType.BuyOrderConfirmation || menu == BazaarMenuType.SellOfferConfirmation) {
                 protectionBadge = BtrBz.orderProtectionManager().getVisualOrderInfo(stack);
             }
         }

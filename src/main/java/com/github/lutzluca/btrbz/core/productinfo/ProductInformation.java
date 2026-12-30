@@ -92,9 +92,12 @@ public final class ProductInformation {
     private ItemStack createProductInfoItem() {
         var cfg = this.config.get();
 
-        if (this.cachedProductInfoItem != null && this.cachedProductInfoSite == cfg.site
+        if (this.cachedProductInfoItem != null
+            && !this.cachedProductInfoItem.isEmpty()
+            && this.cachedProductInfoItem.getCount() == 1
+            && this.cachedProductInfoSite == cfg.site
             && this.cachedTextRevision == TextRenderRevision.current()) {
-            return this.cachedProductInfoItem.copy();
+            return this.cachedProductInfoItem;
         }
 
         var item = new ItemStack(Items.PAPER);
@@ -123,7 +126,7 @@ public final class ProductInformation {
         this.cachedProductInfoItem = item;
         this.cachedProductInfoSite = cfg.site;
         this.cachedTextRevision = TextRenderRevision.current();
-        return this.cachedProductInfoItem.copy();
+        return this.cachedProductInfoItem;
     }
 
     private void registerTooltipDisplay() {
@@ -277,8 +280,10 @@ public final class ProductInformation {
         var info = ScreenTracker.get().getCurrInfo();
         var screen = info.getGenericContainerScreen().orElse(null);
         if (menuSlot != null && screen != null && menuSlot.container == screen.getMenu().getContainer()) {
-            return new ProductInfoContextResolver.MenuContext(screen.getTitle().getString(),
-                info.getMenuType().orElse(null), menuSlot.getContainerSlot());
+            return new ProductInfoContextResolver.MenuContext(
+                info.containerName().orElse(""),
+                info.getMenuType().orElse(null),
+                menuSlot.getContainerSlot());
         }
         return null;
     }

@@ -77,23 +77,25 @@ public abstract class AbstractContainerScreenMixin implements WidgetScreenContro
         int mouseY,
         CallbackInfo ci
     ) {
-        if (!BtrBz.isRunning() || !ScreenTracker.get().getCurrInfo().inMenu(ScreenTracker.BazaarMenuType.Orders)) {
+        if (!BtrBz.isRunning()
+            || GameUtils.isPlayerInventorySlot(slot)
+            || !ScreenTracker.get().getCurrInfo().inMenu(ScreenTracker.BazaarMenuType.Orders)) {
+            return;
+        }
+
+        var color = BtrBz.highlightManager().getHighlight(slot.getContainerSlot(), BtrBz.isMarketActive());
+        if (color.isEmpty()) {
             return;
         }
 
         var rawStack = VirtualSlotProjection.withProjectionSuppressed(slot::getItem);
-        if (rawStack.isEmpty() || GameUtils.isPlayerInventorySlot(slot)) {
+        if (rawStack.isEmpty()) {
             return;
         }
 
         var x = slot.x;
         var y = slot.y;
-        var idx = slot.getContainerSlot();
-
-        BtrBz
-            .highlightManager()
-            .getHighlight(idx, BtrBz.isMarketActive())
-            .ifPresent(color -> context.fill(x, y, x + 16, y + 16, color));
+        context.fill(x, y, x + 16, y + 16, color.get());
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)

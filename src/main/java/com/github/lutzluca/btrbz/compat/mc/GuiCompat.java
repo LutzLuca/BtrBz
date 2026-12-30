@@ -348,6 +348,295 @@ public final class GuiCompat {
         }
     }
 
+    /** Precomputed monochrome pixel-mask rectangles that submit as a single {@link GuiElementRenderState}. */
+    public static final class MaskBatch {
+        public static final MaskBatch EMPTY = new MaskBatch(new int[0], 0, 0, 0, 0, 0);
+
+        // 4 ints per rect: x0, y0, x1, y1
+        final int[] coords;
+        final int count;
+        final int minX;
+        final int minY;
+        final int maxX;
+        final int maxY;
+
+        private MaskBatch(int[] coords, int count, int minX, int minY, int maxX, int maxY) {
+            this.coords = coords;
+            this.count = count;
+            this.minX = minX;
+            this.minY = minY;
+            this.maxX = maxX;
+            this.maxY = maxY;
+        }
+
+        public static MaskBatch fromMask(String[] rows) {
+            if (rows == null || rows.length == 0) {
+                return EMPTY;
+            }
+            var builder = new Builder(rows.length * 2);
+            for (int row = 0; row < rows.length; row++) {
+                String line = rows[row];
+                int col = 0;
+                while (col < line.length()) {
+                    if (line.charAt(col) != '#') {
+                        col++;
+                        continue;
+                    }
+                    int start = col;
+                    while (col < line.length() && line.charAt(col) == '#') {
+                        col++;
+                    }
+                    builder.add(start, row, col, row + 1);
+                }
+            }
+            return builder.build();
+        }
+
+        public boolean isEmpty() {
+            return this.count == 0;
+        }
+
+        public int count() {
+            return this.count;
+        }
+
+        public int minX() {
+            return this.minX;
+        }
+
+        public int minY() {
+            return this.minY;
+        }
+
+        public int maxX() {
+            return this.maxX;
+        }
+
+        public int maxY() {
+            return this.maxY;
+        }
+
+        public int[] copyCoords() {
+            return Arrays.copyOf(this.coords, this.count * 4);
+        }
+
+        public static final class Builder {
+            private int[] coords;
+            private int count;
+            private int minX = Integer.MAX_VALUE;
+            private int minY = Integer.MAX_VALUE;
+            private int maxX = Integer.MIN_VALUE;
+            private int maxY = Integer.MIN_VALUE;
+
+            public Builder(int initialCapacity) {
+                int cap = Math.max(4, initialCapacity);
+                this.coords = new int[cap * 4];
+            }
+
+            public Builder add(int x0, int y0, int x1, int y1) {
+                if (x1 <= x0 || y1 <= y0) {
+                    return this;
+                }
+                if (this.count * 4 == this.coords.length) {
+                    this.coords = Arrays.copyOf(this.coords, this.coords.length * 2);
+                }
+                int base = this.count * 4;
+                this.coords[base] = x0;
+                this.coords[base + 1] = y0;
+                this.coords[base + 2] = x1;
+                this.coords[base + 3] = y1;
+                this.count++;
+                this.minX = Math.min(this.minX, x0);
+                this.minY = Math.min(this.minY, y0);
+                this.maxX = Math.max(this.maxX, x1);
+                this.maxY = Math.max(this.maxY, y1);
+                return this;
+            }
+
+            public MaskBatch build() {
+                if (this.count == 0) {
+                    return EMPTY;
+                }
+                int[] outCoords = this.count * 4 == this.coords.length
+                    ? this.coords
+                    : Arrays.copyOf(this.coords, this.count * 4);
+                return new MaskBatch(outCoords, this.count, this.minX, this.minY, this.maxX, this.maxY);
+            }
+        }
+    }
+
+    /** Submits a precomputed monochrome {@link MaskBatch} tinted with {@code color} as a single render state. */
+    public static void drawMaskBatch(
+        GuiGraphicsExtractor graphics,
+        MaskBatch batch,
+        int offsetX,
+        int offsetY,
+        int color
+    ) {
+        if (batch.isEmpty() || ARGB.alpha(color) == 0) {
+            return;
+        }
+        var pose = new Matrix3x2f(graphics.pose());
+        if (offsetX != 0 || offsetY != 0) {
+            pose.translate(offsetX, offsetY);
+        }
+        graphics.guiRenderState.addGuiElement(new MaskBatchRenderState(
+            pose,
+            graphics.scissorStack.peek(),
+            batch,
+            color));
+    }
+
+    /** Submits two layered {@link MaskBatch} layers as a single {@link GuiElementRenderState}. */
+    public static void drawTwoToneMaskBatch(
+        GuiGraphicsExtractor graphics,
+        MaskBatch primary,
+        int primaryColor,
+        MaskBatch secondary,
+        int secondaryColor,
+        int offsetX,
+        int offsetY
+    ) {
+        boolean hasPrimary = !primary.isEmpty() && ARGB.alpha(primaryColor) != 0;
+        boolean hasSecondary = !secondary.isEmpty() && ARGB.alpha(secondaryColor) != 0;
+        if (!hasPrimary && !hasSecondary) {
+            return;
+        }
+        if (!hasSecondary) {
+            drawMaskBatch(graphics, primary, offsetX, offsetY, primaryColor);
+            return;
+        }
+        if (!hasPrimary) {
+            drawMaskBatch(graphics, secondary, offsetX, offsetY, secondaryColor);
+            return;
+        }
+        var pose = new Matrix3x2f(graphics.pose());
+        if (offsetX != 0 || offsetY != 0) {
+            pose.translate(offsetX, offsetY);
+        }
+        graphics.guiRenderState.addGuiElement(new TwoToneMaskBatchRenderState(
+            pose,
+            graphics.scissorStack.peek(),
+            primary,
+            primaryColor,
+            secondary,
+            secondaryColor));
+    }
+
+    private static @Nullable ScreenRectangle computeBounds(
+        Matrix3x2f pose,
+        @Nullable ScreenRectangle scissorArea,
+        int x,
+        int y,
+        int width,
+        int height
+    ) {
+        var rect = new ScreenRectangle(x, y, width, height).transformMaxBounds(pose);
+        return scissorArea == null ? rect : scissorArea.intersection(rect);
+    }
+
+    private record MaskBatchRenderState(
+        Matrix3x2f pose,
+        @Nullable ScreenRectangle scissorArea,
+        @Nullable ScreenRectangle bounds,
+        MaskBatch batch,
+        int color
+    ) implements GuiElementRenderState {
+        private MaskBatchRenderState(
+            Matrix3x2f pose,
+            @Nullable ScreenRectangle scissorArea,
+            MaskBatch batch,
+            int color
+        ) {
+            this(
+                pose,
+                scissorArea,
+                computeBounds(
+                    pose,
+                    scissorArea,
+                    batch.minX,
+                    batch.minY,
+                    Math.max(1, batch.maxX - batch.minX),
+                    Math.max(1, batch.maxY - batch.minY)),
+                batch,
+                color);
+        }
+
+        @Override
+        public void buildVertices(VertexConsumer vertices) {
+            emitMaskQuads(vertices, this.pose, this.batch, this.color);
+        }
+
+        @Override
+        public RenderPipeline pipeline() {
+            return RenderPipelines.GUI;
+        }
+
+        @Override
+        public TextureSetup textureSetup() {
+            return TextureSetup.noTexture();
+        }
+    }
+
+    private record TwoToneMaskBatchRenderState(
+        Matrix3x2f pose,
+        @Nullable ScreenRectangle scissorArea,
+        @Nullable ScreenRectangle bounds,
+        MaskBatch primary,
+        int primaryColor,
+        MaskBatch secondary,
+        int secondaryColor
+    ) implements GuiElementRenderState {
+        private TwoToneMaskBatchRenderState(
+            Matrix3x2f pose,
+            @Nullable ScreenRectangle scissorArea,
+            MaskBatch primary,
+            int primaryColor,
+            MaskBatch secondary,
+            int secondaryColor
+        ) {
+            this(
+                pose,
+                scissorArea,
+                computeBounds(
+                    pose,
+                    scissorArea,
+                    Math.min(primary.minX, secondary.minX),
+                    Math.min(primary.minY, secondary.minY),
+                    Math.max(1, Math.max(primary.maxX, secondary.maxX) - Math.min(primary.minX, secondary.minX)),
+                    Math.max(1, Math.max(primary.maxY, secondary.maxY) - Math.min(primary.minY, secondary.minY))),
+                primary,
+                primaryColor,
+                secondary,
+                secondaryColor);
+        }
+
+        @Override
+        public void buildVertices(VertexConsumer vertices) {
+            emitMaskQuads(vertices, this.pose, this.primary, this.primaryColor);
+            emitMaskQuads(vertices, this.pose, this.secondary, this.secondaryColor);
+        }
+
+        @Override
+        public RenderPipeline pipeline() {
+            return RenderPipelines.GUI;
+        }
+
+        @Override
+        public TextureSetup textureSetup() {
+            return TextureSetup.noTexture();
+        }
+    }
+
+    private static void emitMaskQuads(VertexConsumer vertices, Matrix3x2f pose, MaskBatch batch, int color) {
+        int[] coords = batch.coords;
+        int count = batch.count;
+        for (int i = 0; i < count; i++) {
+            int base = i * 4;
+            emitQuad(vertices, pose, coords[base], coords[base + 1], coords[base + 2], coords[base + 3], color);
+        }
+    }
+
     /** Submits an entire precomputed {@link RectBatch} as a single {@link GuiElementRenderState}. */
     public static void drawRectBatch(
         GuiGraphicsExtractor graphics,
@@ -371,8 +660,27 @@ public final class GuiCompat {
     private record RectBatchRenderState(
         Matrix3x2f pose,
         @Nullable ScreenRectangle scissorArea,
+        @Nullable ScreenRectangle bounds,
         RectBatch batch
     ) implements GuiElementRenderState {
+        private RectBatchRenderState(
+            Matrix3x2f pose,
+            @Nullable ScreenRectangle scissorArea,
+            RectBatch batch
+        ) {
+            this(
+                pose,
+                scissorArea,
+                computeBounds(
+                    pose,
+                    scissorArea,
+                    batch.minX,
+                    batch.minY,
+                    Math.max(1, batch.maxX - batch.minX),
+                    Math.max(1, batch.maxY - batch.minY)),
+                batch);
+        }
+
         @Override
         public void buildVertices(VertexConsumer vertices) {
             int[] coords = this.batch.coords;
@@ -395,17 +703,6 @@ public final class GuiCompat {
         @Override
         public TextureSetup textureSetup() {
             return TextureSetup.noTexture();
-        }
-
-        @Override
-        public @Nullable ScreenRectangle bounds() {
-            var rect = new ScreenRectangle(
-                this.batch.minX,
-                this.batch.minY,
-                Math.max(1, this.batch.maxX - this.batch.minX),
-                Math.max(1, this.batch.maxY - this.batch.minY))
-                    .transformMaxBounds(this.pose);
-            return this.scissorArea == null ? rect : this.scissorArea.intersection(rect);
         }
     }
 
@@ -476,6 +773,7 @@ public final class GuiCompat {
     private record RoundedRectRenderState(
         Matrix3x2f pose,
         @Nullable ScreenRectangle scissorArea,
+        @Nullable ScreenRectangle bounds,
         int x,
         int y,
         int width,
@@ -485,6 +783,32 @@ public final class GuiCompat {
         int radius,
         int[] insets
     ) implements GuiElementRenderState {
+        private RoundedRectRenderState(
+            Matrix3x2f pose,
+            @Nullable ScreenRectangle scissorArea,
+            int x,
+            int y,
+            int width,
+            int height,
+            int fillColor,
+            int borderColor,
+            int radius,
+            int[] insets
+        ) {
+            this(
+                pose,
+                scissorArea,
+                computeBounds(pose, scissorArea, x, y, width, height),
+                x,
+                y,
+                width,
+                height,
+                fillColor,
+                borderColor,
+                radius,
+                insets);
+        }
+
         @Override
         public void buildVertices(VertexConsumer vertices) {
             boolean hasFill = ARGB.alpha(this.fillColor) != 0;
@@ -567,20 +891,32 @@ public final class GuiCompat {
         public TextureSetup textureSetup() {
             return TextureSetup.noTexture();
         }
-
-        @Override
-        public @Nullable ScreenRectangle bounds() {
-            var rect = new ScreenRectangle(this.x, this.y, this.width, this.height)
-                .transformMaxBounds(this.pose);
-            return this.scissorArea == null ? rect : this.scissorArea.intersection(rect);
-        }
     }
 
     private record LineBatchRenderState(
         Matrix3x2f pose,
         @Nullable ScreenRectangle scissorArea,
+        @Nullable ScreenRectangle bounds,
         LineSegmentBatch batch
     ) implements GuiElementRenderState {
+        private LineBatchRenderState(
+            Matrix3x2f pose,
+            @Nullable ScreenRectangle scissorArea,
+            LineSegmentBatch batch
+        ) {
+            this(
+                pose,
+                scissorArea,
+                computeBounds(
+                    pose,
+                    scissorArea,
+                    batch.minX,
+                    batch.minY,
+                    Math.max(1, batch.maxX - batch.minX),
+                    Math.max(1, batch.maxY - batch.minY)),
+                batch);
+        }
+
         @Override
         public void buildVertices(VertexConsumer vertices) {
             float[] quads = this.batch.quads;
@@ -604,17 +940,6 @@ public final class GuiCompat {
         @Override
         public TextureSetup textureSetup() {
             return TextureSetup.noTexture();
-        }
-
-        @Override
-        public @Nullable ScreenRectangle bounds() {
-            var rect = new ScreenRectangle(
-                this.batch.minX,
-                this.batch.minY,
-                Math.max(1, this.batch.maxX - this.batch.minX),
-                Math.max(1, this.batch.maxY - this.batch.minY))
-                    .transformMaxBounds(this.pose);
-            return this.scissorArea == null ? rect : this.scissorArea.intersection(rect);
         }
     }
 }

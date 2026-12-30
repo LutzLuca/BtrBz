@@ -186,15 +186,13 @@ public final class WidgetHost {
 
         for (int i = 0, size = this.definitions.size(); i < size; i++) {
             var definition = this.definitions.get(i);
-            boolean enabled = this.stateStore.isActive(definition);
-            boolean requested = options.shouldRender(definition.getId(), enabled);
-
-            if (!requested) {
+            boolean useLiveData = this.runtime && definition.supports(runtimeSession);
+            if (this.runtime && !useLiveData && !options.drawManagementOverlay()) {
                 continue;
             }
 
-            boolean useLiveData = this.runtime && definition.supports(runtimeSession);
-            if (this.runtime && !useLiveData && !options.drawManagementOverlay()) {
+            boolean enabled = this.stateStore.isActive(definition);
+            if (!options.shouldRender(definition.getId(), enabled)) {
                 continue;
             }
 
@@ -438,10 +436,7 @@ public final class WidgetHost {
     }
 
     private void detachMissing(Set<WidgetId> attached) {
-        if (this.mounted.isEmpty()) {
-            return;
-        }
-        if (this.mounted.size() == attached.size() && attached.containsAll(this.mounted.keySet())) {
+        if (this.mounted.isEmpty() || this.mounted.size() == attached.size()) {
             return;
         }
         for (var id : List.copyOf(this.mounted.keySet())) {
