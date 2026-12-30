@@ -146,7 +146,7 @@ public final class NeuIndexService implements AutoCloseable {
         }
         var initial = this.pendingInitialLoad.getAndSet(null);
         if (initial != null) {
-            this.applyInitialLoad(initial.index(), allowSchedule);
+            this.applyInitialLoad(initial.index());
         }
         var completed = this.pendingRefresh.getAndSet(null);
         if (completed != null) {
@@ -154,24 +154,26 @@ public final class NeuIndexService implements AutoCloseable {
             this.applyCompletedRefresh(completed, allowSchedule);
         }
         var scheduled = this.pendingScheduledCheck.getAndSet(null);
-        if (allowSchedule && scheduled != null && this.sessionRunning.getAsBoolean()) {
+        if (!allowSchedule || completed != null || !this.sessionRunning.getAsBoolean()) {
+            return;
+        }
+        if (scheduled != null) {
             if (scheduled.retry()) {
                 this.refreshNow(scheduled.bypassCommitTtl());
             } else {
                 this.refreshOrScheduleNext();
             }
+        } else if (initial != null) {
+            this.refreshOrScheduleNext();
         }
     }
 
-    private void applyInitialLoad(@Nullable NeuIndex loaded, boolean allowSchedule) {
+    private void applyInitialLoad(@Nullable NeuIndex loaded) {
         this.initialLoadCompleted = true;
         if (loaded != null && this.activeLoadSource != NeuIndexStatus.LoadSource.RemoteRefresh) {
             this.currentIndex = loaded;
             this.activeLoadSource = NeuIndexStatus.LoadSource.LocalCache;
             this.changes.invalidate("neu index cache loaded");
-        }
-        if (allowSchedule && this.sessionRunning.getAsBoolean()) {
-            this.refreshOrScheduleNext();
         }
     }
 

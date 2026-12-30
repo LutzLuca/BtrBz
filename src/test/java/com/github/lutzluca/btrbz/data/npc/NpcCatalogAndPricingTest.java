@@ -446,6 +446,38 @@ class NpcCatalogAndPricingTest {
         }
     }
 
+    @Test
+    void concurrentEmptyInitialLoadAndFailedRefreshPreservesRetryDelay() {
+        Clock fakeClock = Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC);
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new ArrayDeque<Runnable>();
+        var calls = new AtomicInteger();
+
+        NpcPricingService.ItemsFetcher fetcher = _ -> {
+            calls.incrementAndGet();
+            throw new IOException("forced refresh failed");
+        };
+
+        try (
+            var service = new NpcPricingService(
+                this.tempDir, fetcher, scheduler, clientQueue::add, fakeClock, () -> true)
+        ) {
+            service.loadCachedAsync();
+            Assertions.assertTrue(service.refreshItemsNow());
+            scheduler.recordedTasks().get(0).run();
+            scheduler.recordedTasks().get(1).run();
+            Assertions.assertEquals(2, clientQueue.size());
+
+            drainClient(clientQueue);
+
+            // Must preserve the scheduled retry instead of immediately launching a second refresh.
+            Assertions.assertFalse(service.isRefreshInFlight());
+            Assertions.assertTrue(service.lastFailure().isPresent());
+            Assertions.assertEquals(1, calls.get());
+            Assertions.assertEquals(3, scheduler.recordedTasks().size());
+        }
+    }
+
     private static void drainClient(ArrayDeque<Runnable> clientQueue) {
         while (!clientQueue.isEmpty()) {
             clientQueue.remove().run();

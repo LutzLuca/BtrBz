@@ -342,18 +342,69 @@ class NeuIndexServiceTest {
     }
 
     @Test
+    void concurrentStaleInitialLoadAndFailedForcedRefreshPreservesRetryDelayAndTtlBypass() throws Exception {
+        var clock = new MutableClock(Instant.parse("2026-06-01T00:00:00Z"));
+        var scheduler = new ManualScheduledExecutor();
+        var clientQueue = new java.util.ArrayDeque<Runnable>();
+        var headChecks = new AtomicInteger();
+
+        var transport = new NeuRepositoryClient.Transport() {
+            @Override
+            public NeuRepositoryClient.CommitCheckResult fetchHeadCommit(@Nullable String ifNoneMatchEtag)
+                throws IOException {
+                if (headChecks.incrementAndGet() == 1) {
+                    throw new IOException("forced refresh failed");
+                }
+                return new NeuRepositoryClient.CommitCheckResult.Modified(COMMIT_B, null);
+            }
+
+            @Override
+            public void downloadArchive(String commit, Path destination, long maxBytes) throws IOException {
+                NeuRepositoryClientTest.writeMinimalNeuZip(destination, commit, NeuIndexParserTest.baseValidEntries());
+            }
+        };
+
+        Path cacheDir = this.tempDir.resolve("concurrent-initial-and-forced");
+        var store = new NeuIndexStore(cacheDir);
+        store.persist(buildFixtureIndex(COMMIT_A, Instant.parse("2026-05-31T00:00:00Z")));
+
+        try (
+            var repoClient = createRepoClient(transport, clock);
+            var service = new NeuIndexService(cacheDir, repoClient, scheduler, clientQueue::add, clock, () -> true)
+        ) {
+            // Both stale initial cache load and forced manual refresh finish on IO before client drains either.
+            service.loadCachedAsync();
+            Assertions.assertTrue(service.refreshNow(true));
+            scheduler.runAllImmediate();
+            Assertions.assertEquals(2, clientQueue.size());
+
+            while (!clientQueue.isEmpty()) {
+                clientQueue.remove().run();
+            }
+
+            // Must preserve the 30s retry delay rather than immediately starting an unforced refresh.
+            Assertions.assertFalse(service.status().refreshInFlight());
+            Assertions.assertTrue(service.status().lastFailure().isPresent());
+            Assertions.assertEquals(Optional.of(COMMIT_A), service.index().neuCommit());
+            Assertions.assertEquals(Duration.ofSeconds(30).toMillis(), scheduler.lastScheduledDelayMs());
+            Assertions.assertEquals(1, headChecks.get());
+        }
+    }
+
+    @Test
     void withLastCheckedAtPreservesLookupsAndUpdatesTimestamp() throws Exception {
         var t0 = Instant.parse("2026-06-01T00:00:00Z");
         var t1 = Instant.parse("2026-06-01T06:00:00Z");
         NeuIndex original = buildFixtureIndex(COMMIT_A, t0);
         NeuIndex touched = original.withLastCheckedAt(t1);
 
+        var originalRecipes = original.craftingRecipesFor("BASE_CRAFT");
+        Assertions.assertEquals(1, originalRecipes.size());
         Assertions.assertEquals(t1, touched.lastCheckedAt());
         Assertions.assertEquals(original.generatedAt(), touched.generatedAt());
         Assertions.assertSame(original.craftingRecipes(), touched.craftingRecipes());
         Assertions.assertSame(original.stockToNeuId(), touched.stockToNeuId());
-        Assertions.assertEquals(original.craftingRecipesFor("ENCHANTED_DIAMOND"),
-            touched.craftingRecipesFor("ENCHANTED_DIAMOND"));
+        Assertions.assertEquals(originalRecipes, touched.craftingRecipesFor("BASE_CRAFT"));
     }
 
     private NeuIndex buildFixtureIndex(String commit, Instant now) throws IOException {

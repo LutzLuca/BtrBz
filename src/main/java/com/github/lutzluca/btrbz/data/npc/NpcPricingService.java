@@ -186,26 +186,27 @@ public final class NpcPricingService implements AutoCloseable {
         }
         var initial = this.pendingInitialLoad.getAndSet(null);
         if (initial != null) {
-            this.applyInitialLoad(initial.catalog(), allowSchedule);
+            this.applyInitialLoad(initial.catalog());
         }
         var completed = this.pendingRefresh.getAndSet(null);
         if (completed != null) {
             this.itemsRefreshInFlight.set(false);
             this.applyCompletedRefresh(completed, allowSchedule);
         }
-        if (this.pendingScheduledCheck.getAndSet(false) && allowSchedule && this.sessionRunning.getAsBoolean()) {
+        boolean scheduled = this.pendingScheduledCheck.getAndSet(false);
+        if (!allowSchedule || completed != null || !this.sessionRunning.getAsBoolean()) {
+            return;
+        }
+        if (scheduled || initial != null) {
             this.refreshOrScheduleNext();
         }
     }
 
-    private void applyInitialLoad(@Nullable NpcItemCatalog loadedItems, boolean allowSchedule) {
+    private void applyInitialLoad(@Nullable NpcItemCatalog loadedItems) {
         this.initialLoadCompleted = true;
         if (loadedItems != null && this.itemCatalog.isEmpty()) {
             this.itemCatalog = loadedItems;
             this.changes.invalidate("npc items cache loaded");
-        }
-        if (allowSchedule && this.sessionRunning.getAsBoolean()) {
-            this.refreshOrScheduleNext();
         }
     }
 

@@ -134,7 +134,11 @@ public final class WidgetRuntime {
         WidgetManagementScreen previous,
         WidgetId widgetId
     ) {
-        return this.createManagementScreenForWidget(previous.parentScreen(), widgetId);
+        var screen = previous.recreateForWidget(widgetId);
+        if (this.managementScreens.contains(previous)) {
+            this.managementScreens.add(screen);
+        }
+        return screen;
     }
 
     public boolean canOpenContextualManager(@Nullable Screen screen) {
