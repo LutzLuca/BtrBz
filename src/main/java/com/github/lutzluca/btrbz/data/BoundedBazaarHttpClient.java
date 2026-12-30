@@ -158,24 +158,30 @@ final class BoundedBazaarHttpClient implements HypixelHttpClient {
             request.abort();
             throw new IOException("Bazaar HTTP response exceeded maximum size of " + MAX_BODY_BYTES + " bytes");
         }
-        try (var content = entity.getContent()) {
-            if (content == null) {
-                return "";
+        try {
+            try (var content = entity.getContent()) {
+                if (content == null) {
+                    return "";
+                }
+                int initialCapacity = initialBufferCapacity(contentLength, this.estimatedUnknownLengthBytes);
+                DecodedBody decoded;
+                try {
+                    decoded = readStreamUtf8(content, initialCapacity, MAX_BODY_BYTES);
+                } catch (IOException | RuntimeException err) {
+                    // Abort before closing so Apache HttpCore does not drain an oversized/broken stream.
+                    request.abort();
+                    throw err;
+                }
+                if (contentLength < 0 && decoded.byteLength() > 0) {
+                    int withHeadroom = decoded.byteLength() + (decoded.byteLength() >>> 4);
+                    this.estimatedUnknownLengthBytes = Math.clamp(
+                        withHeadroom, MIN_BUFFER_BYTES, MAX_PREALLOCATED_BYTES);
+                }
+                return decoded.body();
             }
-            int initialCapacity = initialBufferCapacity(contentLength, this.estimatedUnknownLengthBytes);
-            DecodedBody decoded;
-            try {
-                decoded = readStreamUtf8(content, initialCapacity, MAX_BODY_BYTES);
-            } catch (IOException | RuntimeException err) {
-                // Abort before closing so Apache HttpCore does not drain an oversized/broken stream.
-                request.abort();
-                throw err;
-            }
-            if (contentLength < 0 && decoded.byteLength() > 0) {
-                int withHeadroom = decoded.byteLength() + (decoded.byteLength() >>> 4);
-                this.estimatedUnknownLengthBytes = Math.clamp(withHeadroom, MIN_BUFFER_BYTES, MAX_PREALLOCATED_BYTES);
-            }
-            return decoded.body();
+        } catch (IOException | RuntimeException err) {
+            request.abort();
+            throw err;
         }
     }
 

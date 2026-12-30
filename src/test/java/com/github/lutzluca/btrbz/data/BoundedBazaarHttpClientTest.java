@@ -390,6 +390,37 @@ class BoundedBazaarHttpClientTest {
     }
 
     @Test
+    void malformedGzipBodyAbortsBeforeClosingWithoutDrainingRemainingBytes() throws Exception {
+        try (var server = server()) {
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 10_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, new ManualScheduledExecutor(), released::countDown);
+            try {
+                var responseFuture = transport.makeRequest(url(server));
+                try (var socket = server.accept()) {
+                    readRequest(socket);
+                    var out = socket.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 10000\r\n"
+                        + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    // Valid 10-byte gzip header followed by an invalid deflate block type (bits 11),
+                    // leaving the remaining declared bytes unsent on the open socket.
+                    out.write(new byte[]{0x1F, (byte) 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                        0x07, 0x00, 0x00, 0x00});
+                    out.flush();
+
+                    var failure = Assertions.assertThrows(ExecutionException.class,
+                        () -> responseFuture.get(2, TimeUnit.SECONDS));
+                    Assertions.assertInstanceOf(IOException.class, failure.getCause());
+                    assertClosed(socket);
+                }
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+            } finally {
+                transport.shutdown();
+            }
+        }
+    }
+
+    @Test
     void decodesGzippedUnknownLengthResponseCleanly() throws Exception {
         String expectedBody = """
             {"success":true,"products":{"TEST":{"name":"\u00a76Gold \u2726"}}}
