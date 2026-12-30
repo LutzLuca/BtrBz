@@ -17,10 +17,6 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Streams and parses Hypixel /v2/resources/skyblock/items with bounded gzip decoding. */
 public final class HypixelItemsClient {
@@ -29,22 +25,11 @@ public final class HypixelItemsClient {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration BODY_READ_TIMEOUT = Duration.ofSeconds(20);
     private static final long MAX_RESPONSE_BYTES = 32L * 1024 * 1024;
-    private static final ScheduledExecutorService BODY_TIMEOUT_SCHEDULER = createBodyTimeoutScheduler();
 
     private HypixelItemsClient() {}
 
-    private static ScheduledExecutorService createBodyTimeoutScheduler() {
-        var scheduler = new ScheduledThreadPoolExecutor(1, runnable -> {
-            var thread = new Thread(runnable, "btrbz-http-body-timeout");
-            thread.setDaemon(true);
-            return thread;
-        });
-        scheduler.setRemoveOnCancelPolicy(true);
-        return scheduler;
-    }
-
     public static NpcItemCatalog fetch(HttpClient client, URI uri, Instant fetchedAt) throws IOException {
-        return fetch(client, uri, fetchedAt, BODY_READ_TIMEOUT, BODY_TIMEOUT_SCHEDULER);
+        return fetch(client, uri, fetchedAt, BODY_READ_TIMEOUT, null);
     }
 
     static NpcItemCatalog fetch(
@@ -67,30 +52,24 @@ public final class HypixelItemsClient {
                 if (response.statusCode() != 200) {
                     throw new IOException("Hypixel items request failed with HTTP " + response.statusCode());
                 }
-                var timedOut = new AtomicBoolean();
-                ScheduledFuture<?> deadline = timeoutScheduler.schedule(() -> {
-                    timedOut.set(true);
-                    try {
-                        rawBody.close();
-                    } catch (IOException _) {
-                        // Best-effort abort of stalled response body.
-                    }
-                }, Math.max(1L, bodyReadTimeout.toMillis()), TimeUnit.MILLISECONDS);
                 try (
+                    var deadline = timeoutScheduler != null
+                        ? BoundedHttpStreams.armBodyDeadline(rawBody, bodyReadTimeout, timeoutScheduler)
+                        : BoundedHttpStreams.armBodyDeadline(rawBody, bodyReadTimeout);
                     var stream = BoundedHttpStreams.openBounded(rawBody, response.headers(), MAX_RESPONSE_BYTES);
                     var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
                 ) {
-                    return parseStream(reader, fetchedAt);
-                } catch (IOException | RuntimeException err) {
-                    if (timedOut.get()) {
-                        throw new IOException(
-                            "Timed out reading Hypixel SkyBlock items response body after "
-                                + bodyReadTimeout.toMillis() + " ms",
-                            err);
+                    try {
+                        return parseStream(reader, fetchedAt);
+                    } catch (IOException | RuntimeException err) {
+                        if (deadline.timedOut()) {
+                            throw new IOException(
+                                "Timed out reading Hypixel SkyBlock items response body after "
+                                    + deadline.timeoutMs() + " ms",
+                                err);
+                        }
+                        throw err;
                     }
-                    throw err;
-                } finally {
-                    deadline.cancel(false);
                 }
             }
         } catch (InterruptedException err) {

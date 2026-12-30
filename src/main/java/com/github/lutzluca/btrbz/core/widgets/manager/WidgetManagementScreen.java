@@ -36,9 +36,6 @@ public final class WidgetManagementScreen extends Screen {
 
     private final List<WidgetScenarios.Resolved> scenarios;
     private final @Nullable Screen parent;
-    private final WidgetRegistry registry;
-    private final WidgetStateStore stateStore;
-    private final FeatureRuntime runtime;
     private final WidgetHost previewHost;
     private final WidgetEditor editor;
 
@@ -66,9 +63,9 @@ public final class WidgetManagementScreen extends Screen {
     ) {
         super(Component.literal("BtrBz Widgets"));
         this.parent = parent;
-        this.registry = Objects.requireNonNull(registry, "registry");
-        this.stateStore = Objects.requireNonNull(stateStore, "stateStore");
-        this.runtime = Objects.requireNonNull(runtime, "runtime");
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(stateStore, "stateStore");
+        Objects.requireNonNull(runtime, "runtime");
         var definitions = registry.all();
         this.scenarios = WidgetScenarios.managerScenarios(definitions);
         this.previewHost = WidgetHost.preview(definitions, stateStore, runtime);
@@ -77,8 +74,8 @@ public final class WidgetManagementScreen extends Screen {
         this.applyScenario(this.activeScenario, initialWidget);
     }
 
-    public WidgetManagementScreen recreateForWidget(@Nullable WidgetId focusWidget) {
-        return new WidgetManagementScreen(this.parent, this.registry, this.stateStore, this.runtime, focusWidget);
+    public @Nullable Screen parentScreen() {
+        return this.parent;
     }
 
     public void disposePreview() {

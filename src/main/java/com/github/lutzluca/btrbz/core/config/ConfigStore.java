@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.alert.ReachedAlert;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import dev.isxander.yacl3.config.v2.api.ConfigClassHandler;
 import dev.isxander.yacl3.config.v2.api.serializer.GsonConfigSerializerBuilder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -33,7 +34,8 @@ public final class ConfigStore {
     private final Object ioLock = new Object();
     private boolean dirty;
     private long scheduledGeneration;
-    private volatile boolean saveBlockedDueToFailedMigration;
+    private volatile boolean saveBlocked;
+    private volatile String saveBlockedReason = "";
     private volatile boolean loggedBlockedSave;
     private @Nullable ScheduledFuture<?> pendingSave;
 
@@ -94,7 +96,8 @@ public final class ConfigStore {
         synchronized (this.ioLock) {
             var status = LegacyProfileConfigMigrator.migrateIfNeeded(this.path);
             boolean migrationFailed = status == LegacyProfileConfigMigrator.MigrationStatus.Failed;
-            this.saveBlockedDueToFailedMigration = migrationFailed;
+            this.saveBlocked = migrationFailed;
+            this.saveBlockedReason = migrationFailed ? "legacy migration failed" : "";
             this.loggedBlockedSave = false;
             if (migrationFailed) {
                 log.warn(
@@ -102,10 +105,19 @@ public final class ConfigStore {
                     this.path);
                 return false;
             }
+            boolean existedBeforeLoad = Files.exists(this.path);
             loaded = this.handler.load();
+            if (!loaded && existedBeforeLoad) {
+                this.saveBlocked = true;
+                this.saveBlockedReason = "loading existing config failed";
+            }
         }
         if (loaded) {
             log.info("Successfully loaded config");
+        } else if (this.saveBlocked) {
+            log.warn(
+                "Failed to load existing config at {}; disabling saves to preserve recoverable settings",
+                this.path);
         } else {
             log.warn("Failed to load config");
         }
@@ -113,7 +125,7 @@ public final class ConfigStore {
     }
 
     public void save() {
-        if (this.saveBlockedDueToFailedMigration) {
+        if (this.saveBlocked) {
             this.warnSaveBlockedOnce();
             return;
         }
@@ -148,7 +160,7 @@ public final class ConfigStore {
             this.dirty = false;
         }
         if (shouldSave) {
-            if (this.saveBlockedDueToFailedMigration) {
+            if (this.saveBlocked) {
                 this.warnSaveBlockedOnce();
                 return;
             }
@@ -188,7 +200,7 @@ public final class ConfigStore {
             }
         }
         if (shouldSave) {
-            if (this.saveBlockedDueToFailedMigration) {
+            if (this.saveBlocked) {
                 this.warnSaveBlockedOnce();
                 return;
             }
@@ -202,7 +214,7 @@ public final class ConfigStore {
     private void warnSaveBlockedOnce() {
         if (!this.loggedBlockedSave) {
             this.loggedBlockedSave = true;
-            log.warn("Skipping config save for {} because legacy migration failed", this.path);
+            log.warn("Skipping config save for {} because {}", this.path, this.saveBlockedReason);
         }
     }
 

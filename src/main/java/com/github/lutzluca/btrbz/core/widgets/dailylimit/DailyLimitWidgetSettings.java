@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 
-import com.github.lutzluca.btrbz.core.config.Config;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig.Domain;
 import com.github.lutzluca.btrbz.core.config.ProfileConfig.Scope;
@@ -26,7 +25,7 @@ public final class DailyLimitWidgetSettings {
         WidgetConfigHandle<DailyLimitWidgetConfig> binding,
         ProfileConfig liveProfileConfig
     ) {
-        var profileConfig = binding.isIsolated() ? ProfileConfig.isolated(new Config()) : liveProfileConfig;
+        var profileConfig = binding.isIsolated() ? ProfileConfig.isolated() : liveProfileConfig;
         var capturedScope = profileConfig.scope();
         var panel = WidgetSettingsPanel.panel();
 

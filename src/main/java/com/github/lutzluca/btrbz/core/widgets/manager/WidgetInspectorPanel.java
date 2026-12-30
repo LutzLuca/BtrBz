@@ -118,6 +118,10 @@ final class WidgetInspectorPanel {
         return button;
     }
 
+    boolean hasFocus() {
+        return this.host != null && this.host.focused() != null;
+    }
+
     void clearFocus() {
         if (this.host != null) {
             this.host.focus(null);

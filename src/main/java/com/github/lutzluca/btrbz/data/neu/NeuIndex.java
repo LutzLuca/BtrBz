@@ -170,6 +170,25 @@ public final class NeuIndex {
         this.knownCanonicalIds = Set.copyOf(canonicalIds);
     }
 
+    private NeuIndex(NeuIndex source, Instant checkedAt) {
+        this.schemaVersion = source.schemaVersion;
+        this.builderVersion = source.builderVersion;
+        this.generatedAt = source.generatedAt;
+        this.lastCheckedAt = Objects.requireNonNull(checkedAt, "checkedAt");
+        this.attribution = source.attribution;
+        this.craftingRecipes = source.craftingRecipes;
+        this.forgeRecipes = source.forgeRecipes;
+        this.npcShopOffers = source.npcShopOffers;
+        this.stockToNeuId = source.stockToNeuId;
+        this.parseSummary = source.parseSummary;
+        this.craftingByOutput = source.craftingByOutput;
+        this.forgeByOutput = source.forgeByOutput;
+        this.npcOffersByResult = source.npcOffersByResult;
+        this.npcOffersByMerchant = source.npcOffersByMerchant;
+        this.neuIdToStocks = source.neuIdToStocks;
+        this.knownCanonicalIds = source.knownCanonicalIds;
+    }
+
     public static NeuIndex empty() {
         return EMPTY;
     }
@@ -286,16 +305,6 @@ public final class NeuIndex {
     }
 
     public NeuIndex withLastCheckedAt(Instant checkedAt) {
-        return new NeuIndex(
-            this.schemaVersion,
-            this.builderVersion,
-            this.generatedAt,
-            checkedAt,
-            this.attribution,
-            this.craftingRecipes,
-            this.forgeRecipes,
-            this.npcShopOffers,
-            this.stockToNeuId,
-            this.parseSummary);
+        return new NeuIndex(this, checkedAt);
     }
 }

@@ -3,7 +3,6 @@ package com.github.lutzluca.btrbz.core.runtime;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
 import com.github.lutzluca.btrbz.data.BazaarPoller.MarketReply;
-import java.util.function.BooleanSupplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
@@ -15,7 +14,6 @@ public final class FeatureRuntime {
     private final Runnable suspendFeatures;
     private final Runnable endSession;
     private final Runnable resetSessionState;
-    private final BooleanSupplier marketAllowed;
     @Getter
     @Accessors(fluent = true)
     private long sessionGeneration;
@@ -29,25 +27,12 @@ public final class FeatureRuntime {
         Runnable endSession,
         Runnable resetSessionState
     ) {
-        this(activation, market, startSession, suspendFeatures, endSession, resetSessionState, () -> true);
-    }
-
-    public FeatureRuntime(
-        Activation activation,
-        BazaarData market,
-        Runnable startSession,
-        Runnable suspendFeatures,
-        Runnable endSession,
-        Runnable resetSessionState,
-        BooleanSupplier marketAllowed
-    ) {
         this.activation = activation;
         this.market = market;
         this.startSession = startSession;
         this.suspendFeatures = suspendFeatures;
         this.endSession = endSession;
         this.resetSessionState = resetSessionState;
-        this.marketAllowed = marketAllowed;
     }
 
     public boolean isRunning() {
@@ -73,9 +58,7 @@ public final class FeatureRuntime {
             return;
         }
         this.sessionGeneration++;
-        this.state = this.activation.isAlwaysActive() && this.marketAllowed.getAsBoolean()
-            ? State.Active
-            : State.Hibernating;
+        this.state = this.activation.isAlwaysActive() ? State.Active : State.Hibernating;
         this.startSession.run();
     }
 
@@ -95,9 +78,7 @@ public final class FeatureRuntime {
     }
 
     private void recover(MarketSnapshot candidate) {
-        if (!this.isHibernating() || !this.marketAllowed.getAsBoolean()
-            || candidate == null
-            || !candidate.available()) {
+        if (!this.isHibernating() || candidate == null || !candidate.available()) {
             return;
         }
         this.state = State.Active;
@@ -106,9 +87,6 @@ public final class FeatureRuntime {
 
     /** The poller validates source age before this ordered client-thread publication/recovery. */
     public void onMarketReply(MarketReply reply) {
-        if (!this.marketAllowed.getAsBoolean()) {
-            return;
-        }
         if (this.isHibernating()) {
             this.recover(reply.snapshot());
         } else if (this.isMarketActive() && reply.advanced()) {

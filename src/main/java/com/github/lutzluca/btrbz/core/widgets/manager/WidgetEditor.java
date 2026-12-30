@@ -152,6 +152,9 @@ public final class WidgetEditor {
     }
 
     void updateCanvasState(WidgetCanvas canvas, List<WidgetRenderResult> results) {
+        if (this.activeDrag != null && !this.lastCanvas.equals(canvas)) {
+            this.cancelActiveDrag();
+        }
         this.lastCanvas = canvas;
         this.lastResults = List.copyOf(results);
     }
@@ -467,10 +470,16 @@ public final class WidgetEditor {
             || this.inspector.keyPressed(event)) {
             return true;
         }
-        if (this.nudgeSelectedWidget(event)) {
+        if (!this.hasFocusedControl(topBar) && this.nudgeSelectedWidget(event)) {
             return true;
         }
         return this.modalInPlace;
+    }
+
+    private boolean hasFocusedControl(@Nullable UiHost<?> topBar) {
+        return (topBar != null && topBar.focused() != null)
+            || (this.statusBarHost != null && this.statusBarHost.focused() != null)
+            || (!this.collapsed && this.inspector.hasFocus());
     }
 
     private boolean nudgeSelectedWidget(KeyEvent event) {

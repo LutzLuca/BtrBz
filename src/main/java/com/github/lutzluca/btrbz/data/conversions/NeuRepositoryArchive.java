@@ -25,10 +25,6 @@ final class NeuRepositoryArchive {
 
     private static final Gson GSON = new Gson();
 
-    // Explicit overrides for active Bazaar product ids that cannot be matched via direct NEU items,
-    // constants/bazaarstocks.json, colon-to-hyphen normalization, or ENCHANTMENT_<NAME>_<LVL> -> <NAME>;<LVL>.
-    private static final Map<String, String> STATIC_NEU_ALIASES = Map.of();
-
     private NeuRepositoryArchive() {}
 
     static String fetchHeadCommit(NeuRepositoryClient client, boolean bypassTtl) throws ConversionRefreshException {
@@ -76,7 +72,6 @@ final class NeuRepositoryArchive {
         var overlaysByNeuId = archive.overlaysByNeuId();
         var productEntries = new LinkedHashMap<String, ConversionProductEntry>();
         var derivedFallbackExamples = new ArrayList<String>();
-        var staticAliasCount = 0;
         var processed = 0;
         for (var productId : new TreeSet<>(productIds)) {
             var productEntry = resolveEntry(
@@ -95,9 +90,6 @@ final class NeuRepositoryArchive {
                 && derivedFallbackExamples.size() < logSampleLimit) {
                 derivedFallbackExamples.add("%s -> %s".formatted(productId, productEntry.get().strippedName()));
             }
-            if (STATIC_NEU_ALIASES.containsKey(productId)) {
-                staticAliasCount++;
-            }
             processed++;
             if (processed % 250 == 0) {
                 log.debug(
@@ -108,13 +100,11 @@ final class NeuRepositoryArchive {
         }
 
         log.debug(
-            "Read {} Bazaar conversion entries from NEU commit {} "
-                + "(overlays={}, legacy={}, staticAliases={})",
+            "Read {} Bazaar conversion entries from NEU commit {} (overlays={}, legacy={})",
             productEntries.size(),
             commit,
             productEntries.values().stream().filter(entry -> entry.itemStack() != null).count(),
-            productEntries.values().stream().filter(entry -> entry.legacyItemStack() != null).count(),
-            staticAliasCount);
+            productEntries.values().stream().filter(entry -> entry.legacyItemStack() != null).count());
         if (!derivedFallbackExamples.isEmpty()) {
             log.info(
                 "Derived Bazaar conversion names used during refresh; sample: {}",
@@ -142,14 +132,6 @@ final class NeuRepositoryArchive {
             var hyphenEntry = tryNeuId(archive, overlaysByNeuId, productId, hyphenNeuId, maxDataVersion);
             if (hyphenEntry.isPresent()) {
                 return hyphenEntry;
-            }
-        }
-
-        var aliasNeuId = STATIC_NEU_ALIASES.get(productId);
-        if (aliasNeuId != null) {
-            var aliasEntry = tryNeuId(archive, overlaysByNeuId, productId, aliasNeuId, maxDataVersion);
-            if (aliasEntry.isPresent()) {
-                return aliasEntry;
             }
         }
 

@@ -374,6 +374,48 @@ class ConfigStoreTest {
             Assertions.assertTrue(afterTimer.load());
             Assertions.assertEquals(3.75, afterTimer.config().profileDefaults.tax);
         }
+
+        @Test
+        void failedLoadOfExistingTruncatedJsonBlocksSavesAndPreservesOriginalBytes() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("truncated.json");
+            String original = "{\"profileDefaults\":{\"tax\":2.5";
+            Files.writeString(path, original);
+
+            var scheduler = new ManualScheduledExecutor();
+            Queue<Runnable> clientTasks = new ArrayDeque<>();
+            var store = new ConfigStore(path, scheduler, clientTasks::add);
+
+            Assertions.assertFalse(store.load());
+            store.config().enabled = false;
+            store.save();
+            store.flushSync();
+            Assertions.assertTrue(scheduler.recordedTasks().isEmpty());
+            Assertions.assertEquals(original, Files.readString(path));
+
+            // Non-debounced store also blocks direct saves after a failed existing load.
+            var direct = new ConfigStore(path);
+            Assertions.assertFalse(direct.load());
+            direct.config().enabled = false;
+            direct.save();
+            direct.flushSync();
+            Assertions.assertEquals(original, Files.readString(path));
+        }
+
+        @Test
+        void cleanReloadWithNullLegacyProfileDoesNotRewriteFile() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("clean-roundtrip.json");
+            var store = new ConfigStore(path);
+            Assertions.assertTrue(store.load());
+            store.save();
+            byte[] savedBytes = Files.readAllBytes(path);
+            var savedMtime = Files.getLastModifiedTime(path);
+
+            var reloaded = new ConfigStore(path);
+            Assertions.assertTrue(reloaded.load());
+            Assertions.assertNull(reloaded.config().legacyProfile);
+            Assertions.assertArrayEquals(savedBytes, Files.readAllBytes(path));
+            Assertions.assertEquals(savedMtime, Files.getLastModifiedTime(path));
+        }
     }
 
     private static Alert createAlert() {

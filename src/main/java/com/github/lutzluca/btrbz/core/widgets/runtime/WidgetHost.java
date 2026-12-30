@@ -250,6 +250,8 @@ public final class WidgetHost {
         this.cancelPlacementDrag();
         this.detachMissing(Set.of());
         this.capturedMouseButtons.clear();
+        this.scratchAttached.clear();
+        this.scratchOrderedSlots.clear();
         this.scratchResults.clear();
         this.runtimeWidgetHits.clear();
 

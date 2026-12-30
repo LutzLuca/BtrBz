@@ -21,7 +21,6 @@ import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
@@ -49,34 +48,6 @@ class FeatureRuntimeTest {
         runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(110)), true));
         Assertions.assertTrue(runtime.isMarketActive());
         Assertions.assertEquals(110, data.highestBuyOrderPrice(PRODUCT).orElseThrow());
-    }
-
-    @Test
-    void restrictedProfileKeepsSessionRunningWithoutActivatingMarketEvenWhenAlwaysActive() {
-        var data = new BazaarData();
-        var marketAllowed = new AtomicBoolean(false);
-        var runtime = new FeatureRuntime(
-            new Activation(() -> true, () -> true, _ -> {}),
-            data,
-            () -> {},
-            () -> {},
-            () -> {},
-            () -> {},
-            marketAllowed::get);
-
-        runtime.activate();
-        Assertions.assertTrue(runtime.isRunning());
-        Assertions.assertTrue(runtime.isHibernating());
-        Assertions.assertFalse(runtime.isMarketActive());
-
-        runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(110)), true));
-        Assertions.assertFalse(runtime.isMarketActive());
-        Assertions.assertFalse(data.hasMarketData());
-
-        marketAllowed.set(true);
-        runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(115)), true));
-        Assertions.assertTrue(runtime.isMarketActive());
-        Assertions.assertEquals(115, data.highestBuyOrderPrice(PRODUCT).orElseThrow());
     }
 
     @Test

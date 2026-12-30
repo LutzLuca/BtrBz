@@ -1,11 +1,14 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.github.lutzluca.btrbz.data.ConversionEvent;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -190,6 +193,68 @@ class ConversionIndexServiceTest {
             Assertions.assertEquals(1, events.size());
             Assertions.assertEquals(ConversionEvent.Kind.RefreshFailure, events.getFirst().kind());
             Assertions.assertTrue(events.getFirst().manual());
+        }
+
+        @Test
+        void recoversFromDroppedClientCallbackOnDisconnectWithoutStrandingRefreshes() {
+            var ioExecutor = new ManualScheduledExecutor();
+            var clientQueue = new ArrayDeque<Runnable>();
+            var refreshCalls = new AtomicInteger();
+            var loadedIndex = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "loaded",
+                "commit-0",
+                Map.of("ITEM_A", new ConversionProductEntry("Item A", new ProductNameSource.Neu("ITEM_A"))));
+            var refreshedIndex = new ConversionIndex(
+                ConversionIndex.SCHEMA_VERSION,
+                "refreshed",
+                "commit-1",
+                Map.of("ITEM_B", new ConversionProductEntry("Item B", new ProductNameSource.Neu("ITEM_B"))));
+
+            try (
+                var service = new ConversionIndexService(
+                    ConversionIndex.empty(),
+                    ioExecutor,
+                    clientQueue::add,
+                    () -> new ConversionLoader.LoadResult(loadedIndex, ConversionStatus.IndexLoadSource.LocalCache),
+                    (_, _) -> {
+                        refreshCalls.incrementAndGet();
+                        return new ConversionIndexService.RemoteRefreshResult(refreshedIndex, true, Optional.empty());
+                    })
+            ) {
+                // Initial load completes on IO, then disconnect drops its queued client runnable.
+                service.loadConversionIndex();
+                ioExecutor.recordedTasks().get(0).run();
+                Assertions.assertEquals(1, clientQueue.size());
+                clientQueue.clear();
+                Assertions.assertTrue(service.currentIndex().isEmpty());
+
+                // Refresh drains stranded initial load and starts remote refresh.
+                Assertions.assertTrue(service.refreshConversionIndex(true, false));
+                Assertions.assertSame(loadedIndex, service.currentIndex());
+                Assertions.assertTrue(service.status().refreshInFlight());
+
+                // Remote refresh finishes on IO, then disconnect drops its queued client runnable.
+                ioExecutor.recordedTasks().get(1).run();
+                Assertions.assertEquals(1, clientQueue.size());
+                Runnable staleCallback = clientQueue.remove();
+
+                // Subsequent manual refresh drains the completed refresh first and is not rejected as stuck.
+                Assertions.assertTrue(service.refreshConversionIndex(true, false));
+                Assertions.assertSame(refreshedIndex, service.currentIndex());
+                Assertions.assertTrue(service.status().refreshInFlight());
+
+                // Older dropped callback must not clear the newly started in-flight refresh.
+                staleCallback.run();
+                Assertions.assertTrue(service.status().refreshInFlight());
+
+                ioExecutor.recordedTasks().get(2).run();
+                while (!clientQueue.isEmpty()) {
+                    clientQueue.remove().run();
+                }
+                Assertions.assertFalse(service.status().refreshInFlight());
+                Assertions.assertEquals(2, refreshCalls.get());
+            }
         }
     }
 

@@ -38,6 +38,7 @@ import com.github.lutzluca.btrbz.core.fliphelper.FlipHelper;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipProductContext;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipSubmissionTracker;
 import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoController;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoScreen;
 import com.github.lutzluca.btrbz.core.orderbook.NativeOrderBookHint;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
@@ -92,6 +93,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -130,6 +132,7 @@ public class BtrBz implements ClientModInitializer {
     private static BtrBz instance;
 
     private final BazaarMessageDispatcher messageDispatcher = new BazaarMessageDispatcher();
+    private final AtomicBoolean disconnectCleanupPending = new AtomicBoolean(false);
     private Activation activation;
     private FeatureRuntime runtime;
     private ProfileConfig profileConfig;
@@ -385,9 +388,14 @@ public class BtrBz implements ClientModInitializer {
                 this.profileTracker.effectiveMode().canTradeOnBazaar(reached.alert().product.productId())
                     && this.boosterCookieTracker.allowsRemoteAccess()),
             pending -> AlertNotifications.notifyInbox(pending, this.toastNotifications));
-        ClientTickDispatcher.scheduleEvery(20, client -> this.alertDelivery.tick(
-            this.activation.isActive() && client.player != null,
-            GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox()));
+        ClientTickDispatcher.scheduleEvery(20, client -> {
+            this.neuIndex.drainPendingClientWork();
+            this.npcPricing.drainPendingClientWork();
+            this.bazaarData.drainPendingConversionWork();
+            this.alertDelivery.tick(
+                this.activation.isActive() && client.player != null,
+                GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox());
+        });
         ClientTickDispatcher.scheduleEvery(40, _ -> {
             this.profileTracker.pollProfileMode();
             this.boosterCookieTracker.pollTabWidget();
@@ -497,14 +505,20 @@ public class BtrBz implements ClientModInitializer {
             this.profileConfig::effectiveTax);
         this.itemInfoController.onOpenAlert((parent, product) -> {
             var screen = this.createAlertScreen(parent);
+            if (parent instanceof ItemInfoScreen info) {
+                screen.attachParentLifecycle(info::isSessionCurrent, info::closeOwnedSession);
+            }
             screen.preselectProduct(product, true);
             GameUtils.setScreen(screen);
         });
-        new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
-            var screen = this.createAlertScreen(parent);
-            screen.preselectProduct(product);
-            return screen;
-        });
+        new AlertShortcut(
+            this.bazaarProductContext,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            (parent, product) -> {
+                var screen = this.createAlertScreen(parent);
+                screen.preselectProduct(product);
+                return screen;
+            });
 
         this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.profileConfig,
             this.profileTracker,
@@ -577,6 +591,7 @@ public class BtrBz implements ClientModInitializer {
                 "BtrBz client shutdown started (active={}, generation={})",
                 this.activation.isActive(),
                 this.runtime.sessionGeneration());
+            this.drainPendingDisconnectCleanup(configStore);
             this.profileTracker.onLocation(Optional.empty());
             this.boosterCookieTracker.onLocation(Optional.empty());
             this.runtime.deactivate();
@@ -589,12 +604,11 @@ public class BtrBz implements ClientModInitializer {
             this.neuIndex.close();
             this.neuRepositoryClient.close();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            this.lastLegacyPromptProfileId = null;
-            this.alertDelivery.disconnect();
-            this.toastNotifications.invalidate();
-            SoundUtil.invalidatePending();
-            configStore.flushSync();
+        ClientPlayConnectionEvents.DISCONNECT.register(
+            (handler, client) -> this.scheduleDisconnectCleanup(client, configStore));
+        ClientTickDispatcher.scheduleEvery(1, _ -> {
+            this.drainPendingDisconnectCleanup(configStore);
+            this.boosterCookieTracker.drainPendingDisconnect();
         });
 
         this.flipHelper = new FlipHelper(
@@ -710,7 +724,7 @@ public class BtrBz implements ClientModInitializer {
     }
 
     private PresetSetsScreen createPresetSetsScreen(Supplier<@Nullable Screen> returnScreenFactory, boolean isolated) {
-        var config = isolated ? ProfileConfig.isolated(new Config()) : this.profileConfig;
+        var config = isolated ? ProfileConfig.isolated() : this.profileConfig;
         Runnable onMutated = isolated
             ? () -> {}
             : () -> this.widgetRuntime.invalidateWidgetContent(
@@ -722,7 +736,7 @@ public class BtrBz implements ClientModInitializer {
     private void openPresetSetsFromWidgetManager(boolean isolated) {
         var current = GameUtils.screen();
         Supplier<@Nullable Screen> returnFactory = current instanceof WidgetManagementScreen manager
-            ? () -> manager.recreateForWidget(OrderPresetsWidgetDefinition.ID)
+            ? () -> this.widgetRuntime.recreateManagementScreenForWidget(manager, OrderPresetsWidgetDefinition.ID)
             : () -> containerReturnScreen(current);
         GameUtils.setScreen(this.createPresetSetsScreen(returnFactory, isolated));
     }
@@ -761,7 +775,28 @@ public class BtrBz implements ClientModInitializer {
         this.boosterCookieTracker.refreshEnabled();
     }
 
+    private void scheduleDisconnectCleanup(Minecraft client, ConfigStore configStore) {
+        this.disconnectCleanupPending.set(true);
+        client.execute(() -> this.drainPendingDisconnectCleanup(configStore));
+    }
+
+    private void drainPendingDisconnectCleanup(ConfigStore configStore) {
+        if (!this.disconnectCleanupPending.get() || !this.disconnectCleanupPending.compareAndSet(true, false)) {
+            return;
+        }
+        this.boosterCookieTracker.drainPendingDisconnect();
+        this.neuIndex.drainPendingClientWork();
+        this.npcPricing.drainPendingClientWork();
+        this.bazaarData.drainPendingConversionWork();
+        this.lastLegacyPromptProfileId = null;
+        this.alertDelivery.disconnect();
+        this.toastNotifications.invalidate();
+        SoundUtil.invalidatePending();
+        configStore.flushSync();
+    }
+
     private void startSession() {
+        this.drainPendingDisconnectCleanup(ConfigStore.get());
         this.marketHibernationAnnounced = false;
         log.info("BtrBz features activated (generation={})", this.runtime.sessionGeneration());
         this.utcDayTracker.start();
@@ -770,6 +805,7 @@ public class BtrBz implements ClientModInitializer {
         this.purseTracker.start();
         this.npcPricing.onSessionStarted();
         this.neuIndex.onSessionStarted();
+        this.bazaarData.drainPendingConversionWork();
         this.bazaarPoller.start();
         log.debug(
             "Activation lifecycle started: trackers active, profileMode={}, marketDataAvailable={}",
@@ -799,6 +835,7 @@ public class BtrBz implements ClientModInitializer {
     }
 
     private void onProfileScopeChanged(ProfileConfig.Scope scope) {
+        this.drainPendingDisconnectCleanup(ConfigStore.get());
         if (scope instanceof ProfileConfig.Scope.OutsideSkyBlock) {
             this.lastLegacyPromptProfileId = null;
         }
