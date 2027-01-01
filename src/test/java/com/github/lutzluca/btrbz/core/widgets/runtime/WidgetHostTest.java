@@ -267,6 +267,60 @@ final class WidgetHostTest {
     }
 
     @Test
+    void runtimeAltDragDefaultsEnabledRequiresUnmodifiedAltAndSkipsStationarySave() {
+        Assertions.assertTrue(new WidgetsConfig().runtimeDragging);
+
+        var harness = new Harness(true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var options = WidgetHostOptions.runtime(true);
+        var initialPlacement = WidgetPlacement.topLeft(0.15, 0.25);
+        harness.stateStore.setPlacement(harness.definition, "default", initialPlacement);
+
+        var result = harness.host.prepareFrame(canvas, options, null).getFirst();
+        double startX = result.bounds().x() + 10;
+        double startY = result.bounds().y() + 10;
+
+        // Alt+Ctrl and Alt+Shift do not trigger runtime placement drag.
+        var altCtrlClick = new MouseButtonEvent(
+            startX, startY,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT | InputConstants.MOD_CONTROL));
+        harness.host.mouseClicked(altCtrlClick, false);
+        harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 40, startY + 25, altCtrlClick.buttonInfo()), 40, 25);
+        harness.host.mouseReleased(new MouseButtonEvent(startX + 40, startY + 25, altCtrlClick.buttonInfo()));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        var altShiftClick = new MouseButtonEvent(
+            startX, startY,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT | InputConstants.MOD_SHIFT));
+        harness.host.mouseClicked(altShiftClick, false);
+        harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 40, startY + 25, altShiftClick.buttonInfo()), 40, 25);
+        harness.host.mouseReleased(new MouseButtonEvent(startX + 40, startY + 25, altShiftClick.buttonInfo()));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        // Stationary Alt-click does not persist a redundant placement save.
+        var altClick = new MouseButtonEvent(
+            startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(altClick, false));
+        Assertions.assertTrue(harness.host.mouseReleased(altClick));
+        Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
+        // Moving past threshold commits and saves placement.
+        Assertions.assertTrue(harness.host.mouseClicked(altClick, false));
+        var moved = new MouseButtonEvent(
+            startX + 40, startY + 25,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseDragged(moved, 40, 25));
+        Assertions.assertTrue(harness.host.mouseReleased(moved));
+        Assertions.assertNotEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+        Assertions.assertEquals(1, harness.saveCalls.get());
+    }
+
+    @Test
     void collapsedWidgetUsesCollapsedMinHeightPreservesAnchoringAndTogglesOnClick() {
         var harness = new Harness(true, true);
         var canvas = new WidgetCanvas(0, 0, 400, 300);

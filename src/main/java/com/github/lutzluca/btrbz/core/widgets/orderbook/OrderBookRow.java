@@ -205,9 +205,6 @@ final class OrderBookRow extends UiNode {
         }
 
         if (this.level.hint().isPresent()) {
-            graphics.fill(
-                this.x, this.y, this.x + this.width, this.y + this.height,
-                UiTokens.withAlpha(colors.matched(), 0.14));
             int railX = rightEdgePrice ? this.x + this.width - 2 : this.x;
             graphics.fill(railX, this.y + 1, railX + 2, this.y + this.height - 1, colors.matched());
         }
