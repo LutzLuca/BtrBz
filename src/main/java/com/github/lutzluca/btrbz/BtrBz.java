@@ -502,7 +502,10 @@ public class BtrBz implements ClientModInitializer {
             configStore::save,
             this.orderManager,
             () -> configStore.config().orderBookHints,
-            this.profileConfig::effectiveTax);
+            this.profileConfig::effectiveTax,
+            this.boosterCookieTracker::allowsRemoteAccess,
+            () -> this.boosterCookieTracker.changes().revision(),
+            this.activation::isSkyBlockConfirmed);
         this.itemInfoController.onOpenAlert((parent, product) -> {
             var screen = this.createAlertScreen(parent);
             if (parent instanceof ItemInfoScreen info) {
@@ -905,12 +908,9 @@ public class BtrBz implements ClientModInitializer {
             return;
         }
         String label = this.profileConfig.displayLabel(event.profileId());
-        String basis = event.customSharedDefaults()
-            ? "following shared defaults"
-            : "using fresh defaults";
 
         var message = Notifier.prefix()
-            .append(Component.literal("New SkyBlock profile detected: " + label + " (" + basis + ").")
+            .append(Component.literal("New SkyBlock profile detected: " + label + " (following shared defaults).")
                 .withStyle(UiStyles.label()))
             .append(Component.literal(" "))
             .append(Component.literal("[Open Profiles]")

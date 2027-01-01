@@ -114,8 +114,6 @@ final class BazaarBookmarkRowComponent extends UiNode {
         } else if (bookmark.sellOrder()) {
             lines.add(Component.literal("Active: ").withStyle(UiStyles.muted())
                 .append(Component.literal("Sell Offer").withStyle(UiStyles.color(UiTokens.colors().sellOffer()))));
-        } else {
-            lines.add(Component.literal("No active orders").withStyle(UiStyles.muted()));
         }
         if (canOpen) {
             lines.add(Component.literal(reorderable

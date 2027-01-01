@@ -193,7 +193,7 @@ public class BazaarOrderActions {
             }
 
             lines.add(Component.empty());
-            lines.add(Component.literal("[BtrBz]").withStyle(UiStyles.modLabel()));
+            lines.add(Component.literal("[BtrBz]").withStyle(UiStyles.modPrefix()));
             var modifier = cfg.copyRemainingModifier;
             var keyName = switch (modifier) {
                 case Ctrl -> "Ctrl";

@@ -44,8 +44,6 @@ public final class WidgetManagementScreen extends Screen {
 
     private WidgetScenarios.Resolved activeScenario;
     private @Nullable UiHost<UiFlow> topBarHost;
-    private @Nullable UiKitButton reiGuideToggle;
-    private boolean showReiGuide;
     private final TextCompat.RetainedRow guideText = new TextCompat.RetainedRow();
 
     public WidgetManagementScreen(
@@ -101,9 +99,6 @@ public final class WidgetManagementScreen extends Screen {
         this.guideText.begin();
         if (containerBounds != null) {
             this.drawContainerGuide(graphics, containerBounds);
-        }
-        if (this.showReiGuide) {
-            this.drawReiSafeZone(graphics, canvas);
         }
 
         var results = this.previewHost.render(
@@ -210,16 +205,6 @@ public final class WidgetManagementScreen extends Screen {
                 }
             }
         }).showBaseline(false).horizontalSizing(UiSizing.expand()));
-        this.reiGuideToggle = UiKitButton.toggle("REI guide", this.showReiGuide, () -> {
-            this.showReiGuide = !this.showReiGuide;
-            if (this.reiGuideToggle != null) {
-                this.reiGuideToggle.selected(this.showReiGuide);
-            }
-        });
-        this.reiGuideToggle.verticalSizing(UiSizing.fixed(18));
-        this.reiGuideToggle.tooltip(Component.literal(
-            "Show a right-side REI / Skyblocker sidebar reference zone while placing widgets"));
-        bar.child(this.reiGuideToggle);
 
         var doneButton = UiKitButton.primary("Done", this::onClose);
         doneButton.verticalSizing(UiSizing.fixed(18));
@@ -255,26 +240,6 @@ public final class WidgetManagementScreen extends Screen {
         var label = Component.literal("Bazaar Menu").getVisualOrderText();
         int labelX = box.x() + (box.width() - font.width(label)) / 2;
         this.guideText.draw(graphics, font, label, labelX, box.y() + 6, colors.textMuted(), false);
-    }
-
-    private void drawReiSafeZone(GuiGraphicsExtractor graphics, WidgetCanvas canvas) {
-        int zoneW = Math.max(96, (int) Math.round(canvas.width() * 0.28));
-        int left = canvas.x() + canvas.width() - zoneW;
-        int top = canvas.y() + TOP_BAR_HEIGHT + 6;
-        int height = Math.max(0, canvas.height() - TOP_BAR_HEIGHT - 12);
-        if (height < 40) {
-            return;
-        }
-        var colors = UiTokens.colors();
-        int fill = UiTokens.withAlpha(colors.warning(), 0.08);
-        int border = UiTokens.withAlpha(colors.warning(), 0.35);
-        graphics.fill(left, top, left + zoneW, top + height, fill);
-        graphics.outline(left, top, zoneW, height, border);
-
-        var font = Minecraft.getInstance().font;
-        var label = Component.literal("REI / Sidebar").getVisualOrderText();
-        int labelX = left + (zoneW - font.width(label)) / 2;
-        this.guideText.draw(graphics, font, label, labelX, top + 6, UiTokens.withAlpha(colors.warning(), 0.75), false);
     }
 
     private void drawAllScenarioHint(GuiGraphicsExtractor graphics, WidgetCanvas canvas) {

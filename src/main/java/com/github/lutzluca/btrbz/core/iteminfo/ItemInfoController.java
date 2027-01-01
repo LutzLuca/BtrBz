@@ -15,6 +15,7 @@ import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.mixin.AbstractContainerScreenAccessor;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
+import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.slot.DisplaySlotHook;
 import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
@@ -34,7 +35,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
@@ -74,6 +77,9 @@ public final class ItemInfoController implements AutoCloseable {
     private final TrackedOrderManager orders;
     private final Supplier<OrderBookHintConfig> hints;
     private final DoubleSupplier sellTaxPercent;
+    private final BooleanSupplier remoteBazaarAccess;
+    private final LongSupplier remoteBazaarAccessRevision;
+    private final BooleanSupplier inSkyBlock;
     private final @Nullable KeyMapping openKey;
     private @Nullable ItemInfoSession session;
     private @Nullable BiConsumer<Screen, IndexedProduct> openAlert;
@@ -89,10 +95,13 @@ public final class ItemInfoController implements AutoCloseable {
         Runnable save,
         TrackedOrderManager orders,
         Supplier<OrderBookHintConfig> hints,
-        DoubleSupplier sellTaxPercent
+        DoubleSupplier sellTaxPercent,
+        BooleanSupplier remoteBazaarAccess,
+        LongSupplier remoteBazaarAccessRevision,
+        BooleanSupplier inSkyBlock
     ) {
         this(market, npcPricing, profileTracker, client, runtime, productContext, config, save, orders, hints,
-            sellTaxPercent, true);
+            sellTaxPercent, remoteBazaarAccess, remoteBazaarAccessRevision, inSkyBlock, true);
     }
 
     ItemInfoController(
@@ -107,6 +116,9 @@ public final class ItemInfoController implements AutoCloseable {
         TrackedOrderManager orders,
         Supplier<OrderBookHintConfig> hints,
         DoubleSupplier sellTaxPercent,
+        BooleanSupplier remoteBazaarAccess,
+        LongSupplier remoteBazaarAccessRevision,
+        BooleanSupplier inSkyBlock,
         boolean registerHooks
     ) {
         this.market = Objects.requireNonNull(market, "market");
@@ -120,6 +132,10 @@ public final class ItemInfoController implements AutoCloseable {
         this.orders = Objects.requireNonNull(orders, "orders");
         this.hints = Objects.requireNonNull(hints, "hints");
         this.sellTaxPercent = Objects.requireNonNull(sellTaxPercent, "sellTaxPercent");
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
+        this.remoteBazaarAccessRevision = Objects.requireNonNull(
+            remoteBazaarAccessRevision, "remoteBazaarAccessRevision");
+        this.inSkyBlock = Objects.requireNonNull(inSkyBlock, "inSkyBlock");
         if (registerHooks) {
             var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(BtrBz.MOD_ID, "item_info"));
             this.openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -268,6 +284,9 @@ public final class ItemInfoController implements AutoCloseable {
         if (target != null) {
             this.session.selectTarget(target);
         }
+        boolean openedFromBazaar = ScreenTracker.get().getCurrInfo().inBazaar();
+        var openedProduct = openedFromBazaar ? this.productContext.openedProduct() : null;
+        String openedBazaarProductId = openedProduct != null ? openedProduct.productId() : null;
         GameUtils.setScreen(new ItemInfoScreen(
             parent,
             this.market,
@@ -283,7 +302,12 @@ public final class ItemInfoController implements AutoCloseable {
             this.sellTaxPercent,
             initialSearch,
             initialTab,
-            this.openAlert));
+            this.openAlert,
+            this.remoteBazaarAccess,
+            this.remoteBazaarAccessRevision,
+            this.inSkyBlock,
+            openedFromBazaar,
+            openedBazaarProductId));
         return true;
     }
 

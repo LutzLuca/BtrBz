@@ -43,10 +43,11 @@ public final class ItemInfoConfig {
             .controller(ConfigUi::createBooleanController);
 
         var depthQuoteBuilder = Option.<Boolean>createBuilder()
-            .name(Component.literal("Show Quantity Depth Quote"))
-            .description(ConfigUi.createDescription(
-                "Show the interactive quantity quote panel above the order book in Item Info "
-                    + "with weighted instant-buy/sell totals, tax, shortfalls, and NPC sell value."))
+            .name(Component.literal("Show Quantity Quote"))
+            .description(ConfigImages.ItemInfoQuote.description(Component.literal(
+                "Estimate the cost to instantly buy or proceeds from selling a quantity across multiple price levels, "
+                    + "including tax, depth shortfalls, and NPC sell value. "
+                    + "You can also toggle Quote directly in Item Info.")))
             .binding(true, () -> this.showDepthQuote, value -> this.showDepthQuote = value)
             .controller(ConfigUi::createBooleanController);
 
@@ -65,6 +66,9 @@ public final class ItemInfoConfig {
 
         return OptionGroup.createBuilder()
             .name(Component.literal("Item Info"))
+            .description(ConfigImages.ItemInfo.description(Component.literal(
+                "Inspect live Bazaar prices, estimate trades for a quantity, and explore Coflnet price history. "
+                    + "Open Item Info with the hover keybind or /btrbz info.")))
             .options(options)
             .collapsed(true)
             .build();

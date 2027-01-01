@@ -51,9 +51,9 @@ class ConfigPresetsTest {
             .controller(opt -> DoubleFieldControllerBuilder.create(opt).min(1.0))
             .build();
 
-        // Simulate user editing an unrelated option before clicking Companion Mode.
+        // Simulate user editing an unrelated option before applying Hide BtrBz Price Tooltips.
         thresholdOption.requestSet(25_000_000.0);
-        ConfigPresets.applyCompanionPresetPending(tooltipOptions);
+        ConfigPresets.applyHidePriceTooltipsPresetPending(tooltipOptions);
 
         Assertions.assertEquals(25_000_000.0, thresholdOption.pendingValue());
         Assertions.assertFalse(tooltipOptions.priceTooltip().pendingValue());

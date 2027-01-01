@@ -246,6 +246,18 @@ public final class UiIcons {
         "..###..",
     });
 
+    public static final UiDrawableIcon BAZAAR = mask(new String[]{
+        ".#######.",
+        "#########",
+        "#.#.#.#.#",
+        ".#.....#.",
+        ".#.....#.",
+        ".#######.",
+        ".#.....#.",
+        ".#######.",
+        ".........",
+    });
+
     public static final UiDrawableIcon SEARCH = mask(new String[]{
         ".####....",
         "#....#...",

@@ -8,8 +8,8 @@ public final class ConfigPresets {
 
     private ConfigPresets() {}
 
-    /** Applies the Companion Mode preset to live YACL pending values without discarding other edits. */
-    public static void applyCompanionPresetPending(ProductInfoConfig.GroupWithPresetOptions options) {
+    /** Applies the Hide BtrBz Price Tooltips preset to live YACL pending values without discarding other edits. */
+    public static void applyHidePriceTooltipsPresetPending(ProductInfoConfig.GroupWithPresetOptions options) {
         Objects.requireNonNull(options, "options");
         options.priceTooltip().requestSet(false);
         options.npcPriceTooltip().requestSet(false);

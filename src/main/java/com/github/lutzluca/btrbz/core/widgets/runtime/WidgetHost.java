@@ -322,10 +322,17 @@ public final class WidgetHost {
                 this.cancelledDragButtons.remove(click.button());
                 return true;
             }
-            this.commitRuntimePlacement(click.x(), click.y());
+            boolean moved = this.runtimePlacementDrag.hasMovedTo(click.x(), click.y());
+            if (moved) {
+                this.commitRuntimePlacement(click.x(), click.y());
+            } else {
+                this.runtimePlacementDrag.cancel(this.stateStore);
+            }
             this.runtimePlacementDrag = null;
             this.capturedMouseButtons.remove(click.button());
-            this.stateStore.save();
+            if (moved) {
+                this.stateStore.save();
+            }
             return true;
         }
         if (this.cancelledDragButtons.remove(click.button())) {
@@ -497,7 +504,10 @@ public final class WidgetHost {
         return this.runtimePlacementDragging
             && this.stateStore.runtimeDragging()
             && click.button() == InputConstants.MOUSE_BUTTON_LEFT
-            && click.hasAltDown();
+            && click.hasAltDown()
+            && !click.hasControlDown()
+            && !click.hasShiftDown()
+            && (click.modifiers() & InputConstants.MOD_SUPER) == 0;
     }
 
     private void previewRuntimePlacement(double mouseX, double mouseY) {

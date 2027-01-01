@@ -431,7 +431,7 @@ public final class ProfileTracker {
         this.modeChanges.invalidate(reason);
         if (pref == ProfileMode.Preference.Auto && next.isRestricted() && this.server.isPresent()) {
             this.notifyPlayer.accept(new Notice(
-                "Detected Ironman profile. Unavailable Bazaar features were hidden (Booster Cookies stay active).",
+                "Detected Ironman profile. Unavailable Bazaar features were hidden.",
                 Notice.Action.SwitchToNormal));
         }
         try {

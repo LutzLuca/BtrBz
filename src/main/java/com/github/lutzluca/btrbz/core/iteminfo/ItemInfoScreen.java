@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -74,6 +75,11 @@ public final class ItemInfoScreen extends UiScreen {
     private final DoubleSupplier sellTaxPercent;
     private final boolean copyAndReturn;
     private final @Nullable BiConsumer<Screen, IndexedProduct> openAlert;
+    private final BooleanSupplier remoteBazaarAccess;
+    private final LongSupplier remoteBazaarAccessRevision;
+    private final BooleanSupplier inSkyBlock;
+    private final boolean openedFromBazaar;
+    private final @Nullable String openedBazaarProductId;
 
     private final LiveQuoteStrip quotes = new LiveQuoteStrip();
     private final DepthQuotePanel quotePanel;
@@ -94,6 +100,7 @@ public final class ItemInfoScreen extends UiScreen {
     private boolean openingChildScreen;
 
     private @Nullable UiFlow headerTitleSlot;
+    private @Nullable UiKitButton openBazaarButton;
     private @Nullable UiKitButton alertShortcutButton;
     private @Nullable UiKitButton searchToggleButton;
     private @Nullable UiFlow navRow;
@@ -118,6 +125,7 @@ public final class ItemInfoScreen extends UiScreen {
     private boolean mountedBazaarBody;
     private long renderedNpcRevision = -1L;
     private long renderedProfileRevision = -1L;
+    private long renderedRemoteAccessRevision = -1L;
     private int renderedQuoteQuantity = -1;
     private double renderedSellTax = Double.NaN;
     private boolean renderedQuoteBazaar;
@@ -142,6 +150,51 @@ public final class ItemInfoScreen extends UiScreen {
         Tab initialTab,
         @Nullable BiConsumer<Screen, IndexedProduct> openAlert
     ) {
+        this(
+            parent,
+            market,
+            npcCatalog,
+            npcCatalogRevision,
+            profileMode,
+            profileModeRevision,
+            session,
+            config,
+            save,
+            trackedOrders,
+            hints,
+            sellTaxPercent,
+            initialSearch,
+            initialTab,
+            openAlert,
+            () -> true,
+            () -> 0L,
+            () -> true,
+            false,
+            null);
+    }
+
+    public ItemInfoScreen(
+        @Nullable Screen parent,
+        BazaarData market,
+        Supplier<NpcItemCatalog> npcCatalog,
+        LongSupplier npcCatalogRevision,
+        Supplier<ProfileMode> profileMode,
+        LongSupplier profileModeRevision,
+        ItemInfoSession session,
+        ItemInfoConfig config,
+        Runnable save,
+        Supplier<List<TrackedOrderSnapshot>> trackedOrders,
+        OrderBookHintConfig hints,
+        DoubleSupplier sellTaxPercent,
+        String initialSearch,
+        Tab initialTab,
+        @Nullable BiConsumer<Screen, IndexedProduct> openAlert,
+        BooleanSupplier remoteBazaarAccess,
+        LongSupplier remoteBazaarAccessRevision,
+        BooleanSupplier inSkyBlock,
+        boolean openedFromBazaar,
+        @Nullable String openedBazaarProductId
+    ) {
         super(Component.literal("Item Info"));
         this.parent = parent;
         this.market = Objects.requireNonNull(market, "market");
@@ -157,10 +210,17 @@ public final class ItemInfoScreen extends UiScreen {
         this.sellTaxPercent = Objects.requireNonNull(sellTaxPercent, "sellTaxPercent");
         this.copyAndReturn = parent instanceof AbstractContainerScreen<?>;
         this.openAlert = openAlert;
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
+        this.remoteBazaarAccessRevision = Objects.requireNonNull(
+            remoteBazaarAccessRevision, "remoteBazaarAccessRevision");
+        this.inSkyBlock = Objects.requireNonNull(inSkyBlock, "inSkyBlock");
+        this.openedFromBazaar = openedFromBazaar;
+        this.openedBazaarProductId = openedBazaarProductId;
         this.searchQuery = initialSearch == null ? "" : initialSearch;
         this.activeTab = initialTab == null ? Tab.OrderBook : initialTab;
         this.searching = session.data().target() == null;
         this.renderedProfileRevision = this.profileModeRevision.getAsLong();
+        this.renderedRemoteAccessRevision = this.remoteBazaarAccessRevision.getAsLong();
 
         this.quotePanel = new DepthQuotePanel(
             Math.max(1, config.quoteQuantity),
@@ -197,17 +257,24 @@ public final class ItemInfoScreen extends UiScreen {
         panel.surface(UiKitSurfaces.defaultPanel());
         root.child(panel);
 
-        // Fixed header row: framed item icon + name on left, Alert bell + Search + danger-hover Close on right.
+        // Fixed header row: framed item icon + name on left, Open Bazaar + Alert bell + Search + Close on right.
         this.headerTitleSlot = UiFlow.horizontal(UiSizing.expand(), UiSizing.fixed(22))
             .gap(6)
             .verticalAlignment(UiAlign.Vertical.CENTER);
+        this.openBazaarButton = UiKitButton.subtleIcon(
+            UiIcons.BAZAAR, 9, Component.literal("Open in Bazaar"), this::openInBazaar);
+        this.openBazaarButton.visible(false);
         this.alertShortcutButton = UiKitButton.subtleIcon(
             UiIcons.BELL, 9, Component.literal("Create price or liquidity alert for this item"), this::openAlertEditor);
         this.alertShortcutButton.visible(false);
         this.searchToggleButton = UiKitButton.subtleWithIcon(UiIcons.SEARCH, 9, "Search", this::toggleSearch);
         var closeButton = UiKitButton.close(Component.literal("Close Item Info"), this::onClose);
         panel.child(UiFlow.row(
-            this.headerTitleSlot, this.alertShortcutButton, this.searchToggleButton, closeButton).gap(6));
+            this.headerTitleSlot,
+            this.openBazaarButton,
+            this.alertShortcutButton,
+            this.searchToggleButton,
+            closeButton).gap(6));
 
         // Compact single-band live quote strip.
         panel.child(this.quotes);
@@ -336,7 +403,7 @@ public final class ItemInfoScreen extends UiScreen {
             this.coflnetButton.visible(showBazaar);
         }
         if (this.alertShortcutButton != null) {
-            this.updateAlertShortcutVisibility(data.target(), showBazaar);
+            this.updateHeaderActions(data.target(), showBazaar);
         }
         host.ensureLayout();
         this.bodyHeight = this.bodySlot.height();
@@ -477,6 +544,37 @@ public final class ItemInfoScreen extends UiScreen {
         this.updateStatus(this.session.data());
     }
 
+    private void openInBazaar() {
+        var target = this.session.data().target();
+        if (!this.session.isCurrent()
+            || !this.canShowBazaarViews()
+            || !this.inSkyBlock.getAsBoolean()
+            || !this.remoteBazaarAccess.getAsBoolean()
+            || target == null
+            || target.bazaarProduct() == null) {
+            return;
+        }
+        var indexed = this.market.resolveIndexedProduct(target.bazaarProduct());
+        if (indexed.isEmpty()) {
+            return;
+        }
+        var product = indexed.orElseThrow();
+        if (this.openedFromBazaar && product.productId().equals(this.openedBazaarProductId)) {
+            return;
+        }
+        var player = Minecraft.getInstance().player;
+        if (this.parent instanceof AbstractContainerScreen<?> container
+            && player != null
+            && player.containerMenu == container.getMenu()
+            && player.containerMenu != player.inventoryMenu) {
+            player.closeContainer();
+        }
+        if (GameUtils.screen() == this) {
+            GameUtils.setScreen(null);
+        }
+        GameUtils.runCommand("bz " + product.strippedName());
+    }
+
     private void openAlertEditor() {
         var target = this.session.data().target();
         if (this.openAlert == null || target == null || target.bazaarProduct() == null || !this.session.isCurrent()) {
@@ -535,6 +633,11 @@ public final class ItemInfoScreen extends UiScreen {
             this.session.refreshAccess();
             this.dirty = true;
         }
+        long remoteRev = this.remoteBazaarAccessRevision.getAsLong();
+        if (remoteRev != this.renderedRemoteAccessRevision) {
+            this.renderedRemoteAccessRevision = remoteRev;
+            this.dirty = true;
+        }
         if (this.renderedHeaderIndexRevision != this.market.indexChanges().revision()) {
             this.dirty = true;
         }
@@ -556,7 +659,8 @@ public final class ItemInfoScreen extends UiScreen {
             this.mountActiveBody();
         }
 
-        this.refreshHeader(data.target(), showBazaar);
+        this.refreshHeader(data.target());
+        this.updateHeaderActions(data.target(), showBazaar);
         if (showBazaar) {
             this.quotes.update(data.live().orElse(null), this.session.sellAllowedForTarget(), this.innerWidth < 460);
         }
@@ -615,19 +719,59 @@ public final class ItemInfoScreen extends UiScreen {
             metadata, tax, this.innerWidth);
     }
 
-    private void updateAlertShortcutVisibility(@Nullable ItemInfoTarget target, boolean showBazaar) {
-        if (this.alertShortcutButton == null) {
-            return;
-        }
-        this.alertShortcutButton.visible(!this.searching
-            && showBazaar
-            && this.openAlert != null
-            && target != null
-            && target.bazaarProduct() != null
-            && this.market.resolveIndexedProduct(target.bazaarProduct()).isPresent());
+    enum OpenBazaarState {
+        Hidden,
+        DisabledNoCookie,
+        Enabled
     }
 
-    private void refreshHeader(@Nullable ItemInfoTarget target, boolean showBazaar) {
+    static OpenBazaarState openBazaarState(
+        boolean searching,
+        boolean showBazaar,
+        boolean inSkyBlock,
+        @Nullable String resolvedProductId,
+        boolean openedFromBazaar,
+        @Nullable String openedBazaarProductId,
+        boolean remoteBazaarAccess
+    ) {
+        if (searching
+            || !showBazaar
+            || !inSkyBlock
+            || resolvedProductId == null
+            || (openedFromBazaar && resolvedProductId.equals(openedBazaarProductId))) {
+            return OpenBazaarState.Hidden;
+        }
+        return remoteBazaarAccess ? OpenBazaarState.Enabled : OpenBazaarState.DisabledNoCookie;
+    }
+
+    private void updateHeaderActions(@Nullable ItemInfoTarget target, boolean showBazaar) {
+        Optional<IndexedProduct> resolved = target != null && target.bazaarProduct() != null
+            ? this.market.resolveIndexedProduct(target.bazaarProduct())
+            : Optional.empty();
+        if (this.alertShortcutButton != null) {
+            this.alertShortcutButton.visible(!this.searching
+                && showBazaar
+                && this.openAlert != null
+                && resolved.isPresent());
+        }
+        if (this.openBazaarButton != null) {
+            var state = openBazaarState(
+                this.searching,
+                showBazaar,
+                this.inSkyBlock.getAsBoolean(),
+                resolved.map(IndexedProduct::productId).orElse(null),
+                this.openedFromBazaar,
+                this.openedBazaarProductId,
+                this.remoteBazaarAccess.getAsBoolean());
+            this.openBazaarButton.visible(state != OpenBazaarState.Hidden);
+            this.openBazaarButton.active(state == OpenBazaarState.Enabled);
+            this.openBazaarButton.tooltip(Component.literal(state == OpenBazaarState.DisabledNoCookie
+                ? "Requires an active Booster Cookie to open via /bz."
+                : "Open in Bazaar"));
+        }
+    }
+
+    private void refreshHeader(@Nullable ItemInfoTarget target) {
         long indexRev = this.market.indexChanges().revision();
         if (this.headerTitleSlot == null
             || (this.headerRendered
@@ -638,7 +782,6 @@ public final class ItemInfoScreen extends UiScreen {
         this.headerRendered = true;
         this.renderedHeaderTarget = target;
         this.renderedHeaderIndexRevision = indexRev;
-        this.updateAlertShortcutVisibility(target, showBazaar);
         this.headerTitleSlot.clearChildren();
         if (target != null) {
             Optional<ItemStack> iconStack = target.bazaarProduct() != null
