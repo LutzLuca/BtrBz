@@ -45,7 +45,7 @@ class DataCommandTest {
 
         Assertions.assertTrue(text.startsWith("[BtrBz] Local data"));
         Assertions.assertTrue(text.contains("Bazaar catalog  1,917 products"));
-        Assertions.assertTrue(text.contains("NEU index  2,749 crafts · 124 Forge · 1,112 shops"));
+        Assertions.assertTrue(text.contains("NEU index  2,749 crafts · 124 Forge · 1,112 NPC offers"));
         Assertions.assertTrue(text.contains("Hypixel NPC items  5,962 items · 2,435 sell prices"));
         Assertions.assertFalse(text.contains("running="));
         Assertions.assertFalse(text.contains("stale="));

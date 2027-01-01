@@ -301,6 +301,16 @@ final class WidgetHostTest {
         Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
         Assertions.assertEquals(0, harness.saveCalls.get());
 
+        var altSuperClick = new MouseButtonEvent(
+            startX, startY,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT | InputConstants.MOD_SUPER));
+        harness.host.mouseClicked(altSuperClick, false);
+        harness.host.mouseDragged(
+            new MouseButtonEvent(startX + 40, startY + 25, altSuperClick.buttonInfo()), 40, 25);
+        harness.host.mouseReleased(new MouseButtonEvent(startX + 40, startY + 25, altSuperClick.buttonInfo()));
+        Assertions.assertEquals(initialPlacement, harness.stateStore.placement(harness.definition, "default"));
+        Assertions.assertEquals(0, harness.saveCalls.get());
+
         // Stationary Alt-click does not persist a redundant placement save.
         var altClick = new MouseButtonEvent(
             startX, startY, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
@@ -309,15 +319,30 @@ final class WidgetHostTest {
         Assertions.assertEquals(initialPlacement, harness.definition.frame().placements.get("default"));
         Assertions.assertEquals(0, harness.saveCalls.get());
 
-        // Moving past threshold commits and saves placement.
+        // Single-frame fast drag (press and release at a different point with no intervening drag event) commits.
         Assertions.assertTrue(harness.host.mouseClicked(altClick, false));
-        var moved = new MouseButtonEvent(
+        var fastRelease = new MouseButtonEvent(
             startX + 40, startY + 25,
             new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
-        Assertions.assertTrue(harness.host.mouseDragged(moved, 40, 25));
-        Assertions.assertTrue(harness.host.mouseReleased(moved));
-        Assertions.assertNotEquals(initialPlacement, harness.definition.frame().placements.get("default"));
+        Assertions.assertTrue(harness.host.mouseReleased(fastRelease));
+        var afterFastDrag = harness.definition.frame().placements.get("default");
+        Assertions.assertNotEquals(initialPlacement, afterFastDrag);
         Assertions.assertEquals(1, harness.saveCalls.get());
+
+        // Moving via mouseDragged also commits and saves placement.
+        harness.host.prepareFrame(canvas, options, null);
+        var movedStart = harness.host.prepareFrame(canvas, options, null).getFirst();
+        var secondClick = new MouseButtonEvent(
+            movedStart.bounds().x() + 10, movedStart.bounds().y() + 10,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseClicked(secondClick, false));
+        var moved = new MouseButtonEvent(
+            secondClick.x() + 20, secondClick.y() + 15,
+            new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_ALT));
+        Assertions.assertTrue(harness.host.mouseDragged(moved, 20, 15));
+        Assertions.assertTrue(harness.host.mouseReleased(moved));
+        Assertions.assertNotEquals(afterFastDrag, harness.definition.frame().placements.get("default"));
+        Assertions.assertEquals(2, harness.saveCalls.get());
     }
 
     @Test

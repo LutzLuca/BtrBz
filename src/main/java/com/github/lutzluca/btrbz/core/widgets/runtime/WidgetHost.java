@@ -322,7 +322,7 @@ public final class WidgetHost {
                 this.cancelledDragButtons.remove(click.button());
                 return true;
             }
-            boolean moved = this.runtimePlacementDrag.hasMoved();
+            boolean moved = this.runtimePlacementDrag.hasMovedTo(click.x(), click.y());
             if (moved) {
                 this.commitRuntimePlacement(click.x(), click.y());
             } else {
@@ -506,7 +506,8 @@ public final class WidgetHost {
             && click.button() == InputConstants.MOUSE_BUTTON_LEFT
             && click.hasAltDown()
             && !click.hasControlDown()
-            && !click.hasShiftDown();
+            && !click.hasShiftDown()
+            && (click.modifiers() & InputConstants.MOD_SUPER) == 0;
     }
 
     private void previewRuntimePlacement(double mouseX, double mouseY) {

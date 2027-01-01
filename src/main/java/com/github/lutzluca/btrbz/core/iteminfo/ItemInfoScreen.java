@@ -562,7 +562,16 @@ public final class ItemInfoScreen extends UiScreen {
         if (this.openedFromBazaar && product.productId().equals(this.openedBazaarProductId)) {
             return;
         }
-        GameUtils.setScreen(null);
+        var player = Minecraft.getInstance().player;
+        if (this.parent instanceof AbstractContainerScreen<?> container
+            && player != null
+            && player.containerMenu == container.getMenu()
+            && player.containerMenu != player.inventoryMenu) {
+            player.closeContainer();
+        }
+        if (GameUtils.screen() == this) {
+            GameUtils.setScreen(null);
+        }
         GameUtils.runCommand("bz " + product.strippedName());
     }
 

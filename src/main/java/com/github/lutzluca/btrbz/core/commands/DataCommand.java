@@ -149,7 +149,8 @@ public final class DataCommand {
             .append(Component.literal(" · ").withStyle(UiStyles.muted()))
             .append(Component.literal(formatCount(neu.forgeRecipeCount()) + " Forge").withStyle(UiStyles.primary()))
             .append(Component.literal(" · ").withStyle(UiStyles.muted()))
-            .append(Component.literal(formatCount(neu.npcShopOfferCount()) + " shops").withStyle(UiStyles.primary()));
+            .append(Component.literal(formatCount(neu.npcShopOfferCount()) + " NPC offers")
+                .withStyle(UiStyles.primary()));
         if (neu.refreshInFlight()) {
             neuLine.append(Component.literal(" · refreshing").withStyle(UiStyles.muted()));
         }

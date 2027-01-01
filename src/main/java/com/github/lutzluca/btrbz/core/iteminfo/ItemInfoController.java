@@ -284,7 +284,7 @@ public final class ItemInfoController implements AutoCloseable {
         if (target != null) {
             this.session.selectTarget(target);
         }
-        boolean openedFromBazaar = ScreenTracker.inBazaar();
+        boolean openedFromBazaar = ScreenTracker.get().getCurrInfo().inBazaar();
         var openedProduct = openedFromBazaar ? this.productContext.openedProduct() : null;
         String openedBazaarProductId = openedProduct != null ? openedProduct.productId() : null;
         GameUtils.setScreen(new ItemInfoScreen(

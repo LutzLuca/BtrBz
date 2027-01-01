@@ -222,13 +222,14 @@ final class OrderBookRow extends UiNode {
         int quantityX = this.columns.quantityTextX(side, this.quantityWidth);
         int ordersX = this.columns.ordersTextX(side, this.ordersWidth);
         int depthX = this.columns.totalTextX(side, this.depthWidth);
-        int middleY = this.y + (this.height - font.lineHeight) / 2;
+        int glyphHeight = Math.max(1, font.lineHeight - 2);
+        int middleY = this.y + (this.height - glyphHeight) / 2;
         int priceColor = this.priceColor(side);
         this.text.begin();
         this.text.draw(graphics, font, this.price, this.x + priceX, middleY, priceColor, false);
         if (hovered && this.overPrice(mouseX - this.x)) {
-            graphics.fill(this.x + priceX, middleY + font.lineHeight,
-                this.x + priceX + this.priceWidth, middleY + font.lineHeight + 1,
+            graphics.fill(this.x + priceX, middleY + glyphHeight + 1,
+                this.x + priceX + this.priceWidth, middleY + glyphHeight + 2,
                 priceColor);
         }
         this.text.draw(graphics, font, this.quantity, this.x + quantityX, middleY,

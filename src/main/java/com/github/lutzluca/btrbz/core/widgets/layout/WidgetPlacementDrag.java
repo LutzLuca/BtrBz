@@ -127,18 +127,22 @@ public final class WidgetPlacementDrag {
 
     /** Updates a transient in-memory preview without mutating persisted widget config. */
     public void preview(WidgetStateStore stateStore, double mouseX, double mouseY) {
-        if (!this.moved && (Double.isNaN(this.startPointerX)
-            || Math.abs(mouseX - this.startPointerX) > 0.5
-            || Math.abs(mouseY - this.startPointerY) > 0.5)) {
-            this.moved = true;
-        }
-        if (!this.moved) {
+        if (!this.hasMovedTo(mouseX, mouseY)) {
             return;
         }
         this.previewAt(stateStore, this.rawScreenX(mouseX), this.rawScreenY(mouseY));
     }
 
     public boolean hasMoved() {
+        return this.moved;
+    }
+
+    public boolean hasMovedTo(double mouseX, double mouseY) {
+        if (!this.moved && (Double.isNaN(this.startPointerX)
+            || Math.abs(mouseX - this.startPointerX) > 0.5
+            || Math.abs(mouseY - this.startPointerY) > 0.5)) {
+            this.moved = true;
+        }
         return this.moved;
     }
 
