@@ -287,7 +287,36 @@ class ItemInfoSessionTest {
             DepthQuote.Side.InstantBuy,
             250,
             1.125).orElseThrow();
-        String exhaustedShortfall = DepthQuotePanel.formatShortfallLine(exhaustedDepth).getString();
+        var exhaustedShortfall = DepthQuotePanel.formatShortfallLine(exhaustedDepth).getString();
         Assertions.assertTrue(exhaustedShortfall.contains("only 100x available"), exhaustedShortfall);
+    }
+
+    @Test
+    void gatesItemInfoOpenBazaarButtonAcrossContextAndCookieStates() {
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Enabled,
+            ItemInfoScreen.openBazaarState(false, true, true, "DIAMOND", false, null, true));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.DisabledNoCookie,
+            ItemInfoScreen.openBazaarState(false, true, true, "DIAMOND", false, null, false));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Hidden,
+            ItemInfoScreen.openBazaarState(true, true, true, "DIAMOND", false, null, true));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Hidden,
+            ItemInfoScreen.openBazaarState(false, false, true, "DIAMOND", false, null, true));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Hidden,
+            ItemInfoScreen.openBazaarState(false, true, false, "DIAMOND", false, null, true));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Hidden,
+            ItemInfoScreen.openBazaarState(false, true, true, null, false, null, true));
+        // Already viewing the same product in Bazaar hides the shortcut; a different product keeps it.
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Hidden,
+            ItemInfoScreen.openBazaarState(false, true, true, "DIAMOND", true, "DIAMOND", true));
+        Assertions.assertEquals(
+            ItemInfoScreen.OpenBazaarState.Enabled,
+            ItemInfoScreen.openBazaarState(false, true, true, "GOLD_INGOT", true, "DIAMOND", true));
     }
 }

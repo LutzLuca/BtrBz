@@ -89,6 +89,11 @@ public final class ItemInfoPreviewFixtures {
             }
 
             @Override
+            public Optional<IndexedProduct> resolveIndexedProduct(ProductIdentity identity) {
+                return Optional.of(DIAMOND_BLOCK);
+            }
+
+            @Override
             public List<IndexedProduct> searchIndexedProducts(String query, int limit) {
                 return List.of(DIAMOND_BLOCK);
             }
