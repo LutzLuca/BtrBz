@@ -20,13 +20,16 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiSurface;
 import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
+import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetConfig.BookmarkedProduct;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsComponent;
+import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsData;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.utils.GameUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -37,6 +40,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Clean, stable side-by-side manager for per-profile Bazaar settings and shared defaults. */
 public final class ProfileManagementScreen extends UiScreen {
+    private static final String SHARED_SOURCE_KEY = "__shared__";
     private static final String LEGACY_SOURCE_KEY = "__legacy__";
     private static final int ROW_HEIGHT = 20;
     private static final int SETTING_COL_WIDTH = 98;
@@ -131,7 +135,7 @@ public final class ProfileManagementScreen extends UiScreen {
         } else if (this.pendingParentModeEdit || this.pendingParentTaxEdit) {
             card.child(new UiWrappedLabel(
                 Component.literal("Unsaved Profile Mode or Tax changes are waiting in Settings. "
-                    + "Save Changes there first, or use Reset or Copy below to replace them."),
+                    + "Save Changes there first, or use Reset or Apply below to replace them."),
                 colors.warning()));
         }
 
@@ -139,14 +143,24 @@ public final class ProfileManagementScreen extends UiScreen {
 
         var body = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(8);
 
+        List<CompareSource> compareSources = activeProfileId != null
+            ? this.buildCompareSources(activeProfileId)
+            : List.of();
+        CompareSource selectedSource = activeProfileId != null
+            ? this.resolveSelectedSource(compareSources)
+            : null;
+        if (selectedSource != null) {
+            this.selectedSourceKey = selectedSource.key();
+        }
+
         if (this.profileConfig.shouldPromptLegacyImport()) {
             body.child(this.buildLegacyBanner(activeProfileId, writable));
         }
 
-        body.child(this.buildSettingsCard(activeProfileId, writable));
+        body.child(this.buildSettingsCard(activeProfileId, writable, selectedSource));
 
-        if (activeProfileId != null && writable) {
-            body.child(this.buildQuickActionsCard(activeProfileId));
+        if (activeProfileId != null && writable && selectedSource != null) {
+            body.child(this.buildQuickActionsCard(activeProfileId, compareSources, selectedSource));
         }
 
         this.scroller = new UiScrollView(UiSizing.fill(100), UiSizing.expand(100), body)
@@ -246,27 +260,27 @@ public final class ProfileManagementScreen extends UiScreen {
         if (activeProfileId != null && writable) {
             String label = this.profileConfig.displayLabel(activeProfileId);
             var applyBtn = UiKitButton.primary("Apply to " + label, () -> {
-                if (this.profileConfig.scope().equals(this.capturedScope)
-                    && this.profileConfig.importLegacyToProfile(activeProfileId)) {
-                    this.pendingConfirm = PendingConfirm.None;
-                    this.pendingParentModeEdit = false;
-                    this.pendingParentTaxEdit = false;
-                    this.feedback = "Applied previous settings to " + label
-                        + ". Backup stays available under Copy below.";
-                    this.onDomainMutated.accept(null);
-                    this.rebuild();
+                if (this.profileConfig.scope().equals(this.capturedScope)) {
+                    var importedDomains = this.profileConfig.legacyDomains();
+                    if (this.profileConfig.importLegacyToProfile(activeProfileId)) {
+                        this.pendingConfirm = PendingConfirm.None;
+                        this.notifyDomainsMutated(importedDomains);
+                        this.feedback = "Applied previous settings to " + label
+                            + ". Backup stays available under Compare with below.";
+                        this.rebuild();
+                    }
                 }
             });
             applyBtn.horizontalSizing(UiSizing.expand(100));
             applyBtn.tooltip(WidgetTooltips.wrapped(
                 "Apply your previous bookmarks, presets, and settings to " + label
-                    + ". The backup stays available under Copy settings if you need it again."));
+                    + ". The backup stays available under Compare with if you need it again."));
             actions.child(applyBtn);
         }
 
         var dismissBtn = UiKitButton.subtle("Dismiss", () -> {
             if (this.profileConfig.dismissLegacyPrompt()) {
-                this.feedback = "Reminder dismissed. Backup stays available under Copy settings below.";
+                this.feedback = "Reminder dismissed. Backup stays available under Compare with below.";
                 this.rebuild();
             }
         });
@@ -278,7 +292,11 @@ public final class ProfileManagementScreen extends UiScreen {
         return banner;
     }
 
-    private UiNode buildSettingsCard(@Nullable UUID activeProfileId, boolean writable) {
+    private UiNode buildSettingsCard(
+        @Nullable UUID activeProfileId,
+        boolean writable,
+        @Nullable CompareSource comparison
+    ) {
         var colors = UiTokens.colors();
         var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
             .padding(UiInsets.of(8))
@@ -363,9 +381,14 @@ public final class ProfileManagementScreen extends UiScreen {
             profileCol.horizontalSizing(UiSizing.expand(50));
             colHeader.child(profileCol);
 
-            var sharedCol = new UiLabel(Component.literal("Shared defaults"), colors.textMuted());
-            sharedCol.horizontalSizing(UiSizing.expand(50));
-            colHeader.child(sharedCol);
+            String compareHeading = comparison != null ? comparison.label() : "Shared defaults";
+            var compareCol = new UiLabel(
+                Component.literal(compareHeading),
+                comparison != null && comparison.kind() != SourceKind.SharedDefaults
+                    ? colors.accent()
+                    : colors.textMuted());
+            compareCol.horizontalSizing(UiSizing.expand(50));
+            colHeader.child(compareCol);
 
             var actionSpacer = UiFlow.horizontal(UiSizing.fixed(RESET_COL_WIDTH), UiSizing.fixed(1));
             colHeader.child(actionSpacer);
@@ -403,13 +426,9 @@ public final class ProfileManagementScreen extends UiScreen {
                     this.detailTooltip(domain, activeProfileId, custom)));
                 row.child(profileVal);
 
-                var sharedVal = new UiLabel(
-                    Component.literal(this.summarizeDomain(domain, null)),
-                    colors.textSecondary());
-                sharedVal.horizontalSizing(UiSizing.expand(50));
-                sharedVal.tooltip(WidgetTooltips.wrapped(
-                    this.detailTooltip(domain, null, false)));
-                row.child(sharedVal);
+                var compareVal = this.buildComparisonCell(domain, comparison);
+                compareVal.horizontalSizing(UiSizing.expand(50));
+                row.child(compareVal);
 
                 var resetBtn = UiKitButton.subtle("Reset", () -> {
                     if (this.profileConfig.scope().equals(this.capturedScope)) {
@@ -430,7 +449,7 @@ public final class ProfileManagementScreen extends UiScreen {
                 resetBtn.sizing(UiSizing.fixed(RESET_COL_WIDTH), UiSizing.fixed(ROW_HEIGHT));
                 resetBtn.active(canReset && writable);
                 resetBtn.tooltip(WidgetTooltips.wrapped(custom
-                    ? "Reset " + domain.label() + " to follow the shared default ("
+                    ? "Reset " + domain.label() + " to follow shared defaults ("
                         + this.summarizeDomain(domain, null) + ")."
                     : pendingDomainEdit
                         ? "Discard unsaved " + domain.label() + " edit in Settings and keep following shared defaults."
@@ -451,7 +470,11 @@ public final class ProfileManagementScreen extends UiScreen {
         return card;
     }
 
-    private UiNode buildQuickActionsCard(UUID activeProfileId) {
+    private UiNode buildQuickActionsCard(
+        UUID activeProfileId,
+        List<CompareSource> sources,
+        CompareSource selected
+    ) {
         var colors = UiTokens.colors();
         String activeLabel = this.profileConfig.displayLabel(activeProfileId);
         var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
@@ -463,73 +486,79 @@ public final class ProfileManagementScreen extends UiScreen {
             Component.literal("Actions").withStyle(UiStyles.heading()),
             colors.textPrimary()));
 
-        var sources = this.buildCopySources(activeProfileId);
-        if (!sources.isEmpty()) {
-            var selected = this.resolveSelectedSource(sources);
-            this.selectedSourceKey = selected.key();
+        var compareRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(ROW_HEIGHT))
+            .verticalAlignment(UiAlign.Vertical.CENTER)
+            .gap(6);
 
-            var copyRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(ROW_HEIGHT))
-                .verticalAlignment(UiAlign.Vertical.CENTER)
-                .gap(6);
+        var compareLabel = new UiLabel(Component.literal("Compare with"), colors.textSecondary());
+        compareLabel.horizontalSizing(UiSizing.fixed(78));
+        compareRow.child(compareLabel);
 
-            var copyLabel = new UiLabel(Component.literal("Copy from"), colors.textSecondary());
-            copyLabel.horizontalSizing(UiSizing.fixed(72));
-            copyRow.child(copyLabel);
-
-            Runnable cycleSource = () -> {
-                int idx = 0;
-                for (int i = 0; i < sources.size(); i++) {
-                    if (sources.get(i).key().equals(selected.key())) {
-                        idx = i;
-                        break;
-                    }
+        Runnable cycleSource = () -> {
+            int idx = 0;
+            for (int i = 0; i < sources.size(); i++) {
+                if (sources.get(i).key().equals(selected.key())) {
+                    idx = i;
+                    break;
                 }
-                this.selectedSourceKey = sources.get((idx + 1) % sources.size()).key();
-                this.pendingConfirm = PendingConfirm.None;
+            }
+            this.selectedSourceKey = sources.get((idx + 1) % sources.size()).key();
+            this.pendingConfirm = PendingConfirm.None;
+            this.feedback = "";
+            this.rebuild();
+        };
+        var sourceBtn = sources.size() > 1
+            ? UiKitButton.textWithIcon(UiIcons.TRIANGLE_DOWN, 7, selected.label(), cycleSource)
+            : UiKitButton.text(selected.label(), cycleSource);
+        sourceBtn.horizontalSizing(UiSizing.expand(100));
+        sourceBtn.active(sources.size() > 1);
+        sourceBtn.tooltip(WidgetTooltips.wrapped(sources.size() > 1
+            ? "Switch the comparison column above between Shared defaults and other saved configs."
+            : "Join another SkyBlock profile to compare or apply settings from it."));
+        compareRow.child(sourceBtn);
+
+        boolean canApply = selected.kind() != SourceKind.SharedDefaults;
+        boolean confirmingApply = this.pendingConfirm == PendingConfirm.Apply;
+        var applyBtn = UiKitButton.primary(confirmingApply ? "Confirm" : "Apply", () -> {
+            if (!canApply || !this.profileConfig.scope().equals(this.capturedScope)) {
                 this.rebuild();
-            };
-            var sourceBtn = sources.size() > 1
-                ? UiKitButton.textWithIcon(UiIcons.TRIANGLE_DOWN, 7, selected.label(), cycleSource)
-                : UiKitButton.text(selected.label(), cycleSource);
-            sourceBtn.horizontalSizing(UiSizing.expand(100));
-            sourceBtn.active(sources.size() > 1);
-            sourceBtn.tooltip(WidgetTooltips.wrapped(this.sourcePreviewTooltip(selected)));
-            copyRow.child(sourceBtn);
-
-            boolean confirmingCopy = this.pendingConfirm == PendingConfirm.Copy;
-            var copyBtn = UiKitButton.primary(confirmingCopy ? "Confirm" : "Copy", () -> {
-                if (!this.profileConfig.scope().equals(this.capturedScope)) {
-                    this.rebuild();
-                    return;
-                }
-                if (!confirmingCopy) {
-                    this.pendingConfirm = PendingConfirm.Copy;
-                    this.feedback = "Click Confirm to copy all settings from " + selected.label()
-                        + " into " + activeLabel + ". Daily spending is never copied.";
-                    this.rebuild();
-                    return;
-                }
-                this.pendingConfirm = PendingConfirm.None;
-                boolean applied = selected.isLegacy()
-                    ? this.profileConfig.importLegacyToProfile(activeProfileId)
-                    : this.profileConfig.copyFromProfile(selected.profileId(), activeProfileId);
-                if (applied) {
-                    this.pendingParentModeEdit = false;
-                    this.pendingParentTaxEdit = false;
-                    this.feedback = "Copied settings from " + selected.label() + " into " + activeLabel + ".";
-                    this.onDomainMutated.accept(null);
-                }
+                return;
+            }
+            if (!confirmingApply) {
+                this.pendingConfirm = PendingConfirm.Apply;
+                this.feedback = selected.kind() == SourceKind.Legacy
+                    ? "Click Confirm to apply available settings from Previous Config to " + activeLabel
+                        + ". Missing domains stay unchanged."
+                    : "Click Confirm to apply all settings from " + selected.label() + " to " + activeLabel
+                        + " as custom overrides. Daily spending is never copied.";
                 this.rebuild();
-            });
-            copyBtn.tooltip(WidgetTooltips.wrapped(this.sourcePreviewTooltip(selected)));
-            copyRow.child(copyBtn);
+                return;
+            }
+            this.pendingConfirm = PendingConfirm.None;
+            if (selected.kind() == SourceKind.Legacy) {
+                var importedDomains = this.profileConfig.legacyDomains();
+                if (this.profileConfig.importLegacyToProfile(activeProfileId)) {
+                    this.notifyDomainsMutated(importedDomains);
+                    this.feedback = "Applied available settings from Previous Config to " + activeLabel + ".";
+                }
+            } else if (selected.profileId() != null
+                && this.profileConfig.copyFromProfile(selected.profileId(), activeProfileId)) {
+                this.pendingParentModeEdit = false;
+                this.pendingParentTaxEdit = false;
+                this.feedback = "Applied settings from " + selected.label() + " to " + activeLabel + ".";
+                this.onDomainMutated.accept(null);
+            }
+            this.rebuild();
+        });
+        applyBtn.active(canApply);
+        applyBtn.tooltip(WidgetTooltips.wrapped(canApply
+            ? (selected.kind() == SourceKind.Legacy
+                ? "Apply available values from Previous Config into " + activeLabel + "."
+                : "Apply all five values from " + selected.label() + " to " + activeLabel + " as custom overrides.")
+            : "Already comparing against shared defaults. Use Reset or Reset All above to follow shared defaults."));
+        compareRow.child(applyBtn);
 
-            card.child(copyRow);
-        } else {
-            card.child(new UiLabel(
-                Component.literal("Join another SkyBlock profile to copy settings between profiles."),
-                colors.textMuted()));
-        }
+        card.child(compareRow);
 
         // Save as Shared Defaults and Follow
         var defaultsRow = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(ROW_HEIGHT))
@@ -583,20 +612,22 @@ public final class ProfileManagementScreen extends UiScreen {
         return card;
     }
 
-    private List<CopySource> buildCopySources(UUID activeProfileId) {
-        var sources = new ArrayList<CopySource>();
+    private List<CompareSource> buildCompareSources(UUID activeProfileId) {
+        var sources = new ArrayList<CompareSource>();
+        sources.add(new CompareSource(SHARED_SOURCE_KEY, SourceKind.SharedDefaults, "Shared defaults", null));
         if (this.profileConfig.hasLegacyProfile()) {
-            sources.add(new CopySource(LEGACY_SOURCE_KEY, "Previous Config", null));
+            sources.add(new CompareSource(LEGACY_SOURCE_KEY, SourceKind.Legacy, "Previous Config", null));
         }
         for (var profile : this.profileConfig.knownProfiles()) {
             if (!profile.id().equals(activeProfileId)) {
-                sources.add(new CopySource(profile.id().toString(), profile.displayLabel(), profile.id()));
+                sources.add(new CompareSource(
+                    profile.id().toString(), SourceKind.Profile, profile.displayLabel(), profile.id()));
             }
         }
         return List.copyOf(sources);
     }
 
-    private CopySource resolveSelectedSource(List<CopySource> sources) {
+    private CompareSource resolveSelectedSource(List<CompareSource> sources) {
         if (this.selectedSourceKey != null) {
             for (var candidate : sources) {
                 if (candidate.key().equals(this.selectedSourceKey)) {
@@ -607,20 +638,89 @@ public final class ProfileManagementScreen extends UiScreen {
         return sources.getFirst();
     }
 
-    private String sourcePreviewTooltip(CopySource source) {
-        if (source.isLegacy()) {
-            String summary = this.profileConfig.legacySummary();
-            return summary.isBlank()
-                ? "Copy saved previous-version settings."
-                : "Previous Config: " + summary;
+    private UiLabel buildComparisonCell(Domain domain, @Nullable CompareSource comparison) {
+        var colors = UiTokens.colors();
+        if (comparison == null || comparison.kind() == SourceKind.SharedDefaults) {
+            var label = new UiLabel(
+                Component.literal(this.summarizeDomain(domain, null)),
+                colors.textSecondary());
+            label.tooltip(WidgetTooltips.wrapped(this.detailTooltip(domain, null, false)));
+            return label;
         }
-        UUID id = source.profileId();
-        return source.label() + ": "
-            + this.summarizeDomain(Domain.ProfileMode, id) + ", "
-            + this.summarizeDomain(Domain.Tax, id) + " tax, "
-            + this.summarizeDomain(Domain.DailyLimit, id) + " limit, "
-            + this.summarizeDomain(Domain.Bookmarks, id) + ", "
-            + this.summarizeDomain(Domain.OrderPresets, id) + ".";
+        if (comparison.kind() == SourceKind.Profile && comparison.profileId() != null) {
+            UUID sourceId = comparison.profileId();
+            var label = new UiLabel(
+                Component.literal(this.summarizeDomain(domain, sourceId)),
+                colors.textPrimary());
+            label.tooltip(WidgetTooltips.wrapped(
+                this.detailTooltipForOwner(domain, sourceId, comparison.label())));
+            return label;
+        }
+        // Legacy backup: show available domain value or "Unchanged"
+        String legacyText = this.summarizeLegacyDomain(domain);
+        if (legacyText == null) {
+            var unchanged = new UiLabel(Component.literal("Unchanged"), colors.textDisabled());
+            unchanged.tooltip(WidgetTooltips.wrapped(
+                "Not included in Previous Config. Current " + domain.label() + " stays unchanged."));
+            return unchanged;
+        }
+        var label = new UiLabel(Component.literal(legacyText), colors.textPrimary());
+        label.tooltip(WidgetTooltips.wrapped(this.legacyDetailTooltip(domain)));
+        return label;
+    }
+
+    private void notifyDomainsMutated(Set<Domain> domains) {
+        if (domains.contains(Domain.ProfileMode)) {
+            this.pendingParentModeEdit = false;
+            this.onDomainMutated.accept(Domain.ProfileMode);
+        }
+        if (domains.contains(Domain.Tax)) {
+            this.pendingParentTaxEdit = false;
+            this.onDomainMutated.accept(Domain.Tax);
+        }
+    }
+
+    private @Nullable String summarizeLegacyDomain(Domain domain) {
+        return switch (domain) {
+            case ProfileMode -> this.profileConfig.legacyProfileMode().map(pref -> pref.label()).orElse(null);
+            case Tax -> this.profileConfig.legacyTax().isPresent()
+                ? this.profileConfig.legacyTax().getAsDouble() + "%"
+                : null;
+            case DailyLimit -> this.profileConfig.legacyDailyLimit().isPresent()
+                ? BazaarWidgetViewData.formatCompact((double) this.profileConfig.legacyDailyLimit().getAsLong())
+                : null;
+            case Bookmarks -> this.profileConfig.legacyBookmarks()
+                .map(list -> list.size() + (list.size() == 1 ? " item" : " items"))
+                .orElse(null);
+            case OrderPresets -> this.profileConfig.legacyOrderPresets()
+                .map(data -> {
+                    int count = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes()).size();
+                    return count + (count == 1 ? " amount" : " amounts");
+                })
+                .orElse(null);
+        };
+    }
+
+    private String legacyDetailTooltip(Domain domain) {
+        return switch (domain) {
+            case ProfileMode -> "Previous Config: "
+                + this.profileConfig.legacyProfileMode().map(pref -> pref.label()).orElse("Unchanged");
+            case Tax -> "Previous Config: "
+                + (this.profileConfig.legacyTax().isPresent()
+                    ? this.profileConfig.legacyTax().getAsDouble() + "%"
+                    : "Unchanged");
+            case DailyLimit -> "Previous Config: "
+                + (this.profileConfig.legacyDailyLimit().isPresent()
+                    ? BazaarWidgetViewData.formatCompact((double) this.profileConfig.legacyDailyLimit().getAsLong())
+                        + " coins"
+                    : "Unchanged");
+            case Bookmarks -> this.profileConfig.legacyBookmarks()
+                .map(list -> formatBookmarksTooltip("Previous Config", list))
+                .orElse("Previous Config: Unchanged");
+            case OrderPresets -> this.profileConfig.legacyOrderPresets()
+                .map(data -> formatPresetsTooltip("Previous Config", data))
+                .orElse("Previous Config: Unchanged");
+        };
     }
 
     private String detailTooltip(Domain domain, @Nullable UUID profileId, boolean custom) {
@@ -629,48 +729,54 @@ public final class ProfileManagementScreen extends UiScreen {
             : custom
                 ? "Custom on " + this.profileConfig.displayLabel(profileId)
                 : "Following shared default";
+        return this.detailTooltipForOwner(domain, profileId, owner);
+    }
+
+    private String detailTooltipForOwner(Domain domain, @Nullable UUID profileId, String owner) {
         return switch (domain) {
             case ProfileMode -> owner + ": " + this.profileConfig.profileModeFor(profileId).label();
             case Tax -> owner + ": " + this.profileConfig.taxFor(profileId) + "%";
             case DailyLimit -> owner + ": "
                 + BazaarWidgetViewData.formatCompact((double) this.profileConfig.dailyLimitFor(profileId)) + " coins";
-            case Bookmarks -> {
-                var list = this.profileConfig.bookmarksFor(profileId);
-                if (list.isEmpty()) {
-                    yield owner + ": No bookmarks";
-                }
-                String names = list.stream()
-                    .limit(6)
-                    .map(entry -> entry.product().strippedName())
-                    .collect(Collectors.joining(", "));
-                String more = list.size() > 6 ? " +" + (list.size() - 6) + " more" : "";
-                yield owner + ": " + names + more;
-            }
-            case OrderPresets -> {
-                var data = this.profileConfig.orderPresetsFor(profileId);
-                var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes());
-                int groups = data.safeSets().size();
-                if (volumes.isEmpty() && groups == 0) {
-                    yield owner + ": No fixed amounts (Max and Clipboard only)";
-                }
-                String defaultsText = volumes.isEmpty()
-                    ? "No default amounts"
-                    : volumes.stream()
-                        .map(BazaarWidgetViewData::formatInt)
-                        .collect(Collectors.joining(", "));
-                if (groups == 0) {
-                    yield owner + ": " + defaultsText;
-                }
-                String groupNames = data.safeSets().values().stream()
-                    .filter(Objects::nonNull)
-                    .limit(4)
-                    .map(set -> set.name())
-                    .collect(Collectors.joining(", "));
-                String more = groups > 4 ? " +" + (groups - 4) + " more" : "";
-                yield owner + ": " + defaultsText + " (" + groups
-                    + (groups == 1 ? " group: " : " groups: ") + groupNames + more + ")";
-            }
+            case Bookmarks -> formatBookmarksTooltip(owner, this.profileConfig.bookmarksFor(profileId));
+            case OrderPresets -> formatPresetsTooltip(owner, this.profileConfig.orderPresetsFor(profileId));
         };
+    }
+
+    private static String formatBookmarksTooltip(String owner, List<BookmarkedProduct> list) {
+        if (list.isEmpty()) {
+            return owner + ": No bookmarks";
+        }
+        String names = list.stream()
+            .limit(6)
+            .map(entry -> entry.product().strippedName())
+            .collect(Collectors.joining(", "));
+        String more = list.size() > 6 ? " +" + (list.size() - 6) + " more" : "";
+        return owner + ": " + names + more;
+    }
+
+    private static String formatPresetsTooltip(String owner, OrderPresetsData data) {
+        var volumes = OrderPresetsComponent.normalizeConfiguredVolumes(data.volumes());
+        int groups = data.safeSets().size();
+        if (volumes.isEmpty() && groups == 0) {
+            return owner + ": No fixed amounts (Max and Clipboard only)";
+        }
+        String defaultsText = volumes.isEmpty()
+            ? "No default amounts"
+            : volumes.stream()
+                .map(BazaarWidgetViewData::formatInt)
+                .collect(Collectors.joining(", "));
+        if (groups == 0) {
+            return owner + ": " + defaultsText;
+        }
+        String groupNames = data.safeSets().values().stream()
+            .filter(Objects::nonNull)
+            .limit(4)
+            .map(set -> set.name())
+            .collect(Collectors.joining(", "));
+        String more = groups > 4 ? " +" + (groups - 4) + " more" : "";
+        return owner + ": " + defaultsText + " (" + groups
+            + (groups == 1 ? " group: " : " groups: ") + groupNames + more + ")";
     }
 
     private void rebuild() {
@@ -710,13 +816,15 @@ public final class ProfileManagementScreen extends UiScreen {
     private enum PendingConfirm {
         None,
         ResetAll,
-        Copy,
+        Apply,
         SaveDefaults
     }
 
-    private record CopySource(String key, String label, @Nullable UUID profileId) {
-        boolean isLegacy() {
-            return this.profileId == null;
-        }
+    private enum SourceKind {
+        SharedDefaults,
+        Profile,
+        Legacy
     }
+
+    private record CompareSource(String key, SourceKind kind, String label, @Nullable UUID profileId) {}
 }

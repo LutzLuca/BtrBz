@@ -8,12 +8,16 @@ import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -441,15 +445,68 @@ public final class ProfileConfig {
     }
 
     public boolean hasLegacyProfile() {
-        var legacy = this.configSupplier.get().legacyProfile;
-        if (legacy == null) {
-            return false;
+        return !this.legacyDomains().isEmpty();
+    }
+
+    public Set<Domain> legacyDomains() {
+        var domains = EnumSet.noneOf(Domain.class);
+        if (this.legacyProfileMode().isPresent()) {
+            domains.add(Domain.ProfileMode);
         }
-        return legacy.profileMode != null
-            || (legacy.tax != null && Double.isFinite(legacy.tax) && legacy.tax >= 0.0)
-            || (legacy.dailyLimit != null && legacy.dailyLimit > 0L)
-            || (legacy.bookmarks != null && !legacy.bookmarks.isEmpty())
-            || (legacy.orderPresets != null && !legacy.orderPresets.volumes().isEmpty());
+        if (this.legacyTax().isPresent()) {
+            domains.add(Domain.Tax);
+        }
+        if (this.legacyDailyLimit().isPresent()) {
+            domains.add(Domain.DailyLimit);
+        }
+        if (this.legacyBookmarks().isPresent()) {
+            domains.add(Domain.Bookmarks);
+        }
+        if (this.legacyOrderPresets().isPresent()) {
+            domains.add(Domain.OrderPresets);
+        }
+        return Set.copyOf(domains);
+    }
+
+    public Optional<ProfileMode.Preference> legacyProfileMode() {
+        var legacy = this.configSupplier.get().legacyProfile;
+        return legacy == null ? Optional.empty() : Optional.ofNullable(legacy.profileMode);
+    }
+
+    public OptionalDouble legacyTax() {
+        var legacy = this.configSupplier.get().legacyProfile;
+        if (legacy == null || legacy.tax == null || !Double.isFinite(legacy.tax) || legacy.tax < 0.0) {
+            return OptionalDouble.empty();
+        }
+        return OptionalDouble.of(legacy.tax);
+    }
+
+    public OptionalLong legacyDailyLimit() {
+        var legacy = this.configSupplier.get().legacyProfile;
+        if (legacy == null || legacy.dailyLimit == null || legacy.dailyLimit <= 0L) {
+            return OptionalLong.empty();
+        }
+        return OptionalLong.of(legacy.dailyLimit);
+    }
+
+    public Optional<List<BookmarkedProduct>> legacyBookmarks() {
+        var legacy = this.configSupplier.get().legacyProfile;
+        if (legacy == null || legacy.bookmarks == null || legacy.bookmarks.isEmpty()) {
+            return Optional.empty();
+        }
+        var copied = copyNonNullBookmarks(legacy.bookmarks);
+        return copied.isEmpty() ? Optional.empty() : Optional.of(List.copyOf(copied));
+    }
+
+    public Optional<OrderPresetsData> legacyOrderPresets() {
+        var legacy = this.configSupplier.get().legacyProfile;
+        if (legacy == null || legacy.orderPresets == null || legacy.orderPresets.volumes().isEmpty()) {
+            return Optional.empty();
+        }
+        var filtered = legacy.orderPresets.volumes().stream()
+            .filter(Objects::nonNull)
+            .toList();
+        return filtered.isEmpty() ? Optional.empty() : Optional.of(new OrderPresetsData(filtered));
     }
 
     public boolean shouldPromptLegacyImport() {

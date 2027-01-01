@@ -304,6 +304,12 @@ class LegacyProfileConfigMigratorTest {
         Assertions.assertTrue(store.load());
         var profileConfig = new ProfileConfig(store::config, store::save);
         profileConfig.updateScope(new ProfileConfig.Scope.Verified(PROFILE_A), "Papaya");
+        Assertions.assertEquals(
+            java.util.Set.of(ProfileConfig.Domain.OrderPresets),
+            profileConfig.legacyDomains());
+        Assertions.assertTrue(profileConfig.legacyTax().isEmpty());
+        Assertions.assertTrue(profileConfig.legacyProfileMode().isEmpty());
+        Assertions.assertEquals(List.of(64, 1024), profileConfig.legacyOrderPresets().orElseThrow().volumes());
         Assertions.assertTrue(profileConfig.importLegacyToProfile(PROFILE_A));
         Assertions.assertEquals(List.of(64, 1024), profileConfig.effectiveOrderPresets().volumes());
     }
