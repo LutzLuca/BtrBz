@@ -48,6 +48,8 @@ public class Notifier {
     }
 
     public static MutableComponent prefix() {
-        return Component.literal("[BtrBz] ").withStyle(UiStyles.modLabel());
+        return Component.empty()
+            .withStyle(UiStyles.primary())
+            .append(Component.literal("[BtrBz] ").withStyle(UiStyles.modPrefix()));
     }
 }

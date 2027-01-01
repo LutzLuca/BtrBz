@@ -188,10 +188,10 @@ public class ConfigScreen {
                 ConfigUi.text(
                     "Choose whether BtrBz auto-detects Normal and Ironman profiles or uses a manual selection."),
                 ConfigUi.text(
-                    "Ironman hides inaccessible Bazaar features while keeping Booster Cookies and NPC sell "
-                        + "prices active."),
+                    "Ironman hides inaccessible Bazaar features while Booster Cookies are still tracked and "
+                        + "NPC sell prices are still displayed."),
                 ConfigUi.note("Active scope: " + this.profileConfig.scopeDescription()
-                    + ". You can also switch with /btrbz profile mode <auto|normal|ironman>."))))
+                    + ". You can also switch with /btrbz profile mode <auto | normal | ironman>."))))
             .available(writable)
             .binding(
                 ProfileMode.Preference.Auto,
@@ -213,7 +213,7 @@ public class ConfigScreen {
                     "Bazaar sell tax rate used for profit calculations and daily limit estimates, "
                         + "matching your Bazaar Flipper level in the Community Shop."),
                 ConfigUi.note("Active scope: " + this.profileConfig.scopeDescription()
-                    + ". You can also use /btrbz tax set <1.0|1.125|1.25>."))))
+                    + ". You can also use /btrbz tax set <1.0 | 1.125 | 1.25>."))))
             .available(writable)
             .binding(
                 TaxRateTier.Flipper1,
@@ -303,22 +303,19 @@ public class ConfigScreen {
                     - NPC Sell Price tooltips
                     - Essence Cost estimates"""),
                 ConfigUi.note(
-                    "May interfere with other mods and produce duplicate price lines in tooltips. "
-                        + "Click Save Changes to persist."))))
+                    "May interfere with other mods and produce duplicate price lines in tooltips."))))
             .action((_, _) -> ConfigPresets.applyFullPresetPending(productInfoOptions))
             .build();
 
-        var companionPreset = ButtonOption.createBuilder()
-            .name(Component.literal("Companion Mode (Hide BtrBz Price Tooltips)"))
+        var hidePriceTooltipsPreset = ButtonOption.createBuilder()
+            .name(Component.literal("Hide BtrBz Price Tooltips"))
             .text(Component.literal("Apply"))
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Optional preset if you prefer keeping item tooltip prices from another mod. "
-                        + "Turns off BtrBz's Bazaar price, NPC sell price, and essence cost tooltip lines."),
-                ConfigUi.text(
-                    "Item Info (I), order tracking, alerts, order protection, and widgets stay untouched."),
-                ConfigUi.note("Updates pending Product Information toggles. Click Save Changes to persist."))))
-            .action((_, _) -> ConfigPresets.applyCompanionPresetPending(productInfoOptions))
+            .description(ConfigUi.createDescription(() -> ConfigUi.text("""
+                Use another mod for item prices. Hides:
+                - Bazaar Buy & Sell Price tooltips
+                - NPC Sell Price tooltips
+                - Essence Cost estimates""")))
+            .action((_, _) -> ConfigPresets.applyHidePriceTooltipsPresetPending(productInfoOptions))
             .build();
 
         return OptionGroup
@@ -326,7 +323,7 @@ public class ConfigScreen {
             .name(Component.literal("Setup Presets"))
             .description(ConfigUi.createDescription(
                 "Switch between BtrBz's unified tooltips or hiding BtrBz price lines alongside other mods."))
-            .options(List.of(fullPreset, companionPreset))
+            .options(List.of(fullPreset, hidePriceTooltipsPreset))
             .build();
     }
 

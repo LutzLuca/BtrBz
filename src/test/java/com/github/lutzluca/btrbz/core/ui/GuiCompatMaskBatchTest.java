@@ -50,6 +50,8 @@ class GuiCompatMaskBatchTest {
         Assertions.assertSame(UiStyles.heading(), UiStyles.key());
         Assertions.assertSame(UiStyles.action(), UiStyles.action());
         Assertions.assertSame(UiStyles.action(), UiStyles.modLabel());
+        Assertions.assertSame(UiStyles.modPrefix(), UiStyles.modPrefix());
+        Assertions.assertEquals(0xFFAA00, UiStyles.modPrefix().getColor().getValue());
         Assertions.assertSame(UiStyles.money(), UiStyles.money());
         for (var role : UiColor.values()) {
             Assertions.assertSame(UiStyles.color(role), UiStyles.color(role), role.name());

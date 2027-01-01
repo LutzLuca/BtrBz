@@ -20,6 +20,7 @@ public final class UiStyles {
     private static final Style MUTED = buildColorStyle(PALETTE.textMuted());
     private static final Style HEADING = PRIMARY.withBold(true);
     private static final Style ACTION = buildColorStyle(PALETTE.accent());
+    private static final Style MOD_PREFIX = buildColorStyle(0xFFFFAA00);
     private static final Style MONEY = buildColorStyle(PALETTE.money());
 
     private UiStyles() {}
@@ -114,6 +115,10 @@ public final class UiStyles {
 
     public static Style modLabel() {
         return ACTION;
+    }
+
+    public static Style modPrefix() {
+        return MOD_PREFIX;
     }
 
     public static Style money() {

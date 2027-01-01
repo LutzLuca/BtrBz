@@ -905,12 +905,9 @@ public class BtrBz implements ClientModInitializer {
             return;
         }
         String label = this.profileConfig.displayLabel(event.profileId());
-        String basis = event.customSharedDefaults()
-            ? "following shared defaults"
-            : "using fresh defaults";
 
         var message = Notifier.prefix()
-            .append(Component.literal("New SkyBlock profile detected: " + label + " (" + basis + ").")
+            .append(Component.literal("New SkyBlock profile detected: " + label + " (following shared defaults).")
                 .withStyle(UiStyles.label()))
             .append(Component.literal(" "))
             .append(Component.literal("[Open Profiles]")
