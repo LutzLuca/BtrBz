@@ -43,13 +43,15 @@ class DataCommandTest {
             conv, neu, 5962, 2435, false, false, Optional.empty(), now);
         String text = message.getString();
 
-        Assertions.assertTrue(text.startsWith("[BtrBz] Local data"));
-        Assertions.assertTrue(text.contains("Bazaar catalog  1,917 products"));
-        Assertions.assertTrue(text.contains("NEU index  2,749 crafts · 124 Forge · 1,112 NPC offers"));
-        Assertions.assertTrue(text.contains("Hypixel NPC items  5,962 items · 2,435 sell prices"));
+        Assertions.assertTrue(text.startsWith("[BtrBz] Local data\n"));
+        Assertions.assertTrue(text.contains("Bazaar catalog: 1,917 products (RemoteRefresh · neu 1,917 · derived 0)"));
+        Assertions.assertTrue(text.contains("missing 0 · commit 31a2df02 · idle"));
+        Assertions.assertTrue(text.contains("NEU index: 2,749 crafts · 124 Forge · 1,112 NPC offers (RemoteRefresh)"));
+        Assertions.assertTrue(text.contains("commit 31a2df02 · checked 2027-01-01 17:15 UTC (14m ago) · idle"));
+        Assertions.assertTrue(text.contains("Hypixel NPC items: 5,962 items · 2,435 sell prices"));
+        Assertions.assertTrue(text.contains("fresh · idle"));
         Assertions.assertFalse(text.contains("running="));
         Assertions.assertFalse(text.contains("stale="));
-        Assertions.assertFalse(text.contains("Missing: 0"));
         Assertions.assertFalse(text.contains("718677200Z"));
     }
 
@@ -82,9 +84,9 @@ class DataCommandTest {
             conv, neu, 100, 50, true, true, Optional.of("HTTP 503"), now);
         String text = message.getString();
 
-        Assertions.assertTrue(text.contains("7 missing"));
-        Assertions.assertTrue(text.contains("stale"));
-        Assertions.assertTrue(text.contains("refreshing"));
+        Assertions.assertTrue(text.contains("missing 7"));
+        Assertions.assertTrue(text.contains("stale · refreshing"));
+        Assertions.assertTrue(text.contains("checked <never>"));
         Assertions.assertTrue(text.contains("NEU failure: timeout"));
         Assertions.assertTrue(text.contains("NEU cache persist failure: disk full"));
         Assertions.assertTrue(text.contains("NPC items failure: HTTP 503"));

@@ -262,7 +262,7 @@ public final class ItemInfoScreen extends UiScreen {
             .gap(6)
             .verticalAlignment(UiAlign.Vertical.CENTER);
         this.openBazaarButton = UiKitButton.subtleIcon(
-            UiIcons.BAZAAR, 9, Component.literal("Open in Bazaar (/bz)"), this::openInBazaar);
+            UiIcons.BAZAAR, 9, Component.literal("Open in Bazaar"), this::openInBazaar);
         this.openBazaarButton.visible(false);
         this.alertShortcutButton = UiKitButton.subtleIcon(
             UiIcons.BELL, 9, Component.literal("Create price or liquidity alert for this item"), this::openAlertEditor);
@@ -767,7 +767,7 @@ public final class ItemInfoScreen extends UiScreen {
             this.openBazaarButton.active(state == OpenBazaarState.Enabled);
             this.openBazaarButton.tooltip(Component.literal(state == OpenBazaarState.DisabledNoCookie
                 ? "Requires an active Booster Cookie to open via /bz."
-                : "Open in Bazaar (/bz)"));
+                : "Open in Bazaar"));
         }
     }
 

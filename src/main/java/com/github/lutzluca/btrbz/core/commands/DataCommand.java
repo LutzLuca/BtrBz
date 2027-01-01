@@ -19,7 +19,6 @@ import java.util.Optional;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent.ShowText;
 import net.minecraft.network.chat.MutableComponent;
 
 /** Unified status and refresh command for Bazaar catalog, NEU index, and Hypixel NPC items. */
@@ -111,72 +110,57 @@ public final class DataCommand {
     ) {
         var counts = conv.sourceCounts();
         var message = Notifier.prefix()
-            .append(Component.literal("Local data").withStyle(UiStyles.heading()))
-            .append(Component.literal(" (hover for details)").withStyle(UiStyles.muted()));
+            .append(Component.literal("Local data").withStyle(UiStyles.heading()));
 
         // 1. Bazaar catalog
-        var catalogHover = Component.literal("Source: " + formatLoadSource(conv.activeLoadSource())
-            + "\nNEU entries: " + formatCount(counts.neu())
-            + ", derived: " + formatCount(counts.derived())
-            + "\nMissing: " + formatCount(conv.missingProductCount())
-            + "\nCommit: " + shortCommit(conv.neuCommit())
-            + "\nRefreshing: " + (conv.refreshInFlight() ? "yes" : "no"))
-            .withStyle(UiStyles.label());
-        var catalogLine = Component.empty()
-            .append(Component.literal("Bazaar catalog").withStyle(UiStyles.action()))
-            .append(Component.literal("  " + formatCount(counts.total()) + " products").withStyle(UiStyles.primary()));
-        if (conv.missingProductCount() > 0) {
-            catalogLine.append(Component.literal(" · ").withStyle(UiStyles.muted()))
-                .append(Component.literal(formatCount(conv.missingProductCount()) + " missing")
-                    .withStyle(UiStyles.color(UiColor.Warning)));
-        }
-        if (conv.refreshInFlight()) {
-            catalogLine.append(Component.literal(" · refreshing").withStyle(UiStyles.muted()));
-        }
         message.append(Component.literal("\n"))
-            .append(catalogLine.withStyle(style -> style.withHoverEvent(new ShowText(catalogHover))));
+            .append(Component.literal("Bazaar catalog").withStyle(UiStyles.action()))
+            .append(Component.literal(": ").withStyle(UiStyles.muted()))
+            .append(Component.literal(formatCount(counts.total()) + " products").withStyle(UiStyles.primary()))
+            .append(Component.literal(" (" + formatLoadSource(conv.activeLoadSource())
+                + " · neu " + formatCount(counts.neu())
+                + " · derived " + formatCount(counts.derived()) + ")").withStyle(UiStyles.muted()))
+            .append(Component.literal("\n  ").withStyle(UiStyles.muted()))
+            .append(Component.literal("missing " + formatCount(conv.missingProductCount()))
+                .withStyle(conv.missingProductCount() == 0
+                    ? UiStyles.muted()
+                    : UiStyles.color(UiColor.Warning)))
+            .append(Component.literal(" · commit " + shortCommit(conv.neuCommit()) + " · ")
+                .withStyle(UiStyles.muted()))
+            .append(Component.literal(conv.refreshInFlight() ? "refreshing" : "idle")
+                .withStyle(conv.refreshInFlight() ? UiStyles.action() : UiStyles.muted()));
 
         // 2. NEU index
-        var neuHover = Component.literal("Source: " + formatLoadSource(neu.activeLoadSource())
-            + "\nCommit: " + shortCommit(neu.neuCommit())
-            + "\nChecked: " + formatChecked(neu.lastCheckedAt(), now)
-            + "\nRefreshing: " + (neu.refreshInFlight() ? "yes" : "no"))
-            .withStyle(UiStyles.label());
-        var neuLine = Component.empty()
+        message.append(Component.literal("\n"))
             .append(Component.literal("NEU index").withStyle(UiStyles.action()))
-            .append(Component.literal("  " + formatCount(neu.craftingRecipeCount()) + " crafts")
-                .withStyle(UiStyles.primary()))
+            .append(Component.literal(": ").withStyle(UiStyles.muted()))
+            .append(Component.literal(formatCount(neu.craftingRecipeCount()) + " crafts").withStyle(UiStyles.primary()))
             .append(Component.literal(" · ").withStyle(UiStyles.muted()))
             .append(Component.literal(formatCount(neu.forgeRecipeCount()) + " Forge").withStyle(UiStyles.primary()))
             .append(Component.literal(" · ").withStyle(UiStyles.muted()))
             .append(Component.literal(formatCount(neu.npcShopOfferCount()) + " NPC offers")
-                .withStyle(UiStyles.primary()));
-        if (neu.refreshInFlight()) {
-            neuLine.append(Component.literal(" · refreshing").withStyle(UiStyles.muted()));
-        }
-        message.append(Component.literal("\n"))
-            .append(neuLine.withStyle(style -> style.withHoverEvent(new ShowText(neuHover))));
+                .withStyle(UiStyles.primary()))
+            .append(Component.literal(" (" + formatLoadSource(neu.activeLoadSource()) + ")")
+                .withStyle(UiStyles.muted()))
+            .append(Component.literal("\n  commit " + shortCommit(neu.neuCommit())
+                + " · checked " + formatChecked(neu.lastCheckedAt(), now) + " · ")
+                .withStyle(UiStyles.muted()))
+            .append(Component.literal(neu.refreshInFlight() ? "refreshing" : "idle")
+                .withStyle(neu.refreshInFlight() ? UiStyles.action() : UiStyles.muted()));
 
         // 3. Hypixel NPC items
-        var npcHover = Component.literal("Total items: " + formatCount(npcTotal)
-            + "\nWith NPC sell price: " + formatCount(npcPriced)
-            + "\nStale: " + (npcStale ? "yes" : "no")
-            + "\nRefreshing: " + (npcRefreshing ? "yes" : "no"))
-            .withStyle(UiStyles.label());
-        var npcLine = Component.empty()
-            .append(Component.literal("Hypixel NPC items").withStyle(UiStyles.action()))
-            .append(Component.literal("  " + formatCount(npcTotal) + " items").withStyle(UiStyles.primary()))
-            .append(Component.literal(" · ").withStyle(UiStyles.muted()))
-            .append(Component.literal(formatCount(npcPriced) + " sell prices").withStyle(UiStyles.primary()));
-        if (npcStale) {
-            npcLine.append(Component.literal(" · ").withStyle(UiStyles.muted()))
-                .append(Component.literal("stale").withStyle(UiStyles.color(UiColor.Warning)));
-        }
-        if (npcRefreshing) {
-            npcLine.append(Component.literal(" · refreshing").withStyle(UiStyles.muted()));
-        }
         message.append(Component.literal("\n"))
-            .append(npcLine.withStyle(style -> style.withHoverEvent(new ShowText(npcHover))));
+            .append(Component.literal("Hypixel NPC items").withStyle(UiStyles.action()))
+            .append(Component.literal(": ").withStyle(UiStyles.muted()))
+            .append(Component.literal(formatCount(npcTotal) + " items").withStyle(UiStyles.primary()))
+            .append(Component.literal(" · ").withStyle(UiStyles.muted()))
+            .append(Component.literal(formatCount(npcPriced) + " sell prices").withStyle(UiStyles.primary()))
+            .append(Component.literal("\n  ").withStyle(UiStyles.muted()))
+            .append(Component.literal(npcStale ? "stale" : "fresh")
+                .withStyle(npcStale ? UiStyles.color(UiColor.Warning) : UiStyles.muted()))
+            .append(Component.literal(" · ").withStyle(UiStyles.muted()))
+            .append(Component.literal(npcRefreshing ? "refreshing" : "idle")
+                .withStyle(npcRefreshing ? UiStyles.action() : UiStyles.muted()));
 
         conv.lastFailure().ifPresent(failure -> message.append(Component
             .literal("\nBazaar failure: " + failure.shortMessage())
