@@ -173,10 +173,12 @@ class BoundedHttpClientTest {
 
     @Test
     void handleCancelAndClientCloseAbortActiveRequestsWithoutHanging() throws Exception {
+        var deadlines = new ManualScheduledExecutor();
         var worker = Executors.newSingleThreadExecutor();
         try (
             var server = server();
-            var client = new BoundedHttpClient()
+            var rawHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            var client = new BoundedHttpClient(rawHttp, deadlines, false, false)
         ) {
             var handle = new RequestHandle();
             var pending = CompletableFuture.supplyAsync(() -> {
@@ -224,7 +226,29 @@ class BoundedHttpClientTest {
             }
             Assertions.assertTrue(second.get(3, TimeUnit.SECONDS));
 
-            client.close();
+            // Keep a request stalled in flight when closing so close() must abort active calls directly
+            // without relying on HttpClient.shutdownNow().
+            var stalledOnClose = CompletableFuture.supplyAsync(() -> {
+                try {
+                    var request = HttpRequest.newBuilder(uri(server, "/hang-on-close")).GET().build();
+                    return client.getJson(request, BodyPolicy.totalTimeout(1024, Duration.ofSeconds(30), true),
+                        _ -> "never");
+                } catch (IOException err) {
+                    throw new java.io.UncheckedIOException(err);
+                }
+            }, worker);
+
+            try (var socket = server.accept()) {
+                readRequest(socket);
+                client.close();
+                var err = Assertions.assertThrows(
+                    ExecutionException.class, () -> stalledOnClose.get(3, TimeUnit.SECONDS));
+                Assertions.assertInstanceOf(IOException.class, err.getCause().getCause());
+                Assertions.assertTrue(err.getCause().getCause().getMessage().contains("closed"),
+                    err.getCause().getCause().getMessage());
+                assertClosed(socket);
+            }
+
             Assertions.assertTrue(client.isClosed());
             Assertions.assertThrows(IOException.class, () -> client.getJson(
                 HttpRequest.newBuilder(uri(server, "/after-close")).GET().build(),

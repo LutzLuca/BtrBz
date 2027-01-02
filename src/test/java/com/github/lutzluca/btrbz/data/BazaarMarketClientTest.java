@@ -21,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -174,7 +175,7 @@ class BazaarMarketClientTest {
                     "\r\n",
                     "HTTP/1.1 200 OK",
                     "Content-Encoding: gzip",
-                    "Content-Length: 10000",
+                    "Content-Length: 1024",
                     "Connection: close",
                     "",
                     "");
@@ -186,7 +187,7 @@ class BazaarMarketClientTest {
 
                 var failure = Assertions.assertThrows(ExecutionException.class,
                     () -> malformed.get(2, TimeUnit.SECONDS));
-                Assertions.assertInstanceOf(IOException.class, failure.getCause());
+                Assertions.assertInstanceOf(ZipException.class, failure.getCause());
                 assertClosed(socket);
             }
         }
