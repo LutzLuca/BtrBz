@@ -10,6 +10,9 @@ import lombok.experimental.Accessors;
 
 /** Durable UTC daily accounting scoped per verified SkyBlock profile. */
 public final class DailyLimitComponent {
+    /** Hypixel caps each individual Bazaar transaction's daily-limit contribution at Integer.MAX_VALUE. */
+    static final double MAX_TRANSACTION_CONTRIBUTION = Integer.MAX_VALUE;
+
     private final ProfileConfig profileConfig;
     @Getter
     @Accessors(fluent = true)
@@ -37,9 +40,13 @@ public final class DailyLimitComponent {
     }
 
     public void onTransaction(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0.0) {
+            return;
+        }
+        double capped = Math.min(amount, MAX_TRANSACTION_CONTRIBUTION);
         long today = this.utcDayTracker.currentDay();
         this.profileConfig.resetDailyUsageIfNeeded(today);
-        if (this.profileConfig.recordDailyTransaction(amount, today)) {
+        if (this.profileConfig.recordDailyTransaction(capped, today)) {
             this.dataChanges.invalidate("daily Bazaar usage changed");
         }
     }

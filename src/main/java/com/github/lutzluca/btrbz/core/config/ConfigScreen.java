@@ -206,24 +206,6 @@ public class ConfigScreen {
                 .formatValue(pref -> Component.literal(pref.label())))
             .build();
 
-        var taxRate = Option.<TaxRateTier>createBuilder()
-            .name(Component.literal("Bazaar Tax"))
-            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
-                ConfigUi.text(
-                    "Bazaar sell tax rate used for profit calculations and daily limit estimates, "
-                        + "matching your Bazaar Flipper level in the Community Shop."),
-                ConfigUi.note("Active scope: " + this.profileConfig.scopeDescription()
-                    + ". You can also use /btrbz tax set <1.0 | 1.125 | 1.25>."))))
-            .available(writable)
-            .binding(
-                TaxRateTier.Flipper1,
-                () -> TaxRateTier.fromRate(this.profileConfig.effectiveTax()),
-                value -> this.profileConfig.setTaxFor(capturedScope, value.rate()))
-            .controller(option -> EnumControllerBuilder.create(option)
-                .enumClass(TaxRateTier.class)
-                .formatValue(tier -> Component.literal(tier.label())))
-            .build();
-
         var manageProfiles = ButtonOption.createBuilder()
             .name(Component.literal("Manage SkyBlock Profiles"))
             .text(Component.literal("Open"))
@@ -238,14 +220,10 @@ public class ConfigScreen {
                 this.profileConfig,
                 this.profileTracker,
                 profileMode.changed(),
-                taxRate.changed(),
                 mutatedDomain -> {
                     if (mutatedDomain == null || mutatedDomain == ProfileConfig.Domain.ProfileMode) {
                         this.profileTracker.refreshModePreference();
                         profileMode.forgetPendingValue();
-                    }
-                    if (mutatedDomain == null || mutatedDomain == ProfileConfig.Domain.Tax) {
-                        taxRate.forgetPendingValue();
                     }
                 })))
             .build();
@@ -254,41 +232,10 @@ public class ConfigScreen {
             .createBuilder()
             .name(Component.literal("SkyBlock Profiles"))
             .description(ConfigUi.createDescription(
-                "Bookmarks, presets, tax, daily limit, and profile mode are saved per SkyBlock profile."))
-            .options(List.of(profileMode, taxRate, manageProfiles))
+                "Bookmarks, presets, tax, daily limit, and profile mode are saved per SkyBlock profile. "
+                    + "Bazaar tax auto-detects from Sell Instantly lore (override with /btrbz tax)."))
+            .options(List.of(profileMode, manageProfiles))
             .build();
-    }
-
-    enum TaxRateTier {
-        Standard(1.25, "1.25% (Base)"),
-        Flipper1(1.125, "1.125% (Flipper I)"),
-        Flipper2(1.0, "1.0% (Flipper II)");
-
-        private final double rate;
-        private final String label;
-
-        TaxRateTier(double rate, String label) {
-            this.rate = rate;
-            this.label = label;
-        }
-
-        double rate() {
-            return this.rate;
-        }
-
-        String label() {
-            return this.label;
-        }
-
-        static TaxRateTier fromRate(double value) {
-            if (Math.abs(value - 1.0) <= 0.01) {
-                return Flipper2;
-            }
-            if (Math.abs(value - 1.25) <= 0.01) {
-                return Standard;
-            }
-            return Flipper1;
-        }
     }
 
     private OptionGroup presetsGroup(ProductInfoConfig.GroupWithPresetOptions productInfoOptions) {
