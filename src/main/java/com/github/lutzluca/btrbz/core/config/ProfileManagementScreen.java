@@ -52,7 +52,6 @@ public final class ProfileManagementScreen extends UiScreen {
     private final Consumer<@Nullable Domain> onDomainMutated;
     private final Scope capturedScope;
     private boolean pendingParentModeEdit;
-    private boolean pendingParentTaxEdit;
 
     private @Nullable UiScrollView scroller;
     private double savedScrollOffset;
@@ -67,7 +66,7 @@ public final class ProfileManagementScreen extends UiScreen {
         ProfileTracker profileTracker,
         Consumer<@Nullable Domain> onDomainMutated
     ) {
-        this(parent, profileConfig, profileTracker, false, false, onDomainMutated);
+        this(parent, profileConfig, profileTracker, false, onDomainMutated);
     }
 
     public ProfileManagementScreen(
@@ -75,7 +74,6 @@ public final class ProfileManagementScreen extends UiScreen {
         ProfileConfig profileConfig,
         ProfileTracker profileTracker,
         boolean pendingParentModeEdit,
-        boolean pendingParentTaxEdit,
         Consumer<@Nullable Domain> onDomainMutated
     ) {
         super(Component.literal("SkyBlock Profiles"));
@@ -83,7 +81,6 @@ public final class ProfileManagementScreen extends UiScreen {
         this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig");
         this.profileTracker = Objects.requireNonNull(profileTracker, "profileTracker");
         this.pendingParentModeEdit = pendingParentModeEdit;
-        this.pendingParentTaxEdit = pendingParentTaxEdit;
         this.onDomainMutated = Objects.requireNonNull(onDomainMutated, "onDomainMutated");
         this.capturedScope = profileConfig.scope();
     }
@@ -132,9 +129,9 @@ public final class ProfileManagementScreen extends UiScreen {
             card.child(new UiWrappedLabel(
                 Component.literal("Profile not confirmed yet. Run /profileid in chat, then reopen."),
                 colors.warning()));
-        } else if (this.pendingParentModeEdit || this.pendingParentTaxEdit) {
+        } else if (this.pendingParentModeEdit) {
             card.child(new UiWrappedLabel(
-                Component.literal("Unsaved Profile Mode or Tax changes are waiting in Settings. "
+                Component.literal("Unsaved Profile Mode changes are waiting in Settings. "
                     + "Save Changes there first, or use Reset or Apply below to replace them."),
                 colors.warning()));
         }
@@ -324,7 +321,7 @@ public final class ProfileManagementScreen extends UiScreen {
         sectionHeader.child(headingLabel);
 
         if (activeProfileId != null) {
-            boolean anyPendingParent = this.pendingParentModeEdit || this.pendingParentTaxEdit;
+            boolean anyPendingParent = this.pendingParentModeEdit;
             boolean canResetAll = anyCustom || anyPendingParent;
             boolean confirming = this.pendingConfirm == PendingConfirm.ResetAll;
             var resetAll = UiKitButton.text(
@@ -348,7 +345,6 @@ public final class ProfileManagementScreen extends UiScreen {
                     boolean persistedChanged = this.profileConfig.inheritAll(activeProfileId);
                     if (persistedChanged || anyPendingParent) {
                         this.pendingParentModeEdit = false;
-                        this.pendingParentTaxEdit = false;
                         this.feedback = this.profileConfig.displayLabel(activeProfileId)
                             + " now follows shared defaults for all settings.";
                         this.onDomainMutated.accept(null);
@@ -402,8 +398,7 @@ public final class ProfileManagementScreen extends UiScreen {
 
         for (var domain : Domain.values()) {
             boolean custom = activeProfileId != null && this.profileConfig.isOverridden(activeProfileId, domain);
-            boolean pendingDomainEdit = (domain == Domain.ProfileMode && this.pendingParentModeEdit)
-                || (domain == Domain.Tax && this.pendingParentTaxEdit);
+            boolean pendingDomainEdit = domain == Domain.ProfileMode && this.pendingParentModeEdit;
             boolean canReset = custom || pendingDomainEdit;
 
             var row = UiFlow.horizontal(UiSizing.fill(100), UiSizing.fixed(ROW_HEIGHT))
@@ -437,8 +432,6 @@ public final class ProfileManagementScreen extends UiScreen {
                             this.pendingConfirm = PendingConfirm.None;
                             if (domain == Domain.ProfileMode) {
                                 this.pendingParentModeEdit = false;
-                            } else if (domain == Domain.Tax) {
-                                this.pendingParentTaxEdit = false;
                             }
                             this.feedback = domain.label() + " now follows shared defaults.";
                             this.onDomainMutated.accept(domain);
@@ -544,7 +537,6 @@ public final class ProfileManagementScreen extends UiScreen {
             } else if (selected.profileId() != null
                 && this.profileConfig.copyFromProfile(selected.profileId(), activeProfileId)) {
                 this.pendingParentModeEdit = false;
-                this.pendingParentTaxEdit = false;
                 this.feedback = "Applied settings from " + selected.label() + " to " + activeLabel + ".";
                 this.onDomainMutated.accept(null);
             }
@@ -569,7 +561,7 @@ public final class ProfileManagementScreen extends UiScreen {
         defaultsRow.child(defaultsLabel);
 
         boolean confirmingSave = this.pendingConfirm == PendingConfirm.SaveDefaults;
-        boolean hasPendingParent = this.pendingParentModeEdit || this.pendingParentTaxEdit;
+        boolean hasPendingParent = this.pendingParentModeEdit;
         var saveDefaultsBtn = UiKitButton.subtle(
             confirmingSave ? "Confirm Save" : "Save from " + activeLabel,
             () -> {
@@ -588,7 +580,6 @@ public final class ProfileManagementScreen extends UiScreen {
                 boolean changed = this.profileConfig.saveProfileAsSharedDefaultsAndFollow(activeProfileId);
                 if (changed) {
                     this.pendingParentModeEdit = false;
-                    this.pendingParentTaxEdit = false;
                     this.feedback = "Saved shared defaults from " + activeLabel + ". "
                         + activeLabel + " now follows them.";
                     this.onDomainMutated.accept(null);
@@ -600,7 +591,7 @@ public final class ProfileManagementScreen extends UiScreen {
         if (hasPendingParent) {
             saveDefaultsBtn.active(false);
             saveDefaultsBtn.tooltip(WidgetTooltips.wrapped(
-                "Save your pending Profile Mode or Tax change in Settings first."));
+                "Save your pending Profile Mode change in Settings first."));
         } else {
             saveDefaultsBtn.tooltip(WidgetTooltips.wrapped(
                 "Save " + activeLabel + "'s settings as shared defaults (updating all profiles that follow them) "
@@ -673,10 +664,6 @@ public final class ProfileManagementScreen extends UiScreen {
         if (domains.contains(Domain.ProfileMode)) {
             this.pendingParentModeEdit = false;
             this.onDomainMutated.accept(Domain.ProfileMode);
-        }
-        if (domains.contains(Domain.Tax)) {
-            this.pendingParentTaxEdit = false;
-            this.onDomainMutated.accept(Domain.Tax);
         }
     }
 

@@ -209,26 +209,26 @@ class ProfileConfigTest {
         var profileConfig = new ProfileConfig(() -> config, () -> {});
         var scopeA = new Scope.Verified(PROFILE_A);
         profileConfig.updateScope(scopeA, "Papaya");
-        profileConfig.setTax(1.25);
+        profileConfig.setProfileMode(ProfileMode.Preference.Ironman);
 
-        var taxOption = Option.<ConfigScreen.TaxRateTier>createBuilder()
-            .name(Component.literal("Bazaar Tax"))
+        var modeOption = Option.<ProfileMode.Preference>createBuilder()
+            .name(Component.literal("Profile Mode"))
             .binding(
-                ConfigScreen.TaxRateTier.Flipper1,
-                () -> ConfigScreen.TaxRateTier.fromRate(profileConfig.effectiveTax()),
-                tier -> profileConfig.setTaxFor(scopeA, tier.rate()))
-            .controller(opt -> EnumControllerBuilder.create(opt).enumClass(ConfigScreen.TaxRateTier.class))
+                ProfileMode.Preference.Auto,
+                profileConfig::effectiveProfileMode,
+                pref -> profileConfig.setProfileModeFor(scopeA, pref))
+            .controller(opt -> EnumControllerBuilder.create(opt).enumClass(ProfileMode.Preference.class))
             .build();
 
-        // Profile manager resets tax to shared default (1.125%) and calls forgetPendingValue().
-        Assertions.assertTrue(profileConfig.inherit(PROFILE_A, Domain.Tax));
-        taxOption.forgetPendingValue();
-        Assertions.assertFalse(taxOption.changed());
+        // Profile manager resets Profile Mode to shared default (Auto) and calls forgetPendingValue().
+        Assertions.assertTrue(profileConfig.inherit(PROFILE_A, Domain.ProfileMode));
+        modeOption.forgetPendingValue();
+        Assertions.assertFalse(modeOption.changed());
 
-        // Saving the YACL screen afterwards must NOT restore the old 1.25% override.
-        taxOption.applyValue();
-        Assertions.assertFalse(profileConfig.isOverridden(PROFILE_A, Domain.Tax));
-        Assertions.assertEquals(ProfileDefaults.DEFAULT_TAX, profileConfig.effectiveTax());
+        // Saving the YACL screen afterwards must NOT restore the old Ironman override.
+        modeOption.applyValue();
+        Assertions.assertFalse(profileConfig.isOverridden(PROFILE_A, Domain.ProfileMode));
+        Assertions.assertEquals(ProfileMode.Preference.Auto, profileConfig.effectiveProfileMode());
     }
 
     @Test

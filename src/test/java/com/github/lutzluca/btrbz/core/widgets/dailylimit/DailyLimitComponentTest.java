@@ -65,4 +65,26 @@ class DailyLimitComponentTest {
         Assertions.assertEquals(0.0, component.currentUsage().used());
         Assertions.assertEquals(20_001L, component.currentUsage().lastResetEpochDay());
     }
+
+    @Test
+    void capsEachTransactionContributionAtIntegerMaxValue() {
+        var config = new Config();
+        var saves = new AtomicInteger();
+        var profileConfig = new ProfileConfig(() -> config, saves::incrementAndGet);
+        var dayTracker = new UtcDayTracker(() -> 20_000L);
+        var component = new DailyLimitComponent(profileConfig, dayTracker);
+
+        profileConfig.updateScope(new Scope.Verified(PROFILE_A), "Mango");
+        component.onProfileScopeChanged();
+
+        component.onTransaction(2_500_000_000.0);
+        component.onTransaction(2_500_000_000.0);
+        component.onTransaction(500_000.0);
+        component.onTransaction(-100.0);
+        component.onTransaction(Double.NaN);
+
+        Assertions.assertEquals(
+            2.0 * Integer.MAX_VALUE + 500_000.0,
+            component.currentUsage().used());
+    }
 }

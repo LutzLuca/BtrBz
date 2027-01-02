@@ -10,6 +10,7 @@ import com.github.lutzluca.btrbz.core.alert.AlertScreen;
 import com.github.lutzluca.btrbz.core.alert.AlertNotifications;
 import com.github.lutzluca.btrbz.core.alert.AlertShortcut;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
+import com.github.lutzluca.btrbz.core.runtime.BazaarTaxDetector;
 import com.github.lutzluca.btrbz.core.runtime.BoosterCookieTracker;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
@@ -664,6 +665,19 @@ public class BtrBz implements ClientModInitializer {
         ScreenTracker.registerOnClose(
             info -> info.inMenu(BazaarMenuType.OrderOptions),
             _ -> this.orderManager.clearActiveOrderSelection());
+
+        ScreenTracker.registerOnLoaded(
+            info -> info.inMenu(BazaarMenuType.Item),
+            (_, inv) -> {
+                var sellInstantly = inv.items.get(BazaarTaxDetector.SELL_INSTANTLY_SLOT);
+                if (sellInstantly == null || sellInstantly.isEmpty()) {
+                    return;
+                }
+                BazaarTaxDetector.observe(
+                    sellInstantly.getHoverName().getString(),
+                    GameUtils.getLore(sellInstantly),
+                    this.profileConfig);
+            });
 
         ScreenTracker.registerOnLoaded(
             info -> info.inMenu(BazaarMenuType.Orders),
