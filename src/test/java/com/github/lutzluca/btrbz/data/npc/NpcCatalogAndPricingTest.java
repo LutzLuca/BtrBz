@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.data.npc;
 
 import com.github.lutzluca.btrbz.ManualScheduledExecutor;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.google.gson.stream.JsonReader;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -340,11 +341,14 @@ class NpcCatalogAndPricingTest {
 
         var timeoutScheduler = new ManualScheduledExecutor();
 
-        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
+        try (
+            var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            var bounded = BazaarTestFixtures.boundedHttpClient(http, timeoutScheduler)
+        ) {
             var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/items");
             var pending = CompletableFuture.supplyAsync(() -> {
                 try {
-                    return HypixelItemsClient.fetch(http, uri, Instant.EPOCH, Duration.ofSeconds(20), timeoutScheduler);
+                    return HypixelItemsClient.fetch(bounded, uri, Instant.EPOCH, Duration.ofSeconds(20), null);
                 } catch (IOException err) {
                     throw new java.io.UncheckedIOException(err);
                 }

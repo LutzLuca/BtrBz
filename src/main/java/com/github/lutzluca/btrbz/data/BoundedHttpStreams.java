@@ -18,9 +18,6 @@ import java.util.zip.GZIPInputStream;
 /** Shared bounded HTTP response stream with optional gzip decoding and body read deadlines. */
 public final class BoundedHttpStreams {
 
-    private static final ScheduledExecutorService SHARED_DEADLINE_SCHEDULER = createDeadlineScheduler(
-        "btrbz-http-body-timeout");
-
     private BoundedHttpStreams() {}
 
     public static ScheduledExecutorService createDeadlineScheduler(String threadName) {
@@ -31,10 +28,6 @@ public final class BoundedHttpStreams {
         });
         scheduler.setRemoveOnCancelPolicy(true);
         return scheduler;
-    }
-
-    public static BodyDeadline armBodyDeadline(Closeable target, Duration timeout) {
-        return armBodyDeadline(target, timeout, SHARED_DEADLINE_SCHEDULER);
     }
 
     public static BodyDeadline armBodyDeadline(
@@ -62,7 +55,7 @@ public final class BoundedHttpStreams {
     ) throws IOException {
         try {
             InputStream decoded = isGzipEncoded(headers)
-                ? new GZIPInputStream(new BufferedInputStream(raw))
+                ? new GZIPInputStream(new BufferedInputStream(raw), 8192)
                 : new BufferedInputStream(raw);
             return new BoundedInputStream(decoded, limit);
         } catch (IOException | RuntimeException err) {
@@ -128,6 +121,8 @@ public final class BoundedHttpStreams {
     }
 
     private static final class BoundedInputStream extends FilterInputStream {
+        private static final int SKIP_BUFFER_SIZE = 4096;
+
         private final long limit;
         private long count;
 
@@ -158,6 +153,23 @@ public final class BoundedHttpStreams {
                 }
             }
             return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            if (n <= 0L) {
+                return 0L;
+            }
+            byte[] discard = new byte[(int) Math.min(n, SKIP_BUFFER_SIZE)];
+            long remaining = n;
+            while (remaining > 0L) {
+                int read = this.read(discard, 0, (int) Math.min(remaining, discard.length));
+                if (read < 0) {
+                    break;
+                }
+                remaining -= read;
+            }
+            return n - remaining;
         }
     }
 }

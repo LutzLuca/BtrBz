@@ -145,14 +145,6 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.10.0")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.4.1")
 
-    implementation("net.hypixel:hypixel-api-core:4.4")
-    include("net.hypixel:hypixel-api-core:4.4")
-
-    implementation("org.apache.httpcomponents:httpclient:4.5.14")
-    include("org.apache.httpcomponents:httpclient:4.5.14")
-    include("org.apache.httpcomponents:httpcore:4.4.16")
-    include("commons-logging:commons-logging:1.2")
-
     implementation("net.azureaaron:legacy-item-dfu:${getProp("legacy_item_dfu_version")}")
     include("net.azureaaron:legacy-item-dfu:${getProp("legacy_item_dfu_version")}")
 

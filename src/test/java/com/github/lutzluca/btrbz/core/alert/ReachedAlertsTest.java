@@ -6,14 +6,13 @@ import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.google.gson.Gson;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -234,10 +233,9 @@ class ReachedAlertsTest {
     }
 
     private static void publishBook(BazaarData data, String buyOrder, String sellOffer) {
-        var reply = new Gson().fromJson("""
+        data.publishSnapshot(BazaarTestFixtures.snapshotFromJson("""
             {"products":{"ENCHANTED_DIAMOND":{"sell_summary":%s,"buy_summary":%s}}}
-            """.formatted(summary(buyOrder), summary(sellOffer)), SkyBlockBazaarReply.class);
-        data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts()));
+            """.formatted(summary(buyOrder), summary(sellOffer))));
     }
 
     private static String summary(String price) {

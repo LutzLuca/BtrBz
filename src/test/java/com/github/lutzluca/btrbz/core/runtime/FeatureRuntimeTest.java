@@ -11,19 +11,18 @@ import com.github.lutzluca.btrbz.core.alert.AlertType;
 import com.github.lutzluca.btrbz.core.alert.ReachedAlert;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
 import com.github.lutzluca.btrbz.data.BazaarPoller.MarketReply;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
-import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -129,19 +128,16 @@ class FeatureRuntimeTest {
         var config = new AlertConfig();
         var notices = new ArrayList<ReachedAlert>();
         var alerts = new AlertManager(data, () -> config, () -> {}, notices::add);
-        data.addListener(orders::onBazaarUpdate);
+        data.addListener(_ -> {
+            throw new IllegalStateException("Simulated listener failure");
+        });
         data.addListener(alerts::onBazaarUpdate);
         runtime.activate();
         runtime.hibernate();
         orders.syncOrders(List.of(order(110), order(90)));
         saveAlert(alerts);
-        // A malformed second level fails the orders listener, while its first price can reach the alert.
-        var candidate = new Gson().fromJson("""
-            {"products":{"TEST":{"sell_summary":[{"pricePerUnit":110,"orders":1},null]}}}
-            """, SkyBlockBazaarReply.class);
 
-        runtime
-            .onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(candidate.getProducts()), false));
+        runtime.onMarketReply(new MarketReply(BazaarData.MarketSnapshot.fromProducts(products(110)), false));
 
         Assertions.assertTrue(runtime.isMarketActive());
         Assertions.assertTrue(alerts.alerts().isEmpty());
@@ -207,13 +203,13 @@ class FeatureRuntimeTest {
         return new OrderInfo.UnfilledOrderInfo(PRODUCT, "Test Product", OrderType.Buy, 10, price, 3, 0, 10);
     }
 
-    private static Map<String, Product> products(double price) {
-        return new Gson().fromJson("""
+    private static Map<String, BazaarProduct> products(double price) {
+        return BazaarTestFixtures.productsFromJson("""
             {"products":{"TEST":{
                 "sell_summary":[{"pricePerUnit":%s,"amount":100,"orders":2}],
                 "buy_summary":[{"pricePerUnit":120,"amount":100,"orders":2}]
             }}}
-            """.formatted(price), SkyBlockBazaarReply.class).getProducts();
+            """.formatted(price));
     }
 
     private record Publication(boolean active, double buyPrice) {}

@@ -9,7 +9,9 @@ import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.FilledOrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo.UnfilledOrderInfo;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
@@ -20,9 +22,7 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipFormatter;
 import com.github.lutzluca.btrbz.core.orderdisplay.OrderListTooltipConfig;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
-import java.lang.reflect.Field;
 import java.util.Map;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.network.chat.Component;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.widgets.cache.MemoizedWidgetDataSource;
@@ -110,18 +110,10 @@ class OrdersWidgetDataTest {
     }
 
     @Test
-    void undercutPriceDifferenceUsesEvaluatedOrderStatusOverLaggingApiBest() throws Exception {
+    void undercutPriceDifferenceUsesEvaluatedOrderStatusOverLaggingApiBest() {
         var market = new BazaarData();
         var identity = ProductIdentity.fromRuntime("Test Gap Item", "TEST_GAP_ITEM", null);
-        var reply = new SkyBlockBazaarReply();
-        var product = reply.new Product();
-        setField(product, "productId", "TEST_GAP_ITEM");
-        var summary = product.new Summary();
-        setField(summary, "pricePerUnit", 100.0);
-        setField(summary, "amount", 64L);
-        setField(summary, "orders", 1L);
-        setField(product, "sellSummary", List.of(summary));
-        setField(product, "buySummary", List.of());
+        var product = BazaarProduct.of(List.of(new OrderSummary(100.0, 64L, 1L)), List.of());
         var laggingSnapshot = MarketSnapshot.fromProducts(Map.of("TEST_GAP_ITEM", product));
         market.publishSnapshot(laggingSnapshot);
 
@@ -139,12 +131,6 @@ class OrdersWidgetDataTest {
         assertEquals(BazaarWidgetViewData.OrderStatus.Undercut, lowerOrder.status());
         assertTrue(lowerOrder.marketInfo().isPresent());
         assertEquals(1.0, lowerOrder.marketInfo().orElseThrow().priceDifference().orElseThrow(), 1e-9);
-    }
-
-    private static void setField(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass().getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     @Nested

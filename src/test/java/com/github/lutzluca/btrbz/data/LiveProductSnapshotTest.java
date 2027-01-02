@@ -1,10 +1,8 @@
 package com.github.lutzluca.btrbz.data;
 
-import com.google.gson.Gson;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +11,7 @@ class LiveProductSnapshotTest {
     void mapsPlayerSidesSortsMergesDuplicatesAndPreservesTimestamp() {
         var market = new BazaarData();
         var updatedAt = Instant.parse("2026-12-07T04:00:00Z");
-        var reply = new Gson().fromJson("""
+        market.publishSnapshot(BazaarTestFixtures.snapshotFromJson("""
             {"products":{"ENCHANTED_DIAMOND_BLOCK":{
                 "quick_status":{
                     "sellVolume":15000,"sellOrders":42,"sellMovingWeek":120000,
@@ -32,8 +30,7 @@ class LiveProductSnapshotTest {
                     {"pricePerUnit":"NaN","amount":10,"orders":1}
                 ]
             }}}
-            """, SkyBlockBazaarReply.class);
-        market.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts(), updatedAt));
+            """, updatedAt));
 
         var identity = ProductIdentity.fromRuntime("Enchanted Diamond Block", "ENCHANTED_DIAMOND_BLOCK", null);
         var snapshot = market.liveProduct(identity).orElseThrow();
@@ -65,13 +62,12 @@ class LiveProductSnapshotTest {
     @Test
     void missingSideHasNoSpreadAndEmptyBookWhenCleared() {
         var market = new BazaarData();
-        var reply = new Gson().fromJson("""
+        market.publishSnapshot(BazaarTestFixtures.snapshotFromJson("""
             {"products":{"ONE_SIDED":{
                 "sell_summary":[{"pricePerUnit":10.5,"amount":5,"orders":1}],
                 "buy_summary":[]
             }}}
-            """, SkyBlockBazaarReply.class);
-        market.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts()));
+            """));
 
         var identity = ProductIdentity.fromRuntime("One Sided", "ONE_SIDED", null);
         var snapshot = market.liveProduct(identity).orElseThrow();

@@ -1,25 +1,20 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.github.lutzluca.btrbz.data.conversions.BazaarCatalogClient.BazaarMarketCatalog;
 import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 @Slf4j
 final class RemoteNeuConversionIndexBuilder {
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final int LOG_SAMPLE_LIMIT = Integer.getInteger("btrbz.conversions.logSampleLimit", 0);
     static final int BASELINE_ITEM_DATA_VERSION = 4903;
     static final int BUILDER_VERSION = 6;
-    private static final HttpClient HTTP_CLIENT = HttpClient
-        .newBuilder()
-        .connectTimeout(CONNECT_TIMEOUT)
-        .followRedirects(HttpClient.Redirect.NORMAL)
-        .build();
 
     private RemoteNeuConversionIndexBuilder() {}
 
@@ -28,6 +23,8 @@ final class RemoteNeuConversionIndexBuilder {
     static BuildResult build(
         ConversionIndex current,
         NeuRepositoryClient neuClient,
+        BoundedHttpClient httpClient,
+        @Nullable RequestHandle catalogHandle,
         int maxDataVersion,
         boolean allowPartial,
         boolean bypassCommitTtl
@@ -36,7 +33,7 @@ final class RemoteNeuConversionIndexBuilder {
             "Checking remote Bazaar/NEU conversion sources (builderVersion={}, maxDataVersion={})",
             BUILDER_VERSION,
             maxDataVersion);
-        var catalog = BazaarCatalogClient.fetchBazaarCatalog(HTTP_CLIENT);
+        var catalog = BazaarCatalogClient.fetchBazaarCatalog(httpClient, catalogHandle);
         var productIds = catalog.activeProductIds();
         log.debug(
             "Fetched {} active product ids from the Hypixel Bazaar API (skipped {} inactive)",

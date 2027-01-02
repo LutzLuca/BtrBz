@@ -4,6 +4,10 @@ import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
 import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
+import com.github.lutzluca.btrbz.data.BazaarData.ProductActivity;
+import com.github.lutzluca.btrbz.data.BazaarData.SideActivity;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.LiveProductSnapshot;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
@@ -16,7 +20,6 @@ import com.github.lutzluca.btrbz.data.coflnet.HistoryResponse;
 import com.github.lutzluca.btrbz.data.coflnet.HistorySource;
 import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
 import com.github.lutzluca.btrbz.data.npc.NpcItemMetadata;
-import com.google.gson.Gson;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,7 +28,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -100,39 +102,34 @@ public final class ItemInfoPreviewFixtures {
         };
 
         var now = Instant.now();
-        var reply = new Gson().fromJson("""
-            {"products":{"ENCHANTED_DIAMOND_BLOCK":{
-                "quick_status":{
-                    "sellVolume":185000,"sellOrders":142,"sellMovingWeek":1340000,
-                    "buyVolume":12400,"buyOrders":58,"buyMovingWeek":715000
-                },
-                "sell_summary":[
-                    {"pricePerUnit":202203.5,"amount":238,"orders":1},
-                    {"pricePerUnit":202203.4,"amount":5246,"orders":3},
-                    {"pricePerUnit":202203.2,"amount":826,"orders":3},
-                    {"pricePerUnit":202202.9,"amount":1833,"orders":1},
-                    {"pricePerUnit":202202.5,"amount":430,"orders":2},
-                    {"pricePerUnit":202202.4,"amount":86,"orders":1},
-                    {"pricePerUnit":202202.1,"amount":114,"orders":1},
-                    {"pricePerUnit":202202.0,"amount":1886,"orders":2},
-                    {"pricePerUnit":202201.9,"amount":256,"orders":1},
-                    {"pricePerUnit":202201.7,"amount":746,"orders":1}
-                ],
-                "buy_summary":[
-                    {"pricePerUnit":205598.1,"amount":514,"orders":1},
-                    {"pricePerUnit":205598.3,"amount":412,"orders":1},
-                    {"pricePerUnit":205598.4,"amount":98,"orders":1},
-                    {"pricePerUnit":205598.5,"amount":18,"orders":1},
-                    {"pricePerUnit":205598.7,"amount":224,"orders":2},
-                    {"pricePerUnit":205598.9,"amount":698,"orders":2},
-                    {"pricePerUnit":205599.0,"amount":305,"orders":1},
-                    {"pricePerUnit":205599.4,"amount":15,"orders":1},
-                    {"pricePerUnit":205599.6,"amount":47,"orders":1},
-                    {"pricePerUnit":205599.8,"amount":150,"orders":1}
-                ]
-            }}}
-            """, SkyBlockBazaarReply.class);
-        market.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts(), now.minusSeconds(6)));
+        var product = new BazaarProduct(
+            List.of(
+                new OrderSummary(202_203.5, 238, 1),
+                new OrderSummary(202_203.4, 5246, 3),
+                new OrderSummary(202_203.2, 826, 3),
+                new OrderSummary(202_202.9, 1833, 1),
+                new OrderSummary(202_202.5, 430, 2),
+                new OrderSummary(202_202.4, 86, 1),
+                new OrderSummary(202_202.1, 114, 1),
+                new OrderSummary(202_202.0, 1886, 2),
+                new OrderSummary(202_201.9, 256, 1),
+                new OrderSummary(202_201.7, 746, 1)),
+            List.of(
+                new OrderSummary(205_598.1, 514, 1),
+                new OrderSummary(205_598.3, 412, 1),
+                new OrderSummary(205_598.4, 98, 1),
+                new OrderSummary(205_598.5, 18, 1),
+                new OrderSummary(205_598.7, 224, 2),
+                new OrderSummary(205_598.9, 698, 2),
+                new OrderSummary(205_599.0, 305, 1),
+                new OrderSummary(205_599.4, 15, 1),
+                new OrderSummary(205_599.6, 47, 1),
+                new OrderSummary(205_599.8, 150, 1)),
+            new ProductActivity(
+                new SideActivity(142, 185_000, 1_340_000),
+                new SideActivity(58, 12_400, 715_000)));
+        market.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(
+            Map.of("ENCHANTED_DIAMOND_BLOCK", product), now.minusSeconds(6)));
         Optional<LiveProductSnapshot> live = market.liveProduct(PRODUCT);
 
         var start = now.minus(Duration.ofDays(7));

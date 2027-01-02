@@ -19,8 +19,6 @@ import lombok.Getter;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import lombok.experimental.Accessors;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product.Summary;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,12 +45,12 @@ public class BazaarData implements AutoCloseable {
         return this.conversionIndexService;
     }
 
-    private static Optional<Double> firstSummaryPrice(List<Summary> summaries) {
+    private static Optional<Double> firstSummaryPrice(List<OrderSummary> summaries) {
         if (summaries == null || summaries.isEmpty()) {
             return Optional.empty();
         }
 
-        return Optional.ofNullable(summaries.getFirst()).map(Summary::getPricePerUnit);
+        return Optional.ofNullable(summaries.getFirst()).map(OrderSummary::pricePerUnit);
     }
 
     public void loadConversions() {
@@ -350,17 +348,17 @@ public class BazaarData implements AutoCloseable {
 
         var queueInfo = new OrderQueueInfo(0, 0);
         for (var summary : summaries) {
-            boolean isSamePrice = summary.getPricePerUnit() == pricePerUnit;
+            boolean isSamePrice = summary.pricePerUnit() == pricePerUnit;
             boolean isBetter = switch (orderType) {
-                case Sell -> summary.getPricePerUnit() < pricePerUnit;
-                case Buy -> summary.getPricePerUnit() > pricePerUnit;
+                case Sell -> summary.pricePerUnit() < pricePerUnit;
+                case Buy -> summary.pricePerUnit() > pricePerUnit;
             };
 
             if (!isBetter && !(isSamePrice && includeAtPrice)) {
                 break;
             }
-            queueInfo.ordersAhead += (int) summary.getOrders();
-            queueInfo.itemsAhead += (int) summary.getAmount();
+            queueInfo.ordersAhead += (int) summary.orders();
+            queueInfo.itemsAhead += (int) summary.amount();
         }
 
         return queueInfo.ordersAhead > 0 ? Optional.of(queueInfo) : Optional.empty();
@@ -397,7 +395,27 @@ public class BazaarData implements AutoCloseable {
         Optional<@Nullable Double> lowestSellOfferPrice
     ) {}
 
-    public record OrderLists(List<Summary> buyOrders, List<Summary> sellOffers) {
+    public record OrderSummary(double pricePerUnit, long amount, long orders) {}
+
+    public record BazaarProduct(
+        List<OrderSummary> buyOrders,
+        List<OrderSummary> sellOffers,
+        @Nullable ProductActivity activity
+    ) {
+        public BazaarProduct {
+            buyOrders = buyOrders == null || buyOrders.isEmpty() ? List.of() : List.copyOf(buyOrders);
+            sellOffers = sellOffers == null || sellOffers.isEmpty() ? List.of() : List.copyOf(sellOffers);
+        }
+
+        public static BazaarProduct of(
+            List<OrderSummary> buyOrders,
+            List<OrderSummary> sellOffers
+        ) {
+            return new BazaarProduct(buyOrders, sellOffers, null);
+        }
+    }
+
+    public record OrderLists(List<OrderSummary> buyOrders, List<OrderSummary> sellOffers) {
         public static OrderLists empty() {
             return new OrderLists(List.of(), List.of());
         }
@@ -413,28 +431,48 @@ public class BazaarData implements AutoCloseable {
 
     public static final class MarketSnapshot {
 
-        private final Map<String, Product> products;
+        private final Map<String, BazaarProduct> products;
         private final @Nullable Instant sourceUpdatedAt;
         private final boolean available;
 
-        private MarketSnapshot(Map<String, Product> products) {
+        private MarketSnapshot(Map<String, BazaarProduct> products) {
             this(products, null);
         }
 
-        private MarketSnapshot(Map<String, Product> products, @Nullable Instant sourceUpdatedAt) {
+        private MarketSnapshot(Map<String, BazaarProduct> products, @Nullable Instant sourceUpdatedAt) {
             this.products = products;
             this.sourceUpdatedAt = sourceUpdatedAt;
             this.available = !products.isEmpty() && products.entrySet().stream()
                 .allMatch(entry -> entry.getKey() != null && entry.getValue() != null);
         }
 
-        public static MarketSnapshot fromProducts(Map<String, Product> products) {
+        private MarketSnapshot(
+            Map<String, BazaarProduct> products,
+            @Nullable Instant sourceUpdatedAt,
+            boolean available
+        ) {
+            this.products = products;
+            this.sourceUpdatedAt = sourceUpdatedAt;
+            this.available = available;
+        }
+
+        public static MarketSnapshot fromProducts(Map<String, BazaarProduct> products) {
             return fromProducts(products, null);
         }
 
-        public static MarketSnapshot fromProducts(Map<String, Product> products, @Nullable Instant sourceUpdatedAt) {
+        public static MarketSnapshot fromProducts(
+            Map<String, BazaarProduct> products,
+            @Nullable Instant sourceUpdatedAt
+        ) {
             return new MarketSnapshot(Collections.unmodifiableMap(new LinkedHashMap<>(
                 products == null ? Map.of() : products)), sourceUpdatedAt);
+        }
+
+        static MarketSnapshot fromTrustedProducts(
+            Map<String, BazaarProduct> products,
+            @Nullable Instant sourceUpdatedAt
+        ) {
+            return new MarketSnapshot(Collections.unmodifiableMap(products), sourceUpdatedAt, !products.isEmpty());
         }
 
         public int size() {
@@ -455,12 +493,12 @@ public class BazaarData implements AutoCloseable {
 
         public Optional<Double> lowestSellOfferPrice(ProductIdentity product) {
             return this.rawProduct(product)
-                .flatMap(prod -> firstSummaryPrice(prod.getBuySummary()));
+                .flatMap(prod -> firstSummaryPrice(prod.sellOffers()));
         }
 
         public Optional<Double> highestBuyOrderPrice(ProductIdentity product) {
             return this.rawProduct(product)
-                .flatMap(prod -> firstSummaryPrice(prod.getSellSummary()));
+                .flatMap(prod -> firstSummaryPrice(prod.buyOrders()));
         }
 
         public MarketPrices getMarketPrices(ProductIdentity product) {
@@ -470,21 +508,13 @@ public class BazaarData implements AutoCloseable {
         }
 
         public OrderLists getOrderLists(ProductIdentity product) {
-            // Hypixel summary names are action-based: sell_summary is actual buy orders,
-            // buy_summary is actual sell offers.
             return this.rawProduct(product)
-                .map(prod -> new OrderLists(
-                    Optional.ofNullable(prod.getSellSummary()).orElse(List.of()),
-                    Optional.ofNullable(prod.getBuySummary()).orElse(List.of())))
+                .map(prod -> new OrderLists(prod.buyOrders(), prod.sellOffers()))
                 .orElse(OrderLists.empty());
         }
 
         public Optional<ProductActivity> productActivity(ProductIdentity product) {
-            // Match the action-based quick_status fields to the actual order sides,
-            // just like the summary mapping above. Totals cover the whole side.
-            return this.rawProduct(product).map(Product::getQuickStatus).map(status -> new ProductActivity(
-                new SideActivity(status.getSellOrders(), status.getSellVolume(), status.getSellMovingWeek()),
-                new SideActivity(status.getBuyOrders(), status.getBuyVolume(), status.getBuyMovingWeek())));
+            return this.rawProduct(product).map(BazaarProduct::activity);
         }
 
         public Optional<LiveProductSnapshot> liveProduct(ProductIdentity product) {
@@ -492,7 +522,7 @@ public class BazaarData implements AutoCloseable {
                 .map(raw -> LiveProductSnapshot.fromProduct(product, this.sourceUpdatedAt(), raw));
         }
 
-        public List<Summary> summariesForOrderType(ProductIdentity product, OrderType orderType) {
+        public List<OrderSummary> summariesForOrderType(ProductIdentity product, OrderType orderType) {
             var lists = this.getOrderLists(product);
             return switch (orderType) {
                 case Buy -> lists.buyOrders();
@@ -500,7 +530,7 @@ public class BazaarData implements AutoCloseable {
             };
         }
 
-        private Optional<Product> rawProduct(ProductIdentity product) {
+        private Optional<BazaarProduct> rawProduct(ProductIdentity product) {
             return product.bazaarProductId().map(this.products::get);
         }
     }

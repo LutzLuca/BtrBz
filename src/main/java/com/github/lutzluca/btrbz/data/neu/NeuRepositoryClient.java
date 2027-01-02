@@ -1,17 +1,16 @@
 package com.github.lutzluca.btrbz.data.neu;
 
-import com.github.lutzluca.btrbz.data.BoundedHttpStreams;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.BodyPolicy;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.HttpStatusException;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.io.ByteArrayOutputStream;
-import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +26,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -49,7 +47,6 @@ public final class NeuRepositoryClient implements AutoCloseable {
     public static final long DEFAULT_MAX_COMMIT_JSON_BYTES = 1L * 1024 * 1024;
     public static final long DEFAULT_MAX_ARCHIVE_ZIP_BYTES = 64L * 1024 * 1024;
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration COMMIT_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration ZIP_REQUEST_TIMEOUT = Duration.ofSeconds(60);
     private static final Duration ZIP_BODY_TIMEOUT = Duration.ofSeconds(90);
@@ -62,8 +59,7 @@ public final class NeuRepositoryClient implements AutoCloseable {
     private final Duration commitTtl;
     private final Duration archiveReuseTtl;
     private final long maxArchiveZipBytes;
-    private final @Nullable ScheduledExecutorService ownedDeadlineScheduler;
-    private final @Nullable HttpClient ownedHttpClient;
+    private final @Nullable BoundedHttpClient ownedHttpClient;
 
     private final Object lock = new Object();
     private final Map<String, CompletableFuture<CachedArchive>> inFlightDownloads = new HashMap<>();
@@ -101,20 +97,22 @@ public final class NeuRepositoryClient implements AutoCloseable {
     public record HeadCommitResolution(String commit, boolean fromCache, boolean notModified) {}
 
     public NeuRepositoryClient() {
-        var http = HttpClient.newBuilder()
-            .connectTimeout(CONNECT_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
-        var scheduler = BoundedHttpStreams.createDeadlineScheduler("btrbz-neu-http-timeout");
+        this(new BoundedHttpClient(), true);
+    }
+
+    public NeuRepositoryClient(BoundedHttpClient sharedHttpClient) {
+        this(Objects.requireNonNull(sharedHttpClient, "sharedHttpClient"), false);
+    }
+
+    private NeuRepositoryClient(BoundedHttpClient httpClient, boolean ownsHttpClient) {
         this.transport = new HttpTransport(
-            http, DEFAULT_COMMIT_URI, DEFAULT_ARCHIVE_URI_TEMPLATE, scheduler, COMMIT_TIMEOUT, ZIP_BODY_TIMEOUT);
+            httpClient, DEFAULT_COMMIT_URI, DEFAULT_ARCHIVE_URI_TEMPLATE, COMMIT_TIMEOUT, ZIP_BODY_TIMEOUT);
         this.clock = Clock.systemUTC();
         this.tempDir = null;
         this.commitTtl = DEFAULT_COMMIT_TTL;
         this.archiveReuseTtl = DEFAULT_ARCHIVE_REUSE_TTL;
         this.maxArchiveZipBytes = DEFAULT_MAX_ARCHIVE_ZIP_BYTES;
-        this.ownedDeadlineScheduler = scheduler;
-        this.ownedHttpClient = http;
+        this.ownedHttpClient = ownsHttpClient ? httpClient : null;
     }
 
     NeuRepositoryClient(
@@ -131,7 +129,6 @@ public final class NeuRepositoryClient implements AutoCloseable {
         this.commitTtl = Objects.requireNonNull(commitTtl, "commitTtl");
         this.archiveReuseTtl = Objects.requireNonNull(archiveReuseTtl, "archiveReuseTtl");
         this.maxArchiveZipBytes = maxArchiveZipBytes;
-        this.ownedDeadlineScheduler = null;
         this.ownedHttpClient = null;
     }
 
@@ -401,12 +398,9 @@ public final class NeuRepositoryClient implements AutoCloseable {
         }
         this.transport.close();
         if (this.ownedHttpClient != null) {
-            this.ownedHttpClient.shutdownNow();
+            this.ownedHttpClient.close();
         }
         deleteQuietly(toDelete);
-        if (this.ownedDeadlineScheduler != null) {
-            this.ownedDeadlineScheduler.shutdownNow();
-        }
     }
 
     public static String validateCommitSha(@Nullable String rawCommit) throws IOException {
@@ -481,134 +475,93 @@ public final class NeuRepositoryClient implements AutoCloseable {
 
     static final class HttpTransport implements Transport {
 
-        private final HttpClient httpClient;
+        private final BoundedHttpClient httpClient;
         private final URI commitUri;
         private final String archiveUriTemplate;
-        private final ScheduledExecutorService deadlineScheduler;
         private final Duration commitBodyTimeout;
         private final Duration zipBodyTimeout;
-        private final Set<Closeable> activeStreams = ConcurrentHashMap.newKeySet();
+        private final Set<RequestHandle> activeHandles = ConcurrentHashMap.newKeySet();
         private final AtomicBoolean closed = new AtomicBoolean();
 
         HttpTransport(
-            HttpClient httpClient,
+            BoundedHttpClient httpClient,
             URI commitUri,
             String archiveUriTemplate,
-            ScheduledExecutorService deadlineScheduler,
             Duration commitBodyTimeout,
             Duration zipBodyTimeout
         ) {
-            this.httpClient = httpClient;
-            this.commitUri = commitUri;
-            this.archiveUriTemplate = archiveUriTemplate;
-            this.deadlineScheduler = deadlineScheduler;
-            this.commitBodyTimeout = commitBodyTimeout;
-            this.zipBodyTimeout = zipBodyTimeout;
+            this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+            this.commitUri = Objects.requireNonNull(commitUri, "commitUri");
+            this.archiveUriTemplate = Objects.requireNonNull(archiveUriTemplate, "archiveUriTemplate");
+            this.commitBodyTimeout = Objects.requireNonNull(commitBodyTimeout, "commitBodyTimeout");
+            this.zipBodyTimeout = Objects.requireNonNull(zipBodyTimeout, "zipBodyTimeout");
         }
 
         @Override
         public CommitCheckResult fetchHeadCommit(@Nullable String ifNoneMatchEtag) throws IOException {
-            if (this.closed.get()) {
-                throw new IOException("NEU repository transport is closed");
-            }
-            var builder = HttpRequest.newBuilder(this.commitUri)
-                .timeout(COMMIT_TIMEOUT)
-                .header("Accept", "application/json")
-                .header("Accept-Encoding", "gzip")
-                .header("User-Agent", USER_AGENT);
-            if (ifNoneMatchEtag != null && !ifNoneMatchEtag.isBlank()) {
-                builder.header("If-None-Match", ifNoneMatchEtag);
-            }
-
+            var handle = this.beginRequest();
             try {
-                var resp = this.httpClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream());
-                try (var rawBody = resp.body()) {
-                    this.trackStream(rawBody);
-                    try {
-                        String etag = resp.headers().firstValue("ETag").orElse(null);
-                        if (resp.statusCode() == 304) {
-                            return new CommitCheckResult.NotModified(etag);
-                        }
-                        if (resp.statusCode() != 200) {
-                            throw new IOException("Failed to fetch NEU commit: HTTP " + resp.statusCode());
-                        }
-                        var deadline = BoundedHttpStreams.armBodyDeadline(
-                            rawBody, this.commitBodyTimeout, this.deadlineScheduler);
-                        try (
-                            var stream = BoundedHttpStreams.openBounded(
-                                rawBody, resp.headers(), DEFAULT_MAX_COMMIT_JSON_BYTES)
-                        ) {
-                            String body = readUtf8(stream);
-                            checkFinished(deadline, this.closed.get(), "NEU commit metadata");
-                            var root = GSON.fromJson(body, JsonObject.class);
-                            if (root == null || !root.has("sha") || !root.get("sha").isJsonPrimitive()) {
-                                throw new IOException("Invalid NEU commit response");
-                            }
-                            return new CommitCheckResult.Modified(root.get("sha").getAsString(), etag);
-                        } catch (IOException | RuntimeException err) {
-                            throw wrapBodyError(err, deadline, "NEU commit metadata");
-                        } finally {
-                            deadline.close();
-                        }
-                    } finally {
-                        this.activeStreams.remove(rawBody);
-                    }
+                var builder = HttpRequest.newBuilder(this.commitUri)
+                    .timeout(COMMIT_TIMEOUT)
+                    .header("Accept", "application/json")
+                    .header("Accept-Encoding", "gzip")
+                    .header("User-Agent", USER_AGENT);
+                if (ifNoneMatchEtag != null && !ifNoneMatchEtag.isBlank()) {
+                    builder.header("If-None-Match", ifNoneMatchEtag);
                 }
-            } catch (InterruptedException err) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while fetching NEU commit", err);
+
+                var policy = BodyPolicy.bodyTimeout(DEFAULT_MAX_COMMIT_JSON_BYTES, this.commitBodyTimeout, true);
+                return this.httpClient.execute(builder.GET().build(), policy, handle, response -> {
+                    String etag = response.headers().firstValue("ETag").orElse(null);
+                    if (response.statusCode() == 304) {
+                        return new CommitCheckResult.NotModified(etag);
+                    }
+                    if (response.statusCode() != 200) {
+                        throw new IOException("Failed to fetch NEU commit: HTTP " + response.statusCode());
+                    }
+                    try (InputStream stream = response.openBoundedBody()) {
+                        String body = readUtf8(stream);
+                        var root = GSON.fromJson(body, JsonObject.class);
+                        if (root == null || !root.has("sha") || !root.get("sha").isJsonPrimitive()) {
+                            throw new IOException("Invalid NEU commit response");
+                        }
+                        return new CommitCheckResult.Modified(root.get("sha").getAsString(), etag);
+                    }
+                });
+            } finally {
+                this.activeHandles.remove(handle);
             }
         }
 
         @Override
         public void downloadArchive(String commit, Path destination, long maxBytes) throws IOException {
-            if (this.closed.get()) {
-                throw new IOException("NEU repository transport is closed");
-            }
-            var request = HttpRequest.newBuilder(URI.create(String.format(this.archiveUriTemplate, commit)))
-                .timeout(ZIP_REQUEST_TIMEOUT)
-                .header("Accept", "application/zip, application/octet-stream")
-                .header("User-Agent", USER_AGENT)
-                .GET()
-                .build();
-
+            var handle = this.beginRequest();
             try {
-                var resp = this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-                try (var rawBody = resp.body()) {
-                    this.trackStream(rawBody);
-                    try {
-                        if (resp.statusCode() != 200) {
-                            throw new IOException("Failed to download NEU zip: HTTP " + resp.statusCode());
-                        }
-                        var deadline = BoundedHttpStreams.armBodyDeadline(
-                            rawBody, this.zipBodyTimeout, this.deadlineScheduler);
-                        try (
-                            InputStream bounded = BoundedHttpStreams.openBoundedRaw(rawBody, maxBytes);
-                            OutputStream out = Files.newOutputStream(destination)
-                        ) {
-                            bounded.transferTo(out);
-                            checkFinished(deadline, this.closed.get(), "NEU archive zip");
-                        } catch (IOException | RuntimeException err) {
-                            throw wrapBodyError(err, deadline, "NEU archive zip");
-                        } finally {
-                            deadline.close();
-                        }
-                    } finally {
-                        this.activeStreams.remove(rawBody);
-                    }
+                var request = HttpRequest.newBuilder(URI.create(String.format(this.archiveUriTemplate, commit)))
+                    .timeout(ZIP_REQUEST_TIMEOUT)
+                    .header("Accept", "application/zip, application/octet-stream")
+                    .header("User-Agent", USER_AGENT)
+                    .GET()
+                    .build();
+                var policy = BodyPolicy.bodyTimeout(maxBytes, this.zipBodyTimeout, false);
+                try {
+                    this.httpClient.downloadToFile(request, policy, handle, destination);
+                } catch (HttpStatusException err) {
+                    throw new IOException("Failed to download NEU zip: HTTP " + err.statusCode(), err);
                 }
-            } catch (InterruptedException err) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while downloading NEU archive zip", err);
+            } finally {
+                this.activeHandles.remove(handle);
             }
         }
 
-        private void trackStream(Closeable stream) throws IOException {
-            this.activeStreams.add(stream);
+        private RequestHandle beginRequest() throws IOException {
+            var handle = new RequestHandle();
+            this.activeHandles.add(handle);
             if (this.closed.get()) {
-                this.activeStreams.remove(stream);
+                this.activeHandles.remove(handle);
                 throw new IOException("NEU repository transport is closed");
             }
+            return handle;
         }
 
         @Override
@@ -616,44 +569,16 @@ public final class NeuRepositoryClient implements AutoCloseable {
             if (!this.closed.compareAndSet(false, true)) {
                 return;
             }
-            for (var stream : List.copyOf(this.activeStreams)) {
-                try {
-                    stream.close();
-                } catch (IOException _) {
-                    // Best-effort abort of active response body during shutdown.
-                }
+            for (var handle : List.copyOf(this.activeHandles)) {
+                handle.cancel();
             }
-            this.activeStreams.clear();
+            this.activeHandles.clear();
         }
 
         private static String readUtf8(InputStream stream) throws IOException {
             var out = new ByteArrayOutputStream();
             stream.transferTo(out);
             return out.toString(StandardCharsets.UTF_8);
-        }
-
-        private static void checkFinished(
-            BoundedHttpStreams.BodyDeadline deadline,
-            boolean transportClosed,
-            String label
-        ) throws IOException {
-            if (deadline.timedOut()) {
-                throw new IOException("Timed out reading " + label + " after " + deadline.timeoutMs() + " ms");
-            }
-            if (transportClosed) {
-                throw new IOException("NEU repository transport closed while reading " + label);
-            }
-        }
-
-        private static IOException wrapBodyError(
-            Throwable err,
-            BoundedHttpStreams.BodyDeadline deadline,
-            String label
-        ) {
-            if (deadline.timedOut()) {
-                return new IOException("Timed out reading " + label + " after " + deadline.timeoutMs() + " ms", err);
-            }
-            return toIoException(err);
         }
     }
 }

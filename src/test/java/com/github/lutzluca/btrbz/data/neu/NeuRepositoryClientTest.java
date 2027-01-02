@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.data.neu;
 
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.Inet4Address;
@@ -266,13 +267,15 @@ class NeuRepositoryClientTest {
         server.start();
 
         var timeoutScheduler = new ManualDeadlineExecutor();
-        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
+        try (
+            var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            var bounded = BazaarTestFixtures.boundedHttpClient(http, timeoutScheduler)
+        ) {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             var transport = new NeuRepositoryClient.HttpTransport(
-                http,
+                bounded,
                 URI.create(base + "/commit"),
                 base + "/%s.zip",
-                timeoutScheduler,
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(10));
 

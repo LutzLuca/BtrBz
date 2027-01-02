@@ -2,8 +2,7 @@ package com.github.lutzluca.btrbz.core.alert;
 
 import com.github.lutzluca.btrbz.core.ui.ProductSearchControls;
 import com.github.lutzluca.btrbz.data.BazaarData;
-import com.google.gson.Gson;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -16,9 +15,9 @@ class AlertSearchControlsTest {
         Assertions.assertFalse(waiting.emptyHint().isEmpty());
         Assertions.assertFalse(ProductSearchControls.marketResults(data, "").emptyHint().isEmpty());
 
-        data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(new Gson().fromJson("""
+        data.publishSnapshot(BazaarTestFixtures.snapshotFromJson("""
             {"products":{"OTHER":{"sell_summary":[],"buy_summary":[]}}}
-            """, SkyBlockBazaarReply.class).getProducts()));
+            """));
         var ready = ProductSearchControls.marketResults(data, "unmatched");
 
         Assertions.assertEquals(waiting.matches(), ready.matches());

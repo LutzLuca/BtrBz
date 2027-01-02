@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderStatusEvaluator.BucketState;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage.OrderFilled;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage.OrderSetup;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderInfo;
@@ -19,7 +21,6 @@ import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrderId;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
-import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,9 +32,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product.Summary;
 import net.minecraft.ChatFormatting;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -640,11 +638,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void usesRuntimeBazaarProductIdForMarketLookup() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(summary(marketProduct, 10.0, 64, 1)),
-                List.of());
+            var marketProduct = buyProduct(summary(10.0, 64, 1));
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
             var order = trackedOrder(ProductIdentity.fromRuntime(
@@ -661,11 +655,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void unresolvedProductWithoutRawIdDoesNotUseMarketLookup() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(summary(marketProduct, 10.0, 64, 1)),
-                List.of());
+            var marketProduct = buyProduct(summary(10.0, 64, 1));
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
             var order = trackedOrder(ProductIdentity.fromRuntime(
@@ -681,11 +671,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void emitsChangedAmountForAnAlreadyUndercutOrder() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(summary(marketProduct, 12.0, 64, 1)),
-                List.of());
+            var marketProduct = buyProduct(summary(12.0, 64, 1));
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
             var order = trackedOrder(ProductIdentity.fromRuntime(
@@ -704,11 +690,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void treatsExternalOrdersAtBestPriceAsMatchedAndSubtractsOwnOrders() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(summary(marketProduct, 10.0, 10, 2)),
-                List.of());
+            var marketProduct = buyProduct(summary(10.0, 10, 2));
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
             var order = trackedOrder(ProductIdentity.fromRuntime(
@@ -734,11 +716,7 @@ class TrackedOrderManagerTest {
             // Local fill snapshot is still 0 (remaining upper bound 100), while 40 items filled
             // unobserved and a competitor joined with 10 items (orders=2, amount=70).
             // Must still report Matched rather than silently masking the competitor.
-            var stalePartialFillProduct = product("ENCHANTMENT_ULTIMATE_COMBO_4");
-            setSummaries(
-                stalePartialFillProduct,
-                List.of(summary(stalePartialFillProduct, 200.3, 70, 2)),
-                List.of());
+            var stalePartialFillProduct = buyProduct(summary(200.3, 70, 2));
             var eval = evaluator.evaluateBuckets(
                 List.of(order),
                 snapshot(Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", stalePartialFillProduct)));
@@ -750,11 +728,7 @@ class TrackedOrderManagerTest {
 
         @Test
         void liftsUncontestedMultiOrderTopBucketToTop() {
-            var marketProduct = product("TROUBLED_BUBBLE");
-            setSummaries(
-                marketProduct,
-                List.of(summary(marketProduct, 10.0, 200, 2)),
-                List.of());
+            var marketProduct = buyProduct(summary(10.0, 200, 2));
             var snapshot = snapshot(Map.of("TROUBLED_BUBBLE", marketProduct));
             var evaluator = new TrackedOrderStatusEvaluator();
             var identity = ProductIdentity.fromRuntime("Troubled Bubble", "TROUBLED_BUBBLE", null);
@@ -842,15 +816,13 @@ class TrackedOrderManagerTest {
                 identity, "Flawed Topaz", OrderType.Buy, 51_200, 380.0, 0, 0, 20)));
 
             // Initially uncontested: both orders become Top; initial Top is suppressed by onlyOnPriorityRegain.
-            var p1 = product("FLAWED_TOPAZ_GEM");
-            setSummaries(p1, List.of(summary(p1, 380.0, 102_400, 2)), List.of());
+            var p1 = buyProduct(summary(380.0, 102_400, 2));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("FLAWED_TOPAZ_GEM", p1), clock.instant()));
             assertTrue(events.isEmpty());
             assertTrue(manager.getTrackedOrders().stream().allMatch(o -> o.status instanceof OrderStatus.Top));
 
             // Stranger matches at 380.0 -> Top -> Matched(externalOrders=1, externalItems=10_000).
-            var p2 = product("FLAWED_TOPAZ_GEM");
-            setSummaries(p2, List.of(summary(p2, 380.0, 112_400, 3)), List.of());
+            var p2 = buyProduct(summary(380.0, 112_400, 3));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("FLAWED_TOPAZ_GEM", p2), clock.instant().plusSeconds(2)));
             assertEquals(1, events.size());
@@ -860,8 +832,7 @@ class TrackedOrderManagerTest {
             assertEquals(2, events.getFirst().orderCount());
 
             // Stranger leaves cleanly -> Matched -> Top (regained best!).
-            var p3 = product("FLAWED_TOPAZ_GEM");
-            setSummaries(p3, List.of(summary(p3, 380.0, 102_400, 2)), List.of());
+            var p3 = buyProduct(summary(380.0, 102_400, 2));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("FLAWED_TOPAZ_GEM", p3), clock.instant().plusSeconds(4)));
             assertEquals(2, events.size());
@@ -888,15 +859,13 @@ class TrackedOrderManagerTest {
                 identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 21)));
 
             // Initially Top (3 own orders, 12 items).
-            var p1 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
-            setSummaries(p1, List.of(summary(p1, 200.2, 12, 3)), List.of());
+            var p1 = buyProduct(summary(200.2, 12, 3));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p1), clock.instant()));
             assertTrue(events.isEmpty());
 
             // Stranger matches with 1x (orders=4, amount=13) -> Top -> Matched(1, 1).
-            var p2 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
-            setSummaries(p2, List.of(summary(p2, 200.2, 13, 4)), List.of());
+            var p2 = buyProduct(summary(200.2, 13, 4));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p2), clock.instant().plusSeconds(20)));
             assertEquals(1, events.size());
@@ -904,8 +873,7 @@ class TrackedOrderManagerTest {
 
             // Own order partially fills by 1 without menu sync (stale localRemaining=12, market=12, orders=4).
             // Must stay Matched instead of falsely emitting REGAINED BEST.
-            var p3 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
-            setSummaries(p3, List.of(summary(p3, 200.2, 12, 4)), List.of());
+            var p3 = buyProduct(summary(200.2, 12, 4));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p3), clock.instant().plusSeconds(40)));
             assertEquals(1, events.size());
@@ -916,8 +884,7 @@ class TrackedOrderManagerTest {
                 new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 1, 0, 19),
                 new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 20),
                 new OrderInfo.UnfilledOrderInfo(identity, "Combo IV", OrderType.Buy, 4, 200.2, 0, 0, 21)));
-            var p4 = product("ENCHANTMENT_ULTIMATE_COMBO_4");
-            setSummaries(p4, List.of(summary(p4, 200.2, 12, 4)), List.of());
+            var p4 = buyProduct(summary(200.2, 12, 4));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTMENT_ULTIMATE_COMBO_4", p4), clock.instant().plusSeconds(60)));
             assertEquals(1, events.size());
@@ -937,10 +904,9 @@ class TrackedOrderManagerTest {
             var identity = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
             manager.addTrackedOrder(trackedOrder(identity, 10.0));
 
-            var market = product("ENCHANTED_DIAMOND");
-            setSummaries(market, List.of(
-                summary(market, 11.0, 5, 1),
-                summary(market, 10.0, 2, 2)), List.of());
+            var market = buyProduct(
+                summary(11.0, 5, 1),
+                summary(10.0, 2, 2));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND", market), clock.instant()));
             assertEquals(1, events.size());
             assertEquals(1, events.getFirst().orderCount());
@@ -983,10 +949,9 @@ class TrackedOrderManagerTest {
             manager.addTrackedOrder(trackedOrder(identity, 10.0));
 
             // Order 1 starts Undercut.
-            var undercutMarket = product("ENCHANTED_DIAMOND");
-            setSummaries(undercutMarket, List.of(
-                summary(undercutMarket, 11.0, 5, 1),
-                summary(undercutMarket, 10.0, 1, 1)), List.of());
+            var undercutMarket = buyProduct(
+                summary(11.0, 5, 1),
+                summary(10.0, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTED_DIAMOND", undercutMarket), clock.instant()));
             assertEquals(1, events.size());
@@ -994,8 +959,7 @@ class TrackedOrderManagerTest {
             // Order 2 joins in Unknown right as the undercutter disappears -> Undercut -> Top.
             // Only Order 1 (existing member) should receive the regain alert; Order 2 stays quiet.
             manager.addTrackedOrder(trackedOrder(identity, 10.0));
-            var topMarket = product("ENCHANTED_DIAMOND");
-            setSummaries(topMarket, List.of(summary(topMarket, 10.0, 2, 2)), List.of());
+            var topMarket = buyProduct(summary(10.0, 2, 2));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTED_DIAMOND", topMarket), clock.instant().plusSeconds(20)));
             assertEquals(2, events.size());
@@ -1020,10 +984,9 @@ class TrackedOrderManagerTest {
             manager.addTrackedOrder(trackedOrder(identity, 9.0));
 
             // Player holds top at 10.0 and older order at 9.0 -> single SelfUndercut, no external undercut.
-            var p1 = product("ENCHANTED_DIAMOND");
-            setSummaries(p1, List.of(
-                summary(p1, 10.0, 1, 1),
-                summary(p1, 9.0, 1, 1)), List.of());
+            var p1 = buyProduct(
+                summary(10.0, 1, 1),
+                summary(9.0, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND", p1), clock.instant()));
             assertEquals(1, events.size());
             assertEquals(9.0, events.getFirst().price());
@@ -1036,11 +999,10 @@ class TrackedOrderManagerTest {
             assertEquals(1, events.size());
 
             // Stranger beats 10.0 with 11.0 -> both 10.0 and 9.0 transition to external Undercut.
-            var p2 = product("ENCHANTED_DIAMOND");
-            setSummaries(p2, List.of(
-                summary(p2, 11.0, 5, 1),
-                summary(p2, 10.0, 1, 1),
-                summary(p2, 9.0, 1, 1)), List.of());
+            var p2 = buyProduct(
+                summary(11.0, 5, 1),
+                summary(10.0, 1, 1),
+                summary(9.0, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTED_DIAMOND", p2), clock.instant().plusSeconds(4)));
             assertEquals(3, events.size());
@@ -1060,8 +1022,7 @@ class TrackedOrderManagerTest {
             var identity = ProductIdentity.fromRuntime("Enchanted Diamond Block", "ENCHANTED_DIAMOND_BLOCK", null);
 
             var baseline = Instant.parse("2026-12-23T21:20:26Z");
-            var oldProd = product("ENCHANTED_DIAMOND_BLOCK");
-            setSummaries(oldProd, List.of(summary(oldProd, 202_157.1, 1, 1)), List.of());
+            var oldProd = buyProduct(summary(202_157.1, 1, 1));
             var baselineSnapshot = MarketSnapshot.fromProducts(Map.of("ENCHANTED_DIAMOND_BLOCK", oldProd), baseline);
             data.publishSnapshot(baselineSnapshot);
 
@@ -1088,10 +1049,9 @@ class TrackedOrderManagerTest {
             assertInstanceOf(OrderStatus.Unknown.class, newlyConfirmed.status);
 
             // Fresh snapshot reflecting 202,157.2 lifts the gate: 202,157.2 is Top, 202,157.1 is SelfUndercut.
-            var freshProd = product("ENCHANTED_DIAMOND_BLOCK");
-            setSummaries(freshProd, List.of(
-                summary(freshProd, 202_157.2, 1, 1),
-                summary(freshProd, 202_157.1, 1, 1)), List.of());
+            var freshProd = buyProduct(
+                summary(202_157.2, 1, 1),
+                summary(202_157.1, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("ENCHANTED_DIAMOND_BLOCK", freshProd), baseline.plusSeconds(3)));
             assertInstanceOf(OrderStatus.Top.class, newlyConfirmed.status);
@@ -1122,8 +1082,7 @@ class TrackedOrderManagerTest {
             var resolved = ProductIdentity.fromRuntime("Mystic Gem", "MYSTIC_GEM", null);
 
             var baseline = Instant.parse("2026-12-23T21:20:26Z");
-            var otherProd = product("OTHER_ITEM");
-            setSummaries(otherProd, List.of(summary(otherProd, 5.0, 1, 1)), List.of());
+            var otherProd = buyProduct(summary(5.0, 1, 1));
             data.publishSnapshot(MarketSnapshot.fromProducts(Map.of("OTHER_ITEM", otherProd), baseline));
 
             manager.addOutstandingOrder(new OutstandingOrderInfo(
@@ -1139,15 +1098,13 @@ class TrackedOrderManagerTest {
             // Product resolves via sync, then lagging snapshot (market best 40.0 < 50.0) still keeps it Unknown.
             manager.syncOrders(List.of(new OrderInfo.UnfilledOrderInfo(
                 resolved, "Mystic Gem", OrderType.Buy, 1, 50.0, 0, 0, 19)));
-            var laggingProd = product("MYSTIC_GEM");
-            setSummaries(laggingProd, List.of(summary(laggingProd, 40.0, 1, 1)), List.of());
+            var laggingProd = buyProduct(summary(40.0, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("MYSTIC_GEM", laggingProd), baseline.plusSeconds(2)));
             assertInstanceOf(OrderStatus.Unknown.class, order.status);
 
             // Once the snapshot reflects 50.0, the order transitions to Top.
-            var freshProd = product("MYSTIC_GEM");
-            setSummaries(freshProd, List.of(summary(freshProd, 50.0, 1, 1)), List.of());
+            var freshProd = buyProduct(summary(50.0, 1, 1));
             manager.onBazaarUpdate(MarketSnapshot.fromProducts(
                 Map.of("MYSTIC_GEM", freshProd), baseline.plusSeconds(3)));
             assertInstanceOf(OrderStatus.Top.class, order.status);
@@ -1219,7 +1176,7 @@ class TrackedOrderManagerTest {
         return new FilledOrderInfo(productName, OrderType.Sell, 1, 10.0, 1, 10, 0);
     }
 
-    private static MarketSnapshot snapshot(Map<String, Product> products) {
+    private static MarketSnapshot snapshot(Map<String, BazaarProduct> products) {
         var data = data(products);
         var snapshot = new AtomicReference<MarketSnapshot>();
         data.addListener(snapshot::set);
@@ -1227,39 +1184,17 @@ class TrackedOrderManagerTest {
         return snapshot.get();
     }
 
-    private static BazaarData data(Map<String, Product> products) {
+    private static BazaarData data(Map<String, BazaarProduct> products) {
         var data = new BazaarData();
         data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(products));
         return data;
     }
 
-    private static Product product(String productId) {
-        var reply = new SkyBlockBazaarReply();
-        var product = reply.new Product();
-        setField(product, "productId", productId);
-        return product;
+    private static BazaarProduct buyProduct(OrderSummary... buyOrders) {
+        return BazaarProduct.of(List.of(buyOrders), List.of());
     }
 
-    private static Summary summary(Product product, double pricePerUnit, long amount, long orders) {
-        var summary = product.new Summary();
-        setField(summary, "pricePerUnit", pricePerUnit);
-        setField(summary, "amount", amount);
-        setField(summary, "orders", orders);
-        return summary;
-    }
-
-    private static void setSummaries(Product product, List<Summary> sellSummary, List<Summary> buySummary) {
-        setField(product, "sellSummary", sellSummary);
-        setField(product, "buySummary", buySummary);
-    }
-
-    private static void setField(Object target, String name, Object value) {
-        try {
-            Field field = target.getClass().getDeclaredField(name);
-            field.setAccessible(true);
-            field.set(target, value);
-        } catch (ReflectiveOperationException err) {
-            throw new LinkageError("Failed to set " + name + " on " + target.getClass().getName(), err);
-        }
+    private static OrderSummary summary(double pricePerUnit, long amount, long orders) {
+        return new OrderSummary(pricePerUnit, amount, orders);
     }
 }

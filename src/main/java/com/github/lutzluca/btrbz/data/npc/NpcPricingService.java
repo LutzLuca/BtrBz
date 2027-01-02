@@ -1,10 +1,11 @@
 package com.github.lutzluca.btrbz.data.npc;
 
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.google.gson.Gson;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -47,11 +48,12 @@ public final class NpcPricingService implements AutoCloseable {
 
     private final Path cacheDir;
     private final ItemsFetcher itemsFetcher;
-    private final @Nullable HttpClient ownedHttpClient;
+    private final @Nullable BoundedHttpClient ownedHttpClient;
     private final ScheduledExecutorService scheduler;
     private final Consumer<Runnable> clientExecutor;
     private final Clock clock;
     private final BooleanSupplier sessionRunning;
+    private final AtomicReference<@Nullable RequestHandle> activeRequestHandle = new AtomicReference<>();
 
     @Getter
     @Accessors(fluent = true)
@@ -81,9 +83,30 @@ public final class NpcPricingService implements AutoCloseable {
         Consumer<Runnable> clientExecutor,
         BooleanSupplier sessionRunning
     ) {
+        this(cacheDir, new BoundedHttpClient(), true, clientExecutor, sessionRunning);
+    }
+
+    public NpcPricingService(
+        Path cacheDir,
+        BoundedHttpClient sharedHttpClient,
+        Consumer<Runnable> clientExecutor,
+        BooleanSupplier sessionRunning
+    ) {
+        this(cacheDir, Objects.requireNonNull(sharedHttpClient, "sharedHttpClient"), false,
+            clientExecutor, sessionRunning);
+    }
+
+    private NpcPricingService(
+        Path cacheDir,
+        BoundedHttpClient httpClient,
+        boolean ownsHttpClient,
+        Consumer<Runnable> clientExecutor,
+        BooleanSupplier sessionRunning
+    ) {
         this(
             cacheDir,
-            createDefaultHttpClient(),
+            httpClient,
+            ownsHttpClient,
             HypixelItemsClient.DEFAULT_URI,
             Executors.newSingleThreadScheduledExecutor(runnable -> {
                 var thread = new Thread(runnable, "btrbz-npc-pricing");
@@ -97,21 +120,21 @@ public final class NpcPricingService implements AutoCloseable {
 
     private NpcPricingService(
         Path cacheDir,
-        HttpClient ownedHttpClient,
+        BoundedHttpClient httpClient,
+        boolean ownsHttpClient,
         URI uri,
         ScheduledExecutorService scheduler,
         Consumer<Runnable> clientExecutor,
         Clock clock,
         BooleanSupplier sessionRunning
     ) {
-        this(
-            cacheDir,
-            now -> HypixelItemsClient.fetch(ownedHttpClient, uri, now),
-            ownedHttpClient,
-            scheduler,
-            clientExecutor,
-            clock,
-            sessionRunning);
+        this.cacheDir = Objects.requireNonNull(cacheDir, "cacheDir");
+        this.ownedHttpClient = ownsHttpClient ? httpClient : null;
+        this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.sessionRunning = Objects.requireNonNull(sessionRunning, "sessionRunning");
+        this.itemsFetcher = now -> this.fetchWithTrackedHandle(httpClient, uri, now);
     }
 
     public NpcPricingService(
@@ -122,32 +145,30 @@ public final class NpcPricingService implements AutoCloseable {
         Clock clock,
         BooleanSupplier sessionRunning
     ) {
-        this(cacheDir, itemsFetcher, null, scheduler, clientExecutor, clock, sessionRunning);
-    }
-
-    private NpcPricingService(
-        Path cacheDir,
-        ItemsFetcher itemsFetcher,
-        @Nullable HttpClient ownedHttpClient,
-        ScheduledExecutorService scheduler,
-        Consumer<Runnable> clientExecutor,
-        Clock clock,
-        BooleanSupplier sessionRunning
-    ) {
         this.cacheDir = Objects.requireNonNull(cacheDir, "cacheDir");
         this.itemsFetcher = Objects.requireNonNull(itemsFetcher, "itemsFetcher");
-        this.ownedHttpClient = ownedHttpClient;
+        this.ownedHttpClient = null;
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.sessionRunning = Objects.requireNonNull(sessionRunning, "sessionRunning");
     }
 
-    private static HttpClient createDefaultHttpClient() {
-        return HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private NpcItemCatalog fetchWithTrackedHandle(
+        BoundedHttpClient httpClient,
+        URI uri,
+        Instant now
+    ) throws IOException {
+        var handle = new RequestHandle();
+        this.activeRequestHandle.set(handle);
+        if (this.closed.get()) {
+            handle.cancel();
+        }
+        try {
+            return HypixelItemsClient.fetch(httpClient, uri, now, handle);
+        } finally {
+            this.activeRequestHandle.compareAndSet(handle, null);
+        }
     }
 
     public void loadCachedAsync() {
@@ -494,13 +515,17 @@ public final class NpcPricingService implements AutoCloseable {
         if (!this.closed.compareAndSet(false, true)) {
             return;
         }
+        var handle = this.activeRequestHandle.getAndSet(null);
+        if (handle != null) {
+            handle.cancel();
+        }
         this.pendingInitialLoad.set(null);
         this.pendingRefresh.set(null);
         this.pendingScheduledCheck.set(false);
         this.cancelScheduled();
         this.scheduler.shutdownNow();
         if (this.ownedHttpClient != null) {
-            this.ownedHttpClient.shutdownNow();
+            this.ownedHttpClient.close();
         }
     }
 

@@ -3,12 +3,11 @@ package com.github.lutzluca.btrbz.core.alert;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.google.gson.Gson;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Map;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -194,8 +193,7 @@ class AlertLifecycleTest {
 
     private static BazaarData.MarketSnapshot snapshotAtPrice(double price) {
         String level = "[{\"pricePerUnit\":" + price + ",\"amount\":120,\"orders\":1}]";
-        var reply = new Gson().fromJson("{\"products\":{\"DIAMOND\":{\"buy_summary\":" + level
-            + ",\"sell_summary\":" + level + "}}}", SkyBlockBazaarReply.class);
-        return BazaarData.MarketSnapshot.fromProducts(reply.getProducts());
+        return BazaarTestFixtures.snapshotFromJson("{\"products\":{\"DIAMOND\":{\"buy_summary\":" + level
+            + ",\"sell_summary\":" + level + "}}}");
     }
 }
