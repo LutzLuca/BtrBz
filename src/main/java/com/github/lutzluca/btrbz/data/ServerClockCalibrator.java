@@ -1,57 +1,61 @@
 package com.github.lutzluca.btrbz.data;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-
 /**
- * Estimates the offset {@code serverEpochMs - monotonicMs} from floored 1-second HTTP Date headers
- * by intersecting a rolling window of monotonic validity intervals.
+ * Tracks the estimated offset {@code serverEpochMs - monotonicMs} from floored 1-second HTTP Date
+ * headers using a single-sample midpoint estimate ({@code dateMs + 500 - (sentAt + headersAt) / 2}).
  */
 final class ServerClockCalibrator {
 
-    private static final int MAX_SAMPLES = 12;
-    private static final long HTTP_DATE_QUANTUM_MS = 1_000L;
-    private static final long POP_TOLERANCE_MS = 25L;
+    private static final long HTTP_DATE_MIDPOINT_MS = 500L;
     private static final long MAX_RTT_WHEN_CALIBRATED_MS = 5_000L;
     private static final long DISCONTINUITY_THRESHOLD_MS = 2_000L;
 
-    private final Deque<Interval> window = new ArrayDeque<>(MAX_SAMPLES);
+    enum UpdateOutcome {
+        IGNORED,
+        INITIALIZED,
+        UPDATED,
+        DISCONTINUITY
+    }
+
     private boolean calibrated;
-    private long intersectionLower;
-    private long intersectionUpper;
+    private long estimatedOffsetMs;
 
     /**
      * Records one HTTP Date observation bracketed by monotonic send and header-arrival times.
-     *
-     * @return {@code true} if an existing calibration shifted sharply (for example after system sleep)
      */
-    boolean record(long sentAtMonoMs, long headersAtMonoMs, long serverDateEpochMs) {
+    UpdateOutcome record(
+        long sentAtMonoMs,
+        long headersAtMonoMs,
+        long serverDateEpochMs,
+        boolean allowBackwardJump
+    ) {
         if (serverDateEpochMs <= 0L || headersAtMonoMs < sentAtMonoMs) {
-            return false;
+            return UpdateOutcome.IGNORED;
         }
         long rttMs = headersAtMonoMs - sentAtMonoMs;
-        long lower = serverDateEpochMs - headersAtMonoMs - POP_TOLERANCE_MS;
-        long upper = serverDateEpochMs + HTTP_DATE_QUANTUM_MS - sentAtMonoMs + POP_TOLERANCE_MS;
-        var sample = new Interval(lower, upper);
-
-        if (this.calibrated && rttMs > MAX_RTT_WHEN_CALIBRATED_MS && intersectsWithAll(this.window, sample)) {
-            return false;
+        if (this.calibrated && rttMs > MAX_RTT_WHEN_CALIBRATED_MS) {
+            return UpdateOutcome.IGNORED;
         }
 
-        boolean wasCalibrated = this.calibrated;
-        long previousOffset = wasCalibrated ? this.estimatedOffsetMs() : 0L;
-
-        while (!this.window.isEmpty() && !intersectsWithAll(this.window, sample)) {
-            this.window.removeFirst();
+        long midpointMonoMs = sentAtMonoMs + (rttMs / 2L);
+        long candidateOffset = serverDateEpochMs + HTTP_DATE_MIDPOINT_MS - midpointMonoMs;
+        if (!this.calibrated) {
+            this.estimatedOffsetMs = candidateOffset;
+            this.calibrated = true;
+            return UpdateOutcome.INITIALIZED;
         }
-        this.window.addLast(sample);
-        while (this.window.size() > MAX_SAMPLES) {
-            this.window.removeFirst();
-        }
-        this.recomputeIntersection();
 
-        return wasCalibrated
-            && Math.abs(this.estimatedOffsetMs() - previousOffset) >= DISCONTINUITY_THRESHOLD_MS;
+        long delta = candidateOffset - this.estimatedOffsetMs;
+        if (!allowBackwardJump && delta <= -DISCONTINUITY_THRESHOLD_MS) {
+            // Cached intermediaries serving an older Date shift the estimate backward;
+            // keep the established clock rather than letting a stale header poison it.
+            return UpdateOutcome.IGNORED;
+        }
+
+        this.estimatedOffsetMs = candidateOffset;
+        return Math.abs(delta) >= DISCONTINUITY_THRESHOLD_MS
+            ? UpdateOutcome.DISCONTINUITY
+            : UpdateOutcome.UPDATED;
     }
 
     boolean isCalibrated() {
@@ -62,56 +66,15 @@ final class ServerClockCalibrator {
         if (!this.calibrated) {
             throw new IllegalStateException("Server clock is not calibrated");
         }
-        return this.intersectionLower + ((this.intersectionUpper - this.intersectionLower) / 2L);
+        return this.estimatedOffsetMs;
     }
 
     long estimatedServerNow(long monotonicNowMs) {
         return monotonicNowMs + this.estimatedOffsetMs();
     }
 
-    long intervalWidthMs() {
-        return this.calibrated ? this.intersectionUpper - this.intersectionLower : Long.MAX_VALUE;
-    }
-
     void reset() {
-        this.window.clear();
         this.calibrated = false;
-        this.intersectionLower = 0L;
-        this.intersectionUpper = 0L;
+        this.estimatedOffsetMs = 0L;
     }
-
-    private void recomputeIntersection() {
-        long maxLower = Long.MIN_VALUE;
-        long minUpper = Long.MAX_VALUE;
-        for (var interval : this.window) {
-            if (interval.lower() > maxLower) {
-                maxLower = interval.lower();
-            }
-            if (interval.upper() < minUpper) {
-                minUpper = interval.upper();
-            }
-        }
-        this.intersectionLower = maxLower;
-        this.intersectionUpper = minUpper;
-        this.calibrated = !this.window.isEmpty() && maxLower <= minUpper;
-    }
-
-    private static boolean intersectsWithAll(Deque<Interval> existing, Interval candidate) {
-        long maxLower = candidate.lower();
-        long minUpper = candidate.upper();
-        for (var interval : existing) {
-            if (interval.lower() > maxLower) {
-                maxLower = interval.lower();
-            }
-            if (interval.upper() < minUpper) {
-                minUpper = interval.upper();
-            }
-            if (maxLower > minUpper) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private record Interval(long lower, long upper) {}
 }

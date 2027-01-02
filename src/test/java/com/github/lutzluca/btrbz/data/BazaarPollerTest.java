@@ -630,9 +630,10 @@ class BazaarPollerTest {
         long sourceAge21s = serverNow - 21_000L;
         var simClientTasks = new ArrayDeque<Runnable>();
         var simDelivered = new ArrayList<MarketReply>();
+        var simHealth = new ArrayList<String>();
         var simFetcher = new RecordingFetcher();
         var simPoller = new BazaarPoller(
-            simDelivered::add, () -> {}, () -> {}, () -> {},
+            simDelivered::add, () -> simHealth.add("unavailable"), () -> {}, () -> {},
             simFetcher, simScheduler, simClientTasks::add,
             () -> simScheduler.now, () -> serverNow + 60_000L);
         try {
@@ -656,12 +657,306 @@ class BazaarPollerTest {
                 new ResponseMetadata(formatHttpDate(sourceAge21s), floorSec(sourceAge21s),
                     floorSec(sourceAge21s), 21L, secondNowMono - 20L, secondNowMono)));
             simScheduler.runPending();
-            // Still usable and scheduled with unchanged backoff (500 ms), not poisoned into fake expiry.
-            long retryDelay = simScheduler.liveTasks().getFirst().deadline - simScheduler.now;
-            Assertions.assertEquals(500L, retryDelay);
+
+            // Verify calibration remained accurate: still usable at 90s elapsed, expired by 105s elapsed
+            // (true remaining age was 99s; a corrupted calibration would push expiry out to ~120s).
+            simScheduler.advanceBy(90_000L);
+            while (!simClientTasks.isEmpty()) {
+                simClientTasks.remove().run();
+            }
+            Assertions.assertTrue(simHealth.isEmpty());
+
+            simScheduler.advanceBy(15_000L);
+            while (!simClientTasks.isEmpty()) {
+                simClientTasks.remove().run();
+            }
+            Assertions.assertEquals(List.of("unavailable"), simHealth);
         } finally {
             simPoller.close();
         }
+    }
+
+    @Test
+    void sleepResumeFollowedByOlder200ImmediatelyMarksMarketUnavailable() {
+        var simScheduler = new ManualScheduler();
+        simScheduler.now = 10_000L;
+        long serverOrigin = 1_798_911_240_000L;
+        var simClientTasks = new ArrayDeque<Runnable>();
+        var simDelivered = new ArrayList<MarketReply>();
+        var simHealth = new ArrayList<String>();
+        var simFetcher = new RecordingFetcher();
+        var simPoller = new BazaarPoller(
+            simDelivered::add,
+            () -> simHealth.add("unavailable"),
+            () -> {},
+            () -> {},
+            simFetcher,
+            simScheduler,
+            simClientTasks::add,
+            () -> simScheduler.now,
+            () -> serverOrigin + simScheduler.now);
+        try {
+            simPoller.start();
+            simScheduler.runPending();
+
+            long t0 = serverOrigin + simScheduler.now;
+            simFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(t0),
+                new ResponseMetadata(formatHttpDate(t0), floorSec(t0), floorSec(t0), 0L,
+                    simScheduler.now - 20L, simScheduler.now)));
+            simScheduler.runPending();
+            while (!simClientTasks.isEmpty()) {
+                simClientTasks.remove().run();
+            }
+            Assertions.assertEquals(1, simDelivered.size());
+            Assertions.assertTrue(simHealth.isEmpty());
+
+            // Advance to next poll, simulate 5-minute OS sleep, and return an OLDER 200 with fresh Date.
+            simScheduler.advanceToNext();
+            long postWakeServerNow = serverOrigin + simScheduler.now + 300_000L;
+            simFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(t0 - 20_000L),
+                new ResponseMetadata(formatHttpDate(t0 - 20_000L), floorSec(t0 - 20_000L),
+                    floorSec(postWakeServerNow), 0L, simScheduler.now - 20L, simScheduler.now)));
+            simScheduler.runPending();
+            while (!simClientTasks.isEmpty()) {
+                simClientTasks.remove().run();
+            }
+            Assertions.assertEquals(List.of("unavailable"), simHealth);
+        } finally {
+            simPoller.close();
+        }
+    }
+
+    @Test
+    void firstCalibrationTightensSlowWallClockFallbackAndRecoversFastWallClockFallback() {
+        // Case 1: PC clock is 5 minutes slow and first 200 has no Date; fallback is bounded <= 120s
+        // and tightened immediately when a later 304 provides the first valid Date.
+        long trueServerOrigin = 1_798_911_240_000L;
+        var slowScheduler = new ManualScheduler();
+        slowScheduler.now = 10_000L;
+        var slowClientTasks = new ArrayDeque<Runnable>();
+        var slowHealth = new ArrayList<String>();
+        var slowFetcher = new RecordingFetcher();
+        var slowPoller = new BazaarPoller(
+            _ -> {}, () -> slowHealth.add("unavailable"), () -> {}, () -> {},
+            slowFetcher, slowScheduler, slowClientTasks::add,
+            () -> slowScheduler.now,
+            () -> trueServerOrigin + slowScheduler.now - 300_000L);
+        try {
+            slowPoller.start();
+            slowScheduler.runPending();
+            long sourceAlready100sOld = trueServerOrigin + slowScheduler.now - 100_000L;
+            String validator = formatHttpDate(sourceAlready100sOld);
+            slowFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(sourceAlready100sOld),
+                new ResponseMetadata(validator, floorSec(sourceAlready100sOld), null, null,
+                    slowScheduler.now - 20L, slowScheduler.now)));
+            slowScheduler.runPending();
+            while (!slowClientTasks.isEmpty()) {
+                slowClientTasks.remove().run();
+            }
+            Assertions.assertTrue(slowHealth.isEmpty());
+
+            // 20s later, a 304 supplies the first real Date (source is now 120s+ old) -> expires immediately.
+            slowScheduler.advanceToNext();
+            long serverNow = trueServerOrigin + slowScheduler.now;
+            slowFetcher.requests.getLast().complete(new FetchResult.NotModified(
+                new ResponseMetadata(validator, floorSec(sourceAlready100sOld), floorSec(serverNow + 25_000L),
+                    0L, slowScheduler.now - 20L, slowScheduler.now)));
+            slowScheduler.runPending();
+            while (!slowClientTasks.isEmpty()) {
+                slowClientTasks.remove().run();
+            }
+            Assertions.assertEquals(List.of("unavailable"), slowHealth);
+        } finally {
+            slowPoller.close();
+        }
+
+        // Case 2: PC clock is 5 minutes fast and first 200 has no Date -> falsely marked unavailable;
+        // when a later 304 supplies the first real Date, poller clears validator and fetches unconditionally.
+        var fastScheduler = new ManualScheduler();
+        fastScheduler.now = 10_000L;
+        var fastClientTasks = new ArrayDeque<Runnable>();
+        var fastDelivered = new ArrayList<MarketReply>();
+        var fastHealth = new ArrayList<String>();
+        var fastFetcher = new RecordingFetcher();
+        var fastPoller = new BazaarPoller(
+            fastDelivered::add, () -> fastHealth.add("unavailable"), () -> {}, () -> {},
+            fastFetcher, fastScheduler, fastClientTasks::add,
+            () -> fastScheduler.now,
+            () -> trueServerOrigin + fastScheduler.now + 300_000L);
+        try {
+            fastPoller.start();
+            fastScheduler.runPending();
+            long freshSource = trueServerOrigin + fastScheduler.now;
+            String validator = formatHttpDate(freshSource);
+            fastFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(freshSource),
+                new ResponseMetadata(validator, floorSec(freshSource), null, null,
+                    fastScheduler.now - 20L, fastScheduler.now)));
+            fastScheduler.runPending();
+            while (!fastClientTasks.isEmpty()) {
+                fastClientTasks.remove().run();
+            }
+            Assertions.assertTrue(fastDelivered.isEmpty());
+            Assertions.assertEquals(List.of("unavailable"), fastHealth);
+
+            // Next poll returns 304 with real Date showing source is only ~20s old -> schedules unconditional refetch.
+            fastScheduler.advanceToNext();
+            long serverNow = trueServerOrigin + fastScheduler.now;
+            fastFetcher.requests.getLast().complete(new FetchResult.NotModified(
+                new ResponseMetadata(validator, floorSec(freshSource), floorSec(serverNow),
+                    20L, fastScheduler.now - 20L, fastScheduler.now)));
+            fastScheduler.runPending();
+
+            fastScheduler.advanceToNext();
+            Assertions.assertNull(fastFetcher.validators.getLast(),
+                "First calibration restoring usability without a retained snapshot must refetch unconditionally");
+            fastFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(freshSource),
+                new ResponseMetadata(validator, floorSec(freshSource),
+                    floorSec(trueServerOrigin + fastScheduler.now), 20L,
+                    fastScheduler.now - 20L, fastScheduler.now)));
+            fastScheduler.runPending();
+            while (!fastClientTasks.isEmpty()) {
+                fastClientTasks.remove().run();
+            }
+            Assertions.assertEquals(1, fastDelivered.size());
+        } finally {
+            fastPoller.close();
+        }
+    }
+
+    @Test
+    void cachedResponseWithLargeAgeAndNoLastModifiedCannotBypassExpiry() {
+        var simScheduler = new ManualScheduler();
+        simScheduler.now = 10_000L;
+        long trueServerNow = 1_798_911_540_000L;
+        long oldSource = trueServerNow - 300_000L;
+        var simClientTasks = new ArrayDeque<Runnable>();
+        var simDelivered = new ArrayList<MarketReply>();
+        var simHealth = new ArrayList<String>();
+        var simFetcher = new RecordingFetcher();
+        var simPoller = new BazaarPoller(
+            simDelivered::add, () -> simHealth.add("unavailable"), () -> {}, () -> {},
+            simFetcher, simScheduler, simClientTasks::add,
+            () -> simScheduler.now, () -> trueServerNow);
+        try {
+            simPoller.start();
+            simScheduler.runPending();
+
+            // Cached 200 with frozen Date == sourceTime, Age=300, and NO Last-Modified.
+            simFetcher.requests.getLast().complete(new FetchResult.Modified(
+                replyOf(oldSource),
+                new ResponseMetadata(null, null, floorSec(oldSource), 300L,
+                    simScheduler.now - 20L, simScheduler.now)));
+            simScheduler.runPending();
+            while (!simClientTasks.isEmpty()) {
+                simClientTasks.remove().run();
+            }
+            Assertions.assertTrue(simDelivered.isEmpty());
+            Assertions.assertEquals(List.of("unavailable"), simHealth);
+        } finally {
+            simPoller.close();
+        }
+    }
+
+    @Test
+    void rejectedConditionalValidatorAndFailedUnconditionalVerifyRecoverCleanly() {
+        long source = this.scheduler.now;
+        String validator = formatHttpDate(source);
+
+        this.reply(this.startFetch(), new FetchResult.Modified(
+            replyOf(source),
+            new ResponseMetadata(validator, floorSec(source), null, 0L, source, source)));
+        this.drainClient();
+
+        // Conditional request rejected with HTTP 412 clears validator and retries unconditionally.
+        var rejected = this.nextFetch();
+        Assertions.assertEquals(validator, this.fetcher.validators.getLast());
+        this.fail(rejected, new HttpStatusException(412, TEST_URI));
+        var retryAfter412 = this.nextFetch();
+        Assertions.assertNull(this.fetcher.validators.getLast());
+
+        // Re-establish validator and drive 304s past the 60s unconditional verification deadline.
+        long source2 = this.scheduler.now;
+        String validator2 = formatHttpDate(source2);
+        this.reply(retryAfter412, new FetchResult.Modified(
+            replyOf(source2),
+            new ResponseMetadata(validator2, floorSec(source2), null, 0L, source2, source2)));
+        this.drainClient();
+
+        CompletableFuture<FetchResult> verifyReq = null;
+        for (int i = 0; i < 30; i++) {
+            var req = this.nextFetch();
+            if (this.fetcher.validators.getLast() == null) {
+                verifyReq = req;
+                break;
+            }
+            this.reply(req, new FetchResult.NotModified(
+                new ResponseMetadata(validator2, floorSec(source2), null, null,
+                    this.scheduler.now, this.scheduler.now)));
+        }
+        Assertions.assertNotNull(verifyReq, "Expected periodic unconditional verification after 60s of 304s");
+
+        // Fail the verification probe: the subsequent retry must STILL be unconditional until a 200 succeeds.
+        this.fail(verifyReq, new IllegalStateException("transient timeout during verify"));
+        var verifyRetry = this.nextFetch();
+        Assertions.assertNull(this.fetcher.validators.getLast(),
+            "Failed unconditional verification must remain unconditional on retry");
+        this.reply(verifyRetry, new FetchResult.Modified(
+            replyOf(this.scheduler.now),
+            new ResponseMetadata(formatHttpDate(this.scheduler.now), floorSec(this.scheduler.now), null, 0L,
+                this.scheduler.now, this.scheduler.now)));
+        var _ = this.nextFetch();
+        Assertions.assertNotNull(this.fetcher.validators.getLast());
+    }
+
+    @Test
+    void futureDatedSourceAndLastModifiedCannotPoisonTheSession() {
+        long now = this.scheduler.now;
+        long futureSource = now + 3_600_000L;
+
+        // First response has valid Date=now but bogus +1h future lastUpdated -> rejected as invalid.
+        this.reply(this.startFetch(), new FetchResult.Modified(
+            replyOf(futureSource),
+            new ResponseMetadata(formatHttpDate(futureSource), floorSec(futureSource),
+                floorSec(now), 0L, now, now)));
+        this.drainClient();
+        Assertions.assertTrue(this.delivered.isEmpty());
+
+        // Subsequent legitimate rotation with bogus future Last-Modified delivers data without latching validator.
+        var next = this.nextFetch();
+        long realSource = this.scheduler.now;
+        this.reply(next, new FetchResult.Modified(
+            replyOf(realSource),
+            new ResponseMetadata(formatHttpDate(realSource + 3_600_000L), floorSec(realSource + 3_600_000L),
+                floorSec(realSource), 0L, realSource, realSource)));
+        this.drainClient();
+        Assertions.assertEquals(1, this.delivered.size());
+        Assertions.assertTrue(this.delivered.getFirst().advanced());
+
+        var _ = this.nextFetch();
+        Assertions.assertNull(this.fetcher.validators.getLast(),
+            "Future-dated Last-Modified must not be adopted as a conditional validator");
+    }
+
+    @Test
+    void interleavedStopCleanupCannotCancelSubsequentStart() {
+        this.poller.start();
+        this.scheduler.runPending();
+        int requestsBeforeStop = this.fetcher.requests.size();
+        Assertions.assertEquals(1, requestsBeforeStop);
+
+        // Queue stop() cleanup and immediately start() a new run before draining the scheduler.
+        this.poller.stop();
+        this.poller.start();
+        this.scheduler.runPending();
+
+        Assertions.assertEquals(2, this.fetcher.requests.size());
+        Assertions.assertFalse(this.fetcher.requests.getLast().isCancelled(),
+            "Stale stop() cleanup must not cancel a newer run's in-flight request");
     }
 
     private static SimulationStats runSkewedSimulation(long initialWallSkewMs, boolean injectNtpJumps) {

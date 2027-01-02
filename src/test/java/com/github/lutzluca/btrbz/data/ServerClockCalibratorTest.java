@@ -1,75 +1,67 @@
 package com.github.lutzluca.btrbz.data;
 
+import com.github.lutzluca.btrbz.data.ServerClockCalibrator.UpdateOutcome;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class ServerClockCalibratorTest {
 
     @Test
-    void narrowsFlooredOneSecondDatesAcrossMultiplePhases() {
+    void computesSingleSampleMidpointAndTracksNormalUpdates() {
         var calibrator = new ServerClockCalibrator();
         long trueOffset = 1_798_911_000_520L;
 
-        // Simulate 7 requests hitting varied sub-second phases (spanning .000 to .950) with 20 ms RTT.
-        long[] sendTimes = {1_000L, 21_610L, 42_150L, 62_830L, 83_470L, 104_090L, 124_420L};
-        for (long sentAt : sendTimes) {
-            long headersAt = sentAt + 20L;
-            long serverMid = sentAt + 10L + trueOffset;
-            long flooredDate = (serverMid / 1_000L) * 1_000L;
-            Assertions.assertFalse(calibrator.record(sentAt, headersAt, flooredDate));
-        }
-
+        // sent=1000, headers=1020 -> midpoint=1010; serverDate=1798911001000 -> offset=1798911000490 (within 30 ms)
+        Assertions.assertEquals(
+            UpdateOutcome.INITIALIZED,
+            calibrator.record(1_000L, 1_020L, 1_798_911_001_000L, true));
         Assertions.assertTrue(calibrator.isCalibrated());
-        Assertions.assertTrue(Math.abs(calibrator.estimatedOffsetMs() - trueOffset) <= 80L,
-            "Expected calibrated offset near trueOffset, error=" + (calibrator.estimatedOffsetMs() - trueOffset));
-        Assertions.assertTrue(calibrator.intervalWidthMs() <= 300L,
-            "Expected narrowed interval width, got " + calibrator.intervalWidthMs());
+        Assertions.assertTrue(Math.abs(calibrator.estimatedOffsetMs() - trueOffset) <= 500L);
+
+        Assertions.assertEquals(
+            UpdateOutcome.UPDATED,
+            calibrator.record(21_600L, 21_620L, 1_798_911_022_000L, true));
+        Assertions.assertTrue(Math.abs(calibrator.estimatedOffsetMs() - trueOffset) <= 500L);
     }
 
     @Test
-    void absorbsSmallPopClockJitterWithoutResetting() {
-        var calibrator = new ServerClockCalibrator();
-        long trueOffset = 1_700_000_000_500L;
-        calibrator.record(1_000L, 1_020L, ((1_010L + trueOffset) / 1_000L) * 1_000L);
-        calibrator.record(21_480L, 21_500L, ((21_490L + trueOffset) / 1_000L) * 1_000L);
-        long widthBefore = calibrator.intervalWidthMs();
-
-        // Hit a POP 20 ms faster than the primary POP.
-        boolean discontinuity = calibrator.record(
-            41_500L, 41_520L, ((41_510L + trueOffset + 20L) / 1_000L) * 1_000L);
-        Assertions.assertFalse(discontinuity);
-        Assertions.assertTrue(calibrator.intervalWidthMs() <= widthBefore);
-    }
-
-    @Test
-    void detectsSleepResumeDiscontinuityAndRecalibratesImmediately() {
+    void detectsForwardSleepResumeDiscontinuityAndIgnoresStaleBackwardJumps() {
         var calibrator = new ServerClockCalibrator();
         long offsetBeforeSleep = 1_700_000_000_000L;
-        calibrator.record(1_000L, 1_020L, offsetBeforeSleep + 1_000L);
-        calibrator.record(21_500L, 21_520L, offsetBeforeSleep + 21_000L);
+        Assertions.assertEquals(
+            UpdateOutcome.INITIALIZED,
+            calibrator.record(1_000L, 1_020L, offsetBeforeSleep + 1_000L, true));
 
-        // Laptop slept 5 minutes while monotonic clock paused; server epoch jumped +300_000 ms.
+        // Cached proxy serving a 60s-old Date while Age > 1 shifts offset backward; must be ignored.
+        Assertions.assertEquals(
+            UpdateOutcome.IGNORED,
+            calibrator.record(21_000L, 21_020L, offsetBeforeSleep + 21_000L - 60_000L, false));
+        Assertions.assertTrue(Math.abs(calibrator.estimatedOffsetMs() - (offsetBeforeSleep + 490L)) <= 10L);
+
+        // Laptop slept 5 minutes while monotonic clock paused; server epoch jumped +300_000 ms forward.
         long offsetAfterSleep = offsetBeforeSleep + 300_000L;
-        boolean discontinuity = calibrator.record(22_000L, 22_030L, offsetAfterSleep + 22_000L);
-        Assertions.assertTrue(discontinuity);
+        Assertions.assertEquals(
+            UpdateOutcome.DISCONTINUITY,
+            calibrator.record(22_000L, 22_030L, offsetAfterSleep + 22_000L, false));
         Assertions.assertTrue(Math.abs(calibrator.estimatedOffsetMs() - offsetAfterSleep) <= 600L);
     }
 
     @Test
-    void ignoresSlowConsistentSamplesSoTightBoundsAreRetained() {
+    void ignoresAllSlowSamplesOnceCalibrated() {
         var calibrator = new ServerClockCalibrator();
-        long trueOffset = 1_700_000_000_500L;
-        calibrator.record(1_000L, 1_010L, ((1_005L + trueOffset) / 1_000L) * 1_000L);
-        calibrator.record(21_495L, 21_505L, ((21_500L + trueOffset) / 1_000L) * 1_000L);
-        long tightWidth = calibrator.intervalWidthMs();
+        long baseOffset = 1_700_000_000_000L;
+        Assertions.assertEquals(
+            UpdateOutcome.INITIALIZED,
+            calibrator.record(1_000L, 1_020L, baseOffset + 1_000L, true));
+        long initialOffset = calibrator.estimatedOffsetMs();
 
-        // 12-second stalled request that is still consistent should not widen or displace bounds.
-        for (int i = 0; i < 15; i++) {
-            long sent = 40_000L + i * 20_000L;
-            long headers = sent + 12_000L;
-            long date = ((sent + 6_000L + trueOffset) / 1_000L) * 1_000L;
-            Assertions.assertFalse(calibrator.record(sent, headers, date));
-        }
-        Assertions.assertEquals(tightWidth, calibrator.intervalWidthMs());
+        // Both consistent and contradictory slow requests (> 5s RTT) are ignored once calibrated.
+        Assertions.assertEquals(
+            UpdateOutcome.IGNORED,
+            calibrator.record(20_000L, 28_000L, baseOffset + 24_000L, true));
+        Assertions.assertEquals(
+            UpdateOutcome.IGNORED,
+            calibrator.record(40_000L, 48_000L, baseOffset + 340_000L, true));
+        Assertions.assertEquals(initialOffset, calibrator.estimatedOffsetMs());
     }
 }

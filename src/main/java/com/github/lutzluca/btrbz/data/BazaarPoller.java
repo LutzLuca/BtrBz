@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.data.BazaarMarketClient.FetchResult;
 import com.github.lutzluca.btrbz.data.BazaarMarketClient.ResponseMetadata;
 import com.github.lutzluca.btrbz.data.BazaarMarketParser.ParsedMarketReply;
 import com.github.lutzluca.btrbz.data.BoundedHttpClient.HttpStatusException;
+import com.github.lutzluca.btrbz.data.ServerClockCalibrator.UpdateOutcome;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -36,8 +37,9 @@ public final class BazaarPoller implements AutoCloseable {
     private static final long SOURCE_AGE_MS = 120_000;
     private static final long WARNING_MS = 300_000;
     private static final long MAX_DATE_BEHIND_SOURCE_MS = 5_000;
-    private static final int UNCONDITIONAL_VERIFY_USABLE_304S = 15;
-    private static final int UNCONDITIONAL_VERIFY_EXPIRED_304S = 6;
+    private static final long MAX_FUTURE_SOURCE_MS = 60_000;
+    private static final long MAX_INITIAL_CALIBRATION_AGE_SECONDS = 25;
+    private static final long UNCONDITIONAL_VERIFY_INTERVAL_MS = 60_000;
 
     private final Consumer<MarketReply> onReply;
     private final Runnable onUnavailable;
@@ -70,7 +72,8 @@ public final class BazaarPoller implements AutoCloseable {
     private @Nullable MarketSnapshot retainedSnapshot;
     private @Nullable String lastModified;
     private @Nullable Long lastModifiedEpochMs;
-    private int consecutiveNotModified;
+    private boolean hasUnconditionalVerifyDue;
+    private long unconditionalVerifyDueMono;
     private int failedRequests;
     private int unchangedRetries;
     private boolean hasPublicationStart;
@@ -191,7 +194,8 @@ public final class BazaarPoller implements AutoCloseable {
             this.retainedSnapshot = null;
             this.lastModified = null;
             this.lastModifiedEpochMs = null;
-            this.consecutiveNotModified = 0;
+            this.hasUnconditionalVerifyDue = false;
+            this.unconditionalVerifyDueMono = 0;
             this.hasPublicationStart = false;
             this.publicationStartedAtMono = 0;
             this.clockCalibrator.reset();
@@ -208,9 +212,13 @@ public final class BazaarPoller implements AutoCloseable {
 
     public void stop() {
         this.running = false;
-        this.generation.incrementAndGet();
+        long stoppedGen = this.generation.incrementAndGet();
         this.fetcher.abortCurrentRequest();
-        this.execute(this::cancelPendingWork);
+        this.execute(() -> {
+            if (this.generation.get() == stoppedGen) {
+                this.cancelPendingWork();
+            }
+        });
     }
 
     private boolean isCurrent(long run) {
@@ -263,7 +271,7 @@ public final class BazaarPoller implements AutoCloseable {
         try {
             request = this.fetcher.fetch(validator);
         } catch (RuntimeException error) {
-            this.failed(run, error);
+            this.failed(run, error, sentConditional);
             return;
         }
         if (!this.isCurrent(run)) {
@@ -275,7 +283,7 @@ public final class BazaarPoller implements AutoCloseable {
             return;
         }
         if (request == null) {
-            this.failed(run, new IllegalStateException("Bazaar request is null"));
+            this.failed(run, new IllegalStateException("Bazaar request is null"), sentConditional);
             return;
         }
         this.inFlight = request;
@@ -285,7 +293,7 @@ public final class BazaarPoller implements AutoCloseable {
             }
             this.inFlight = null;
             if (error != null) {
-                this.failed(run, error);
+                this.failed(run, error, sentConditional);
             } else {
                 this.process(run, result, sentConditional);
             }
@@ -296,12 +304,8 @@ public final class BazaarPoller implements AutoCloseable {
         if (this.lastModified == null || this.latestSourceTime <= 0) {
             return null;
         }
-        boolean stillUsable = this.isLatestUsable(nowMono);
-        int verifyLimit = stillUsable
-            ? UNCONDITIONAL_VERIFY_USABLE_304S
-            : UNCONDITIONAL_VERIFY_EXPIRED_304S;
-        if (this.consecutiveNotModified >= verifyLimit) {
-            this.consecutiveNotModified = 0;
+        if (this.hasUnconditionalVerifyDue && nowMono >= this.unconditionalVerifyDueMono) {
+            // Keep verification due until a 200 actually succeeds so failed probes retry unconditionally.
             return null;
         }
         return this.lastModified;
@@ -318,7 +322,7 @@ public final class BazaarPoller implements AutoCloseable {
                     this.processNotModified(run, notModified.metadata(), sentConditional);
             }
         } catch (RuntimeException error) {
-            this.failed(run, error);
+            this.failed(run, error, sentConditional);
         }
     }
 
@@ -332,10 +336,17 @@ public final class BazaarPoller implements AutoCloseable {
         if (sourceTime <= 0 || !snapshot.available()) {
             throw new IllegalArgumentException("Bazaar reply has no valid source timestamp/products");
         }
+
         long nowMono = this.monotonicClock.getAsLong();
-        boolean discontinuity = this.recordServerClock(modified.metadata(), sourceTime);
+        ResponseMetadata metadata = modified.metadata();
+        Long serverRefMs = this.trustworthyServerReferenceMs(metadata, nowMono);
+        if (serverRefMs != null && sourceTime > serverRefMs + MAX_FUTURE_SOURCE_MS) {
+            throw new IllegalArgumentException("Bazaar source timestamp is implausibly far in the future");
+        }
+
+        UpdateOutcome clockOutcome = this.recordServerClock(metadata, sourceTime);
         this.succeeded();
-        this.consecutiveNotModified = 0;
+        this.hasUnconditionalVerifyDue = false;
 
         boolean sourceAdvanced = sourceTime > this.latestSourceTime;
         if (sourceAdvanced) {
@@ -343,25 +354,18 @@ public final class BazaarPoller implements AutoCloseable {
             this.latestSourceTime = sourceTime;
             this.hasPublicationStart = true;
             this.publicationStartedAtMono = nowMono;
-            this.lastModified = modified.metadata().lastModified();
-            this.lastModifiedEpochMs = modified.metadata().lastModifiedEpochMs();
+            this.adoptValidatorIfPlausible(metadata, nowMono);
             this.frozenEpisode.incrementAndGet();
             this.frozenWarningIssued = false;
             cancel(this.frozenWarning);
             this.frozenWarning = null;
-            this.setLatestExpiry(run, sourceTime, this.computeExpiryMono(sourceTime, nowMono), nowMono, snapshot);
+            long expiryMono = this.computeExpiryMono(sourceTime, metadata.ageSeconds(), nowMono);
+            this.setLatestExpiry(run, sourceTime, expiryMono, nowMono, snapshot);
         } else {
-            if (discontinuity) {
-                this.tightenLatestExpiryIfNeeded(run, nowMono);
-            }
+            this.reconcileExistingExpiry(run, clockOutcome, metadata, nowMono);
             if (sourceTime == this.latestSourceTime) {
-                this.lastModified = modified.metadata().lastModified();
-                this.lastModifiedEpochMs = modified.metadata().lastModifiedEpochMs();
-                if (this.isLatestUsable(nowMono)) {
-                    this.retainedSnapshot = snapshot;
-                } else {
-                    this.retainedSnapshot = null;
-                }
+                this.adoptValidatorIfPlausible(metadata, nowMono);
+                this.retainedSnapshot = this.isLatestUsable(nowMono) ? snapshot : null;
             }
         }
 
@@ -384,18 +388,18 @@ public final class BazaarPoller implements AutoCloseable {
             throw new IllegalStateException("Unexpected HTTP 304 without an active validator");
         }
         long nowMono = this.monotonicClock.getAsLong();
-        boolean discontinuity = this.recordServerClock(metadata, this.latestSourceTime);
+        UpdateOutcome clockOutcome = this.recordServerClock(metadata, this.latestSourceTime);
         this.succeeded();
-        if (discontinuity) {
-            this.tightenLatestExpiryIfNeeded(run, nowMono);
-        }
+
+        boolean needsUnconditionalRefetch = this.reconcileExistingExpiry(run, clockOutcome, metadata, nowMono);
 
         Long responseLastModified = metadata.lastModifiedEpochMs();
         boolean unexpectedlyNewerValidator = responseLastModified != null
             && this.lastModifiedEpochMs != null
             && responseLastModified > this.lastModifiedEpochMs;
-        if (unexpectedlyNewerValidator) {
-            // Never adopt a newer validator from a bodyless 304; clear it and re-fetch unconditionally.
+        if (unexpectedlyNewerValidator || needsUnconditionalRefetch) {
+            // Either a bodyless 304 advertised a newer validator, or first calibration revealed that
+            // an already-evicted snapshot is actually still fresh; fetch unconditionally to obtain a body.
             this.clearValidator();
             if (!this.isLatestUsable(nowMono)) {
                 this.retainedSnapshot = null;
@@ -406,7 +410,11 @@ public final class BazaarPoller implements AutoCloseable {
             return;
         }
 
-        this.consecutiveNotModified++;
+        if (!this.hasUnconditionalVerifyDue) {
+            this.hasUnconditionalVerifyDue = true;
+            this.unconditionalVerifyDueMono = nowMono + UNCONDITIONAL_VERIFY_INTERVAL_MS;
+        }
+
         if (this.isLatestUsable(nowMono) && this.retainedSnapshot != null) {
             this.unavailable = false;
             this.deliverCandidate(run, this.latestSourceTime, this.retainedSnapshot);
@@ -418,23 +426,95 @@ public final class BazaarPoller implements AutoCloseable {
         this.scheduleNextFetch(run, false, nowMono);
     }
 
-    private boolean recordServerClock(ResponseMetadata metadata, long referenceSourceTime) {
+    private @Nullable Long trustworthyServerReferenceMs(ResponseMetadata metadata, long nowMono) {
+        if (this.clockCalibrator.isCalibrated()) {
+            return this.clockCalibrator.estimatedServerNow(nowMono);
+        }
         Long dateMs = metadata.serverDateEpochMs();
         if (dateMs == null) {
-            return false;
+            return null;
+        }
+        if (isFrozenDateForAge(dateMs, metadata.lastModifiedEpochMs(), metadata.ageSeconds())) {
+            return null;
+        }
+        return dateMs + 1_000L;
+    }
+
+    private void adoptValidatorIfPlausible(ResponseMetadata metadata, long nowMono) {
+        String rawValidator = metadata.lastModified();
+        Long validatorEpochMs = metadata.lastModifiedEpochMs();
+        if (rawValidator == null || validatorEpochMs == null) {
+            this.lastModified = null;
+            this.lastModifiedEpochMs = null;
+            return;
+        }
+        Long serverRefMs = this.trustworthyServerReferenceMs(metadata, nowMono);
+        if (serverRefMs != null && validatorEpochMs > serverRefMs + MAX_FUTURE_SOURCE_MS) {
+            this.lastModified = null;
+            this.lastModifiedEpochMs = null;
+            return;
+        }
+        this.lastModified = rawValidator;
+        this.lastModifiedEpochMs = validatorEpochMs;
+    }
+
+    private UpdateOutcome recordServerClock(ResponseMetadata metadata, long referenceSourceTime) {
+        Long dateMs = metadata.serverDateEpochMs();
+        if (dateMs == null) {
+            return UpdateOutcome.IGNORED;
         }
         if (referenceSourceTime > 0 && dateMs + MAX_DATE_BEHIND_SOURCE_MS < referenceSourceTime) {
-            return false;
+            return UpdateOutcome.IGNORED;
         }
-        Long lastModMs = metadata.lastModifiedEpochMs();
         Long ageSec = metadata.ageSeconds();
-        if (lastModMs != null && ageSec != null
-            && ageSec >= 3L
-            && dateMs - lastModMs < (ageSec - 2L) * 1_000L) {
-            // A caching intermediary froze Date while incrementing Age; skip this sample.
+        Long ageRefMs = metadata.lastModifiedEpochMs() != null
+            ? metadata.lastModifiedEpochMs()
+            : (referenceSourceTime > 0 ? referenceSourceTime : null);
+        if (isFrozenDateForAge(dateMs, ageRefMs, ageSec)) {
+            return UpdateOutcome.IGNORED;
+        }
+        if (!this.clockCalibrator.isCalibrated()
+            && ageSec != null
+            && ageSec >= MAX_INITIAL_CALIBRATION_AGE_SECONDS) {
+            // Avoid initializing the server clock from a heavily cached response whose Date may be stale.
+            return UpdateOutcome.IGNORED;
+        }
+        boolean allowBackwardJump = ageSec == null || ageSec <= 1L;
+        return this.clockCalibrator.record(
+            metadata.sentAtMonoMs(), metadata.headersAtMonoMs(), dateMs, allowBackwardJump);
+    }
+
+    private static boolean isFrozenDateForAge(
+        long dateMs,
+        @Nullable Long ageReferenceMs,
+        @Nullable Long ageSeconds
+    ) {
+        if (ageReferenceMs == null || ageReferenceMs <= 0L || ageSeconds == null || ageSeconds < 3L) {
             return false;
         }
-        return this.clockCalibrator.record(metadata.sentAtMonoMs(), metadata.headersAtMonoMs(), dateMs);
+        return dateMs - ageReferenceMs < (ageSeconds - 2L) * 1_000L;
+    }
+
+    private boolean reconcileExistingExpiry(
+        long run,
+        UpdateOutcome clockOutcome,
+        ResponseMetadata metadata,
+        long nowMono
+    ) {
+        if (this.latestSourceTime <= 0L) {
+            return false;
+        }
+        long recomputedExpiryMono = this.computeExpiryMono(this.latestSourceTime, metadata.ageSeconds(), nowMono);
+        if (clockOutcome == UpdateOutcome.INITIALIZED) {
+            this.setLatestExpiry(run, this.latestSourceTime, recomputedExpiryMono, nowMono, this.retainedSnapshot);
+            return nowMono < recomputedExpiryMono && this.retainedSnapshot == null;
+        }
+        if (clockOutcome == UpdateOutcome.DISCONTINUITY || recomputedExpiryMono < this.latestSourceExpiryMono) {
+            if (recomputedExpiryMono < this.latestSourceExpiryMono) {
+                this.setLatestExpiry(run, this.latestSourceTime, recomputedExpiryMono, nowMono, this.retainedSnapshot);
+            }
+        }
+        return false;
     }
 
     private void setLatestExpiry(
@@ -457,24 +537,26 @@ public final class BazaarPoller implements AutoCloseable {
             });
         } else {
             this.retainedSnapshot = null;
+            this.markUnavailable(run);
         }
     }
 
-    private void tightenLatestExpiryIfNeeded(long run, long nowMono) {
-        if (this.latestSourceTime <= 0) {
-            return;
-        }
-        long recomputedExpiryMono = this.computeExpiryMono(this.latestSourceTime, nowMono);
-        if (recomputedExpiryMono < this.latestSourceExpiryMono) {
-            this.setLatestExpiry(run, this.latestSourceTime, recomputedExpiryMono, nowMono, this.retainedSnapshot);
-        }
-    }
-
-    private long computeExpiryMono(long sourceTime, long nowMono) {
+    private long computeExpiryMono(long sourceTime, @Nullable Long ageSeconds, long nowMono) {
+        long expiryMono;
         if (this.clockCalibrator.isCalibrated()) {
-            return sourceTime + SOURCE_AGE_MS - this.clockCalibrator.estimatedOffsetMs();
+            expiryMono = sourceTime + SOURCE_AGE_MS - this.clockCalibrator.estimatedOffsetMs();
+        } else {
+            long wallRemainingMs = sourceTime + SOURCE_AGE_MS - this.wallClock.getAsLong();
+            // Without a server clock, never grant more than SOURCE_AGE_MS of validity from receipt.
+            expiryMono = nowMono + Math.min(SOURCE_AGE_MS, wallRemainingMs);
         }
-        return nowMono + (sourceTime + SOURCE_AGE_MS - this.wallClock.getAsLong());
+        if (ageSeconds != null && ageSeconds > 0L) {
+            long maxRemainingFromAgeMs = ageSeconds >= SOURCE_AGE_MS / 1_000L
+                ? 0L
+                : SOURCE_AGE_MS - (ageSeconds * 1_000L);
+            expiryMono = Math.min(expiryMono, nowMono + maxRemainingFromAgeMs);
+        }
+        return expiryMono;
     }
 
     private long estimatedServerNow(long nowMono) {
@@ -491,7 +573,8 @@ public final class BazaarPoller implements AutoCloseable {
     private void clearValidator() {
         this.lastModified = null;
         this.lastModifiedEpochMs = null;
-        this.consecutiveNotModified = 0;
+        this.hasUnconditionalVerifyDue = false;
+        this.unconditionalVerifyDueMono = 0;
     }
 
     private void scheduleNextFetch(long run, boolean sourceAdvanced, long nowMono) {
@@ -574,7 +657,7 @@ public final class BazaarPoller implements AutoCloseable {
         this.failureWarning = null;
     }
 
-    private void failed(long run, Throwable error) {
+    private void failed(long run, Throwable error, boolean sentConditional) {
         if (!this.isCurrent(run)) {
             return;
         }
@@ -613,6 +696,12 @@ public final class BazaarPoller implements AutoCloseable {
             cause = cause.getCause();
         }
         if (cause instanceof HttpStatusException status) {
+            if (sentConditional && status.statusCode() >= 400
+                && status.statusCode() < 500
+                && status.statusCode() != 429) {
+                // Intermediary rejected the conditional header (for example 400 or 412); fall back unconditionally.
+                this.clearValidator();
+            }
             if (status.statusCode() == 429) {
                 delay = MAX_RETRY_MS;
             } else if (status.statusCode() == 503) {
