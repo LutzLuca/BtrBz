@@ -72,8 +72,8 @@ configurations.named("uiPreviewAnnotationProcessor") {
 
 val uiPreviewFilter = providers.gradleProperty("uiPreview.filter").orElse("")
 val uiPreviewScale = providers.gradleProperty("uiPreview.scale").orElse("2")
-val uiPreviewWidth = providers.gradleProperty("uiPreview.width").orElse("1600")
-val uiPreviewHeight = providers.gradleProperty("uiPreview.height").orElse("1000")
+val uiPreviewWidth = providers.gradleProperty("uiPreview.width").orElse("1920")
+val uiPreviewHeight = providers.gradleProperty("uiPreview.height").orElse("1080")
 val uiPreviewOutputRoot = rootProject.file(
     providers.gradleProperty("uiPreview.output").orElse("build/ui-preview").get()
 )
@@ -126,7 +126,7 @@ loom {
                     "btrbz.uiStorybook" to "true"
                 )
             )
-            programArguments.addAll("--width", "1600", "--height", "1000")
+            programArguments.addAll("--width", uiPreviewWidth.get(), "--height", uiPreviewHeight.get())
         }
     }
 }

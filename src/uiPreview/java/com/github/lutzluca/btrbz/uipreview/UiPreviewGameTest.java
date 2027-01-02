@@ -17,8 +17,8 @@ import net.minecraft.core.component.DataComponentInitializers;
 /** Batch Fabric client GameTest runner over UiStoryRegistry. */
 @Slf4j
 public final class UiPreviewGameTest implements FabricClientGameTest {
-    private static final int DEFAULT_WINDOW_WIDTH = 1600;
-    private static final int DEFAULT_WINDOW_HEIGHT = 1000;
+    private static final int DEFAULT_WINDOW_WIDTH = 1920;
+    private static final int DEFAULT_WINDOW_HEIGHT = 1080;
 
     @Override
     public void runTest(ClientGameTestContext context) {
