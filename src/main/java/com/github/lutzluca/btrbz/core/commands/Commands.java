@@ -48,7 +48,7 @@ public class Commands {
         rootCommand.then(WidgetCommand.build(widgetRuntime));
         rootCommand.then(AlertCommand.build(openAlertScreen, alertManager));
         rootCommand.then(ItemInfoCommand.build(openItemInfo));
-        rootCommand.then(DataCommand.build(bazaarData.catalog(), neuIndex, npcPricing));
+        rootCommand.then(DataCommand.build(bazaarData, neuIndex, npcPricing));
         rootCommand.then(TrackedOrderCommand.build(orderManager));
         rootCommand.then(ProfileCommand.build(profileConfig, profileTracker, openProfileManagement));
         rootCommand.then(TaxCommand.build(profileConfig));
