@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.19.0-alpha] - 2027-01-02
+
+### Added
+
+- Added Hypixel NPC sell price tooltips across items, sacks, Museum armor sets, and Item Info
+- Added a Quantity Quote panel in Item Info (`Quote` toggle) and support for opening non-Bazaar NPC items
+- Added an instant-buy spend warning with `Ctrl` override above a configured coin limit
+- Added SkyBlock profile-scoped settings (profile mode, Bazaar tax, daily limit, bookmarks, and quantity presets) with shared defaults and `/btrbz profile`
+- Added Normal and Ironman profile modes with automatic Tab List detection
+- Added active Booster Cookie detection for remote `/bz` shortcuts
+- Added item-specific quantity preset groups and editor UI (`/btrbz preset`)
+- Added collapse controls for clickable Bazaar widgets
+- Added Setup Presets under General settings (`Full BtrBz Tooltips (Recommended)` and `Hide BtrBz Price Tooltips`)
+- Added an `Open in Bazaar` icon button to Item Info
+- Added `/btrbz data` for data status and manual cache refreshes
+
+### Changed
+
+- Polished widget layouts, custom pixel-mask icons, muted slate-blue UI accents, order-book hint markers, and config previews
+- Enabled runtime `Alt`-drag in Bazaar menus by default for fresh configs
+- Decoupled SkyBlock activity from Bazaar hibernation so NPC tooltips and guards stay active while market polling is paused
+- Refreshed the bundled Bazaar conversion index seed (`1,917` products)
+- **Perf:** Batched icon masks, cached `UiStyles`, reduced hot `Slot.getItem()` and mixin churn, precomputed render-state bounds, skipped non-HUD checks on HUD frames, and pre-sized Bazaar HTTP body reads
+
+### Fixed
+
+- Fixed client disconnect handling mutating state off-thread on Netty IO
+- Fixed failed loads of existing `btrbz.json` files overwriting settings with defaults on shutdown
+- Fixed disconnect task drops stranding in-flight conversion index refreshes
+- Fixed Alerts Dismiss-all confirming against a stale alert list
+
+### Notes
+
+- Upgrading from `0.18.2-alpha` or earlier keeps your previous tax, daily limit, bookmarks, and quantity presets in a read-only `Previous Config` backup instead of auto-applying them across profiles. Import them via the chat prompt or `/btrbz profile` (`Compare with` -> `Previous Config` -> `Apply`).
+
+### Internal
+
+- Extracted the shared bounded NEU archive client (`NeuRepositoryClient`) and added the local cached NEU index (`NeuIndexService`)
+
 ## [0.18.2-alpha] - 2026-12-27
 
 ### Fixed
