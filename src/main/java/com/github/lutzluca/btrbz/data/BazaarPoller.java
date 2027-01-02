@@ -1,11 +1,12 @@
 package com.github.lutzluca.btrbz.data;
 
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
-import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
-import java.time.Instant;
+import com.github.lutzluca.btrbz.data.BazaarMarketParser.ParsedMarketReply;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.HttpStatusException;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -16,9 +17,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
-import net.hypixel.api.HypixelAPI;
-import net.hypixel.api.exceptions.BadStatusCodeException;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -37,11 +35,10 @@ public final class BazaarPoller implements AutoCloseable {
     private final Runnable onUnavailable;
     private final Runnable onFailedRequests;
     private final Runnable onFrozenSource;
-    private final HypixelAPI api;
+    private final MarketFetcher fetcher;
     private final ScheduledExecutorService scheduler;
     private final Consumer<Runnable> clientExecutor;
     private final LongSupplier clock;
-    private final Runnable abortRequest;
 
     private volatile boolean running;
     private final AtomicLong generation = new AtomicLong();
@@ -57,7 +54,7 @@ public final class BazaarPoller implements AutoCloseable {
     private ScheduledFuture<?> failureGrace;
     private ScheduledFuture<?> failureWarning;
     private ScheduledFuture<?> frozenWarning;
-    private CompletableFuture<SkyBlockBazaarReply> inFlight;
+    private CompletableFuture<ParsedMarketReply> inFlight;
     private int failedRequests;
     private int unchangedRetries;
     private long publicationStartedAt = -1;
@@ -66,13 +63,37 @@ public final class BazaarPoller implements AutoCloseable {
     private long clientRun = -1;
     private long clientSourceTime = -1;
 
+    interface MarketFetcher extends AutoCloseable {
+        CompletableFuture<ParsedMarketReply> fetch();
+
+        void abortCurrentRequest();
+
+        @Override
+        void close();
+    }
+
+    public BazaarPoller(
+        Consumer<MarketReply> onReply,
+        Runnable onUnavailable,
+        Runnable onFailedRequests,
+        Runnable onFrozenSource,
+        BoundedHttpClient httpClient
+    ) {
+        this(
+            onReply,
+            onUnavailable,
+            onFailedRequests,
+            onFrozenSource,
+            new BazaarMarketClient(httpClient));
+    }
+
     public BazaarPoller(
         Consumer<MarketReply> onReply,
         Runnable onUnavailable,
         Runnable onFailedRequests,
         Runnable onFrozenSource
     ) {
-        this(onReply, onUnavailable, onFailedRequests, onFrozenSource, new BoundedBazaarHttpClient());
+        this(onReply, onUnavailable, onFailedRequests, onFrozenSource, new BazaarMarketClient());
     }
 
     private BazaarPoller(
@@ -80,15 +101,14 @@ public final class BazaarPoller implements AutoCloseable {
         Runnable onUnavailable,
         Runnable onFailedRequests,
         Runnable onFrozenSource,
-        BoundedBazaarHttpClient transport
+        MarketFetcher fetcher
     ) {
-        this(onReply, onUnavailable, onFailedRequests, onFrozenSource, new HypixelAPI(transport),
+        this(onReply, onUnavailable, onFailedRequests, onFrozenSource, fetcher,
             Executors.newSingleThreadScheduledExecutor(task -> {
                 var thread = new Thread(task, "bazaar-poller");
                 thread.setDaemon(true);
                 return thread;
-            }), task -> Minecraft.getInstance().execute(task), System::currentTimeMillis,
-            transport::abortCurrentRequest);
+            }), task -> Minecraft.getInstance().execute(task), System::currentTimeMillis);
     }
 
     BazaarPoller(
@@ -96,21 +116,19 @@ public final class BazaarPoller implements AutoCloseable {
         Runnable onUnavailable,
         Runnable onFailedRequests,
         Runnable onFrozenSource,
-        HypixelAPI api,
+        MarketFetcher fetcher,
         ScheduledExecutorService scheduler,
         Consumer<Runnable> clientExecutor,
-        LongSupplier clock,
-        Runnable abortRequest
+        LongSupplier clock
     ) {
         this.onReply = Objects.requireNonNull(onReply);
         this.onUnavailable = Objects.requireNonNull(onUnavailable);
         this.onFailedRequests = Objects.requireNonNull(onFailedRequests);
         this.onFrozenSource = Objects.requireNonNull(onFrozenSource);
-        this.api = Objects.requireNonNull(api);
+        this.fetcher = Objects.requireNonNull(fetcher);
         this.scheduler = Objects.requireNonNull(scheduler);
         this.clientExecutor = Objects.requireNonNull(clientExecutor);
         this.clock = Objects.requireNonNull(clock);
-        this.abortRequest = Objects.requireNonNull(abortRequest);
     }
 
     public void start() {
@@ -140,7 +158,7 @@ public final class BazaarPoller implements AutoCloseable {
     public void stop() {
         this.running = false;
         this.generation.incrementAndGet();
-        this.abortRequest.run();
+        this.fetcher.abortCurrentRequest();
         this.execute(this::cancelPendingWork);
     }
 
@@ -187,16 +205,16 @@ public final class BazaarPoller implements AutoCloseable {
         if (!this.isCurrent(run)) {
             return;
         }
-        CompletableFuture<SkyBlockBazaarReply> request;
+        CompletableFuture<ParsedMarketReply> request;
         try {
-            request = this.api.getSkyBlockBazaar();
+            request = this.fetcher.fetch();
         } catch (RuntimeException error) {
             this.failed(run, error);
             return;
         }
         if (!this.isCurrent(run)) {
-            // Stop may have run before the SDK admitted its physical HTTP request.
-            this.abortRequest.run();
+            // Stop may have run before the transport admitted its physical HTTP request.
+            this.fetcher.abortCurrentRequest();
             if (request != null) {
                 request.cancel(true);
             }
@@ -220,15 +238,13 @@ public final class BazaarPoller implements AutoCloseable {
         }));
     }
 
-    private void process(long run, SkyBlockBazaarReply reply) {
+    private void process(long run, ParsedMarketReply reply) {
         try {
-            if (reply == null || !reply.isSuccess()) {
-                throw new IllegalArgumentException("Bazaar reply is null or unsuccessful");
+            if (reply == null || reply.snapshot() == null) {
+                throw new IllegalArgumentException("Bazaar reply is null");
             }
-            long sourceTime = ((SkyBlockBazaarReplyAccessor) reply).getLastUpdated();
-            MarketSnapshot snapshot = MarketSnapshot.fromProducts(
-                reply.getProducts(),
-                sourceTime > 0 ? Instant.ofEpochMilli(sourceTime) : null);
+            long sourceTime = reply.lastUpdated();
+            MarketSnapshot snapshot = reply.snapshot();
             if (sourceTime <= 0 || !snapshot.available()) {
                 throw new IllegalArgumentException("Bazaar reply has no valid source timestamp/products");
             }
@@ -360,13 +376,14 @@ public final class BazaarPoller implements AutoCloseable {
         long base = Math.min(MAX_RETRY_MS, 1_000L << (this.failedRequests - 1));
         long delay = Math.min(MAX_RETRY_MS, base + ThreadLocalRandom.current().nextLong(Math.max(1, base / 5)));
         var cause = error;
-        while (cause instanceof CompletionException && cause.getCause() != null) {
+        while ((cause instanceof CompletionException || cause instanceof ExecutionException)
+            && cause.getCause() != null) {
             cause = cause.getCause();
         }
-        if (cause instanceof BadStatusCodeException status) {
-            if (status.getStatusCode() == 429) {
+        if (cause instanceof HttpStatusException status) {
+            if (status.statusCode() == 429) {
                 delay = MAX_RETRY_MS;
-            } else if (status.getStatusCode() == 503) {
+            } else if (status.statusCode() == 503) {
                 delay = Math.max(delay, 5_000);
             }
         }
@@ -421,7 +438,7 @@ public final class BazaarPoller implements AutoCloseable {
         this.failureWarning = null;
         this.frozenWarning = null;
         if (this.inFlight != null) {
-            this.abortRequest.run();
+            this.fetcher.abortCurrentRequest();
             this.inFlight.cancel(true);
             this.inFlight = null;
         }
@@ -431,16 +448,11 @@ public final class BazaarPoller implements AutoCloseable {
     public void close() {
         this.running = false;
         this.generation.incrementAndGet();
-        this.abortRequest.run();
-        this.execute(() -> {
-            this.cancelPendingWork();
-            try {
-                this.api.shutdown();
-            } finally {
-                this.scheduler.shutdownNow();
-            }
-        });
-        this.scheduler.shutdown();
+        try {
+            this.fetcher.close();
+        } finally {
+            this.scheduler.shutdownNow();
+        }
     }
 
     public record MarketReply(MarketSnapshot snapshot, boolean advanced) {}

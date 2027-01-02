@@ -1,8 +1,12 @@
 package com.github.lutzluca.btrbz.data;
 
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
+import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
+import com.github.lutzluca.btrbz.data.BazaarMarketParser.ParsedMarketReply;
 import com.github.lutzluca.btrbz.data.BazaarPoller.MarketReply;
-import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
-import com.google.gson.Gson;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.HttpStatusException;
+import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,32 +17,30 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Delayed;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import net.hypixel.api.HypixelAPI;
-import net.hypixel.api.exceptions.BadStatusCodeException;
-import net.hypixel.api.http.HypixelHttpClient;
-import net.hypixel.api.http.HypixelHttpResponse;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class BazaarPollerTest {
-    private static final Map<String, SkyBlockBazaarReply.Product> PRODUCTS = Map.of("TEST",
-        new Gson().fromJson("{}", SkyBlockBazaarReply.Product.class));
+    private static final URI TEST_URI = URI.create("https://api.hypixel.net/v2/skyblock/bazaar");
+    private static final Map<String, BazaarProduct> PRODUCTS = Map.of(
+        "TEST", BazaarProduct.of(List.of(), List.of()));
+
     private final ManualScheduler scheduler = new ManualScheduler();
     private final Queue<Runnable> clientTasks = new ArrayDeque<>();
-    private final RecordingApi api = new RecordingApi();
+    private final RecordingFetcher fetcher = new RecordingFetcher();
     private final List<MarketReply> delivered = new ArrayList<>();
     private final List<String> health = new ArrayList<>();
     private final List<String> warnings = new ArrayList<>();
     private final BazaarPoller poller = new BazaarPoller(this.delivered::add,
         () -> this.health.add("unavailable"), () -> this.warnings.add("failed"), () -> this.warnings.add("frozen"),
-        this.api, this.scheduler, this.clientTasks::add, () -> this.scheduler.now, () -> {});
+        this.fetcher, this.scheduler, this.clientTasks::add, () -> this.scheduler.now);
 
     @AfterEach
     void close() {
@@ -49,17 +51,17 @@ class BazaarPollerTest {
     @Test
     void workerPublishesUsableUnchangedRepliesToRecoveryOnTheClient() {
         this.poller.start();
-        Assertions.assertTrue(this.api.requests.isEmpty());
+        Assertions.assertTrue(this.fetcher.requests.isEmpty());
         this.scheduler.runPending();
         long source = this.scheduler.now;
-        this.api.requests.getLast().complete(new Reply(source));
+        this.fetcher.requests.getLast().complete(replyOf(source));
         Assertions.assertTrue(this.clientTasks.isEmpty());
         this.scheduler.runPending();
         Assertions.assertTrue(this.delivered.isEmpty());
         this.drainClient();
         this.assertNextDelay(20_500, 20_750);
 
-        this.reply(this.nextFetch(), new Reply(source));
+        this.reply(this.nextFetch(), replyOf(source));
         this.drainClient();
 
         this.assertNextDelay(250, 250);
@@ -72,7 +74,7 @@ class BazaarPollerTest {
 
     @Test
     void failuresBackOffToTheCeilingKeepRetryingAndResetAfterSuccess() {
-        this.api.nextError = new RejectedExecutionException("aborted HTTP worker still exiting");
+        this.fetcher.nextError = new RejectedExecutionException("aborted HTTP worker still exiting");
         var _ = this.startFetch();
         this.assertNextDelay(1_000, 1_200);
         this.fail(this.nextFetch(), new IllegalStateException("offline"));
@@ -95,7 +97,7 @@ class BazaarPollerTest {
         request = this.nextFetch();
         Assertions.assertEquals(60_000, this.scheduler.now - failedAt);
 
-        this.reply(request, new Reply(this.scheduler.now));
+        this.reply(request, replyOf(this.scheduler.now));
         this.fail(this.nextFetch(), new IllegalStateException("new outage"));
 
         this.assertNextDelay(1_000, 1_200);
@@ -104,37 +106,37 @@ class BazaarPollerTest {
     @Test
     void throttlingUsesCeilingAndServiceFailuresUseAtLeastFiveSeconds() {
         long source = this.scheduler.now;
-        this.reply(this.startFetch(), new Reply(source));
-        this.reply(this.nextFetch(), new Reply(source));
-        this.fail(this.nextFetch(), new CompletionException(new BadStatusCodeException(429, "throttled")));
+        this.reply(this.startFetch(), replyOf(source));
+        this.reply(this.nextFetch(), replyOf(source));
+        this.fail(this.nextFetch(), new CompletionException(new HttpStatusException(429, TEST_URI)));
         this.assertNextDelay(60_000, 60_000);
-        int requests = this.api.requests.size();
+        int requests = this.fetcher.requests.size();
         this.scheduler.advanceBy(59_999);
-        Assertions.assertEquals(requests, this.api.requests.size());
-        this.reply(this.nextFetch(), new Reply(this.scheduler.now));
-        this.fail(this.nextFetch(), new BadStatusCodeException(503, "maintenance"));
+        Assertions.assertEquals(requests, this.fetcher.requests.size());
+        this.reply(this.nextFetch(), replyOf(this.scheduler.now));
+        this.fail(this.nextFetch(), new ExecutionException(new HttpStatusException(503, TEST_URI)));
         this.assertNextDelay(5_000, 5_000);
     }
 
     @Test
     void consecutiveUnchangedRepliesBackOffWithoutExtendingExpiryOrFrozenWarning() {
         long source = this.scheduler.now;
-        this.reply(this.startFetch(), new Reply(source));
+        this.reply(this.startFetch(), replyOf(source));
         this.drainClient();
         for (long delay : new long[]{250, 500, 1_000, 2_000, 4_000, 4_000}) {
-            this.reply(this.nextFetch(), new Reply(source));
+            this.reply(this.nextFetch(), replyOf(source));
             this.drainClient();
             this.assertNextDelay(delay, delay);
         }
         while (this.scheduler.now < source + 120_000) {
-            this.reply(this.nextFetch(), new Reply(source));
+            this.reply(this.nextFetch(), replyOf(source));
             this.drainClient();
         }
         Assertions.assertEquals(List.of("unavailable"), this.health);
         this.assertNextDelay(20_500, 20_750);
 
         while (this.scheduler.now < source + 250_000) {
-            this.reply(this.nextFetch(), new Reply(source));
+            this.reply(this.nextFetch(), replyOf(source));
             this.drainClient();
             this.assertNextDelay(20_500, 20_750);
         }
@@ -148,11 +150,11 @@ class BazaarPollerTest {
         Assertions.assertEquals(List.of("unavailable"), this.health);
 
         long advanced = this.scheduler.now;
-        this.reply(request, new Reply(advanced));
+        this.reply(request, replyOf(advanced));
         this.drainClient();
         Assertions.assertTrue(this.delivered.getLast().advanced());
         this.assertNextDelay(20_500, 20_750);
-        this.reply(this.nextFetch(), new Reply(advanced));
+        this.reply(this.nextFetch(), replyOf(advanced));
         this.assertNextDelay(250, 250);
     }
 
@@ -163,7 +165,7 @@ class BazaarPollerTest {
         this.scheduler.advanceTo(start + 119_999);
         this.drainClient();
         Assertions.assertTrue(this.health.isEmpty());
-        Assertions.assertFalse(this.api.requests.getLast().isDone());
+        Assertions.assertFalse(this.fetcher.requests.getLast().isDone());
         this.scheduler.advanceTo(start + 120_000);
         this.drainClient();
         Assertions.assertEquals(List.of("unavailable"), this.health);
@@ -177,7 +179,7 @@ class BazaarPollerTest {
         this.fail(this.startFetch(), new IllegalStateException("offline"));
         var request = this.nextFetch();
         this.scheduler.advanceBy(118_000);
-        this.reply(request, new Reply(this.scheduler.now - 120_000));
+        this.reply(request, replyOf(this.scheduler.now - 120_000));
         this.drainClient();
         Assertions.assertEquals(List.of("unavailable"), this.health);
         this.scheduler.advanceBy(300_000);
@@ -189,9 +191,9 @@ class BazaarPollerTest {
     @Test
     void unchangedRepliesDoNotExtendSourceExpiryWhileTheNextRequestIsStalled() {
         long source = this.scheduler.now - 60_000;
-        this.reply(this.startFetch(), new Reply(source));
+        this.reply(this.startFetch(), replyOf(source));
         this.drainClient();
-        this.reply(this.nextFetch(), new Reply(source));
+        this.reply(this.nextFetch(), replyOf(source));
         this.drainClient();
         var stalled = this.nextFetch();
 
@@ -207,15 +209,15 @@ class BazaarPollerTest {
 
     @Test
     void oldFirstReplyCannotRecoverAndOlderRepliesCannotReplaceNewerSource() {
-        this.reply(this.startFetch(), new Reply(this.scheduler.now - 120_000));
+        this.reply(this.startFetch(), replyOf(this.scheduler.now - 120_000));
         this.drainClient();
         Assertions.assertTrue(this.delivered.isEmpty());
         Assertions.assertEquals(List.of("unavailable"), this.health);
         var request = this.nextFetch();
         long source = this.scheduler.now;
-        this.reply(request, new Reply(source));
+        this.reply(request, replyOf(source));
         this.drainClient();
-        this.reply(this.nextFetch(), new Reply(source - 1));
+        this.reply(this.nextFetch(), replyOf(source - 1));
         this.drainClient();
         Assertions.assertEquals(1, this.delivered.size());
         this.scheduler.advanceTo(source + 120_000);
@@ -225,12 +227,12 @@ class BazaarPollerTest {
 
     @Test
     void emptyMarketReplyRetriesWithoutBeingDeliveredAsRecovery() {
-        this.reply(this.startFetch(), new Reply(this.scheduler.now, Map.of()));
+        this.reply(this.startFetch(), replyOf(this.scheduler.now, Map.of()));
         this.assertNextDelay(1_000, 1_200);
         this.drainClient();
         Assertions.assertTrue(this.delivered.isEmpty());
 
-        this.reply(this.nextFetch(), new Reply(this.scheduler.now));
+        this.reply(this.nextFetch(), replyOf(this.scheduler.now));
         this.drainClient();
 
         Assertions.assertEquals(1, this.delivered.size());
@@ -239,7 +241,7 @@ class BazaarPollerTest {
 
     @Test
     void failureWarningSuppressesFrozenWarningsAndRearmsForANewOutage() {
-        this.reply(this.startFetch(), new Reply(this.scheduler.now));
+        this.reply(this.startFetch(), replyOf(this.scheduler.now));
         this.drainClient();
         this.fail(this.nextFetch(), new IllegalStateException("offline"));
         long start = this.scheduler.now;
@@ -249,12 +251,12 @@ class BazaarPollerTest {
         this.scheduler.advanceTo(start + 300_000);
         this.drainClient();
         Assertions.assertEquals(List.of("failed"), this.warnings);
-        this.fail(this.api.requests.getLast(), new IllegalStateException("still offline"));
+        this.fail(this.fetcher.requests.getLast(), new IllegalStateException("still offline"));
         this.scheduler.advanceBy(100_000);
         this.drainClient();
         Assertions.assertEquals(1, this.warnings.size());
 
-        this.reply(this.api.requests.getLast(), new Reply(this.scheduler.now));
+        this.reply(this.fetcher.requests.getLast(), replyOf(this.scheduler.now));
         this.fail(this.nextFetch(), new IllegalStateException("new outage"));
         this.scheduler.advanceBy(300_000);
         this.drainClient();
@@ -266,12 +268,12 @@ class BazaarPollerTest {
     void sourceAdvancementAndFailuresKeepFrozenWarningsOncePerSource() {
         this.scheduler.advanceBy(600_000);
         long first = this.scheduler.now;
-        this.reply(this.startFetch(), new Reply(first));
-        this.reply(this.nextFetch(), new Reply(first));
+        this.reply(this.startFetch(), replyOf(first));
+        this.reply(this.nextFetch(), replyOf(first));
         var request = this.nextFetch();
         this.scheduler.advanceTo(first + 100_000);
         long advanced = this.scheduler.now;
-        this.reply(request, new Reply(advanced));
+        this.reply(request, replyOf(advanced));
         this.scheduler.advanceTo(first + 300_000);
         this.drainClient();
         Assertions.assertTrue(this.warnings.isEmpty());
@@ -281,16 +283,16 @@ class BazaarPollerTest {
         this.scheduler.advanceTo(advanced + 300_000);
         this.drainClient();
         Assertions.assertEquals(List.of("frozen"), this.warnings);
-        this.reply(this.api.requests.getLast(), new Reply(advanced));
+        this.reply(this.fetcher.requests.getLast(), replyOf(advanced));
         this.scheduler.advanceBy(100_000);
         this.drainClient();
         Assertions.assertEquals(1, this.warnings.size());
 
         long next = this.scheduler.now;
-        this.reply(this.api.requests.getLast(), new Reply(next));
+        this.reply(this.fetcher.requests.getLast(), replyOf(next));
         this.drainClient();
         this.fail(this.nextFetch(), new IllegalStateException("brief failure on the new source"));
-        this.reply(this.nextFetch(), new Reply(next));
+        this.reply(this.nextFetch(), replyOf(next));
         this.scheduler.advanceTo(next + 300_000);
         this.drainClient();
 
@@ -301,7 +303,7 @@ class BazaarPollerTest {
     void queuedFailureWarningCannotSurviveEndingAndReenteringSameRunEpisode() {
         this.fail(this.startFetch(), new IllegalStateException("offline"));
         this.scheduler.advanceBy(300_000);
-        this.reply(this.api.requests.getLast(), new Reply(this.scheduler.now));
+        this.reply(this.fetcher.requests.getLast(), replyOf(this.scheduler.now));
         this.fail(this.nextFetch(), new IllegalStateException("new episode"));
         this.drainClient();
         Assertions.assertTrue(this.warnings.isEmpty());
@@ -312,15 +314,15 @@ class BazaarPollerTest {
 
     @Test
     void queuedFrozenWarningDropsAfterNewSourceAndFailedRequestEpisode() {
-        this.reply(this.startFetch(), new Reply(this.scheduler.now));
+        this.reply(this.startFetch(), replyOf(this.scheduler.now));
         this.scheduler.advanceBy(300_000);
         long next = this.scheduler.now;
-        this.reply(this.api.requests.getLast(), new Reply(next));
+        this.reply(this.fetcher.requests.getLast(), replyOf(next));
         this.drainClient();
         Assertions.assertTrue(this.warnings.isEmpty());
         this.scheduler.advanceBy(300_000);
-        this.fail(this.api.requests.getLast(), new IllegalStateException("offline"));
-        this.reply(this.nextFetch(), new Reply(next));
+        this.fail(this.fetcher.requests.getLast(), new IllegalStateException("offline"));
+        this.reply(this.nextFetch(), replyOf(next));
         this.drainClient();
         Assertions.assertTrue(this.warnings.isEmpty());
         this.scheduler.advanceBy(0);
@@ -331,7 +333,7 @@ class BazaarPollerTest {
     @Test
     void clientQueuedCandidateThatExpiresCannotReactivate() {
         long source = this.scheduler.now;
-        this.reply(this.startFetch(), new Reply(source));
+        this.reply(this.startFetch(), replyOf(source));
         // The client is delayed independently of worker timers.
         this.scheduler.now = source + 120_000;
         this.drainClient();
@@ -346,9 +348,9 @@ class BazaarPollerTest {
     @Test
     void obsoleteCandidateAndQueuedHibernateDropAfterNewUsableSource() {
         long source = this.scheduler.now;
-        this.reply(this.startFetch(), new Reply(source));
+        this.reply(this.startFetch(), replyOf(source));
         this.scheduler.advanceTo(source + 120_000);
-        this.reply(this.api.requests.getLast(), new Reply(this.scheduler.now));
+        this.reply(this.fetcher.requests.getLast(), replyOf(this.scheduler.now));
         this.drainClient();
         Assertions.assertEquals(1, this.delivered.size());
         Assertions.assertTrue(this.health.isEmpty());
@@ -356,7 +358,7 @@ class BazaarPollerTest {
 
     @Test
     void stopInvalidatesDataHealthAndWarningsBeforeWorkerCleanupOrRestart() {
-        this.reply(this.startFetch(), new Reply(this.scheduler.now));
+        this.reply(this.startFetch(), replyOf(this.scheduler.now));
         this.scheduler.advanceBy(300_000);
         Assertions.assertFalse(this.clientTasks.isEmpty());
         this.poller.stop();
@@ -366,7 +368,7 @@ class BazaarPollerTest {
         Assertions.assertTrue(this.health.isEmpty());
         Assertions.assertTrue(this.warnings.isEmpty());
         this.scheduler.runPending();
-        this.reply(this.api.requests.getLast(), new Reply(this.scheduler.now));
+        this.reply(this.fetcher.requests.getLast(), replyOf(this.scheduler.now));
         this.drainClient();
         Assertions.assertEquals(1, this.delivered.size());
     }
@@ -374,13 +376,13 @@ class BazaarPollerTest {
     @Test
     void lateUncancellableCompletionCannotAffectNewRunOrScheduleRetries() {
         var late = new UncancellableRequest();
-        this.api.nextRequest = late;
+        this.fetcher.nextRequest = late;
         var _ = this.startFetch();
         this.poller.stop();
         var oldFailure = new UncancellableRequest();
-        this.api.nextRequest = oldFailure;
+        this.fetcher.nextRequest = oldFailure;
         var _ = this.startFetch();
-        this.reply(late, new Reply(this.scheduler.now));
+        this.reply(late, replyOf(this.scheduler.now));
         Assertions.assertTrue(this.scheduler.liveTasks().isEmpty());
         Assertions.assertTrue(this.clientTasks.isEmpty());
         this.poller.stop();
@@ -394,27 +396,27 @@ class BazaarPollerTest {
         Assertions.assertTrue(this.warnings.isEmpty());
     }
 
-    private CompletableFuture<SkyBlockBazaarReply> startFetch() {
+    private CompletableFuture<ParsedMarketReply> startFetch() {
         this.poller.start();
         this.scheduler.runPending();
-        return this.api.requests.isEmpty() ? null : this.api.requests.getLast();
+        return this.fetcher.requests.isEmpty() ? null : this.fetcher.requests.getLast();
     }
 
-    private CompletableFuture<SkyBlockBazaarReply> nextFetch() {
-        int count = this.api.requests.size();
-        for (int attempt = 0; attempt < 20 && count == this.api.requests.size(); attempt++) {
+    private CompletableFuture<ParsedMarketReply> nextFetch() {
+        int count = this.fetcher.requests.size();
+        for (int attempt = 0; attempt < 20 && count == this.fetcher.requests.size(); attempt++) {
             this.scheduler.advanceToNext();
         }
-        Assertions.assertTrue(this.api.requests.size() > count, "No next request was scheduled");
-        return this.api.requests.getLast();
+        Assertions.assertTrue(this.fetcher.requests.size() > count, "No next request was scheduled");
+        return this.fetcher.requests.getLast();
     }
 
-    private void reply(CompletableFuture<SkyBlockBazaarReply> request, SkyBlockBazaarReply reply) {
+    private void reply(CompletableFuture<ParsedMarketReply> request, ParsedMarketReply reply) {
         request.complete(reply);
         this.scheduler.runPending();
     }
 
-    private void fail(CompletableFuture<SkyBlockBazaarReply> request, Throwable failure) {
+    private void fail(CompletableFuture<ParsedMarketReply> request, Throwable failure) {
         request.completeExceptionally(failure);
         this.scheduler.runPending();
     }
@@ -430,55 +432,44 @@ class BazaarPollerTest {
         Assertions.assertTrue(delay >= min && delay <= max, "Unexpected next timer: " + delay);
     }
 
-    private static final class Reply extends SkyBlockBazaarReply implements SkyBlockBazaarReplyAccessor {
-        private final long sourceTime;
-        private final Map<String, Product> products;
-
-        private Reply(long sourceTime) {
-            this(sourceTime, BazaarPollerTest.PRODUCTS);
-        }
-
-        private Reply(long sourceTime, Map<String, Product> products) {
-            this.sourceTime = sourceTime;
-            this.products = products;
-            this.success = true;
-        }
-
-        @Override
-        public long getLastUpdated() {
-            return this.sourceTime;
-        }
-
-        @Override
-        public Map<String, Product> getProducts() {
-            return this.products;
-        }
+    private static ParsedMarketReply replyOf(long sourceTime) {
+        return replyOf(sourceTime, PRODUCTS);
     }
 
-    private static final class RecordingApi extends HypixelAPI {
-        private final List<CompletableFuture<SkyBlockBazaarReply>> requests = new ArrayList<>();
-        private CompletableFuture<SkyBlockBazaarReply> nextRequest;
+    private static ParsedMarketReply replyOf(long sourceTime, Map<String, BazaarProduct> products) {
+        return new ParsedMarketReply(
+            sourceTime,
+            MarketSnapshot.fromProducts(products, sourceTime > 0 ? Instant.ofEpochMilli(sourceTime) : null));
+    }
+
+    private static final class RecordingFetcher implements BazaarPoller.MarketFetcher {
+        private final List<CompletableFuture<ParsedMarketReply>> requests = new ArrayList<>();
+        private CompletableFuture<ParsedMarketReply> nextRequest;
         private RuntimeException nextError;
 
-        private RecordingApi() {
-            super(new StubHttpClient());
-        }
-
         @Override
-        public CompletableFuture<SkyBlockBazaarReply> getSkyBlockBazaar() {
+        public CompletableFuture<ParsedMarketReply> fetch() {
             if (this.nextError != null) {
                 var error = this.nextError;
                 this.nextError = null;
                 throw error;
             }
-            var request = this.nextRequest == null ? new CompletableFuture<SkyBlockBazaarReply>() : this.nextRequest;
+            var request = this.nextRequest == null
+                ? new CompletableFuture<ParsedMarketReply>()
+                : this.nextRequest;
             this.nextRequest = null;
             this.requests.add(request);
             return request;
         }
+
+        @Override
+        public void abortCurrentRequest() {}
+
+        @Override
+        public void close() {}
     }
 
-    private static final class UncancellableRequest extends CompletableFuture<SkyBlockBazaarReply> {
+    private static final class UncancellableRequest extends CompletableFuture<ParsedMarketReply> {
         @Override
         public boolean cancel(boolean mayInterruptIfRunning) {
             return false;
@@ -568,20 +559,5 @@ class BazaarPollerTest {
         public int compareTo(Delayed other) {
             return Long.compare(this.getDelay(TimeUnit.MILLISECONDS), other.getDelay(TimeUnit.MILLISECONDS));
         }
-    }
-
-    private static final class StubHttpClient implements HypixelHttpClient {
-        @Override
-        public CompletableFuture<HypixelHttpResponse> makeRequest(String url) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public CompletableFuture<HypixelHttpResponse> makeAuthenticatedRequest(String url) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void shutdown() {}
     }
 }

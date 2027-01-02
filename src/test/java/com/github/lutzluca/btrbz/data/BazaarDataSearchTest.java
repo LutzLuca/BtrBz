@@ -4,11 +4,9 @@ import com.github.lutzluca.btrbz.data.conversions.ConversionIndex;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionProductEntry;
 import com.github.lutzluca.btrbz.data.conversions.ProductNameSource;
-import com.google.gson.Gson;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -95,8 +93,7 @@ class BazaarDataSearchTest {
     }
 
     private static void publish(BazaarData market, String json) {
-        market.publishSnapshot(
-            BazaarData.MarketSnapshot.fromProducts(new Gson().fromJson(json, SkyBlockBazaarReply.class).getProducts()));
+        market.publishSnapshot(BazaarTestFixtures.snapshotFromJson(json));
     }
 
     private static List<String> ids(List<IndexedProduct> products) {

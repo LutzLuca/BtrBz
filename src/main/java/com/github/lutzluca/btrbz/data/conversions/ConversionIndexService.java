@@ -1,5 +1,7 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.github.lutzluca.btrbz.data.ConversionEvent;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.ProductCatalog;
@@ -38,8 +40,11 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
     private final ProductResolver resolver;
     private final ProductStackResolver stackResolver;
     private final @Nullable NeuRepositoryClient sharedNeuClient;
-    private final Object neuClientLock = new Object();
+    private final @Nullable BoundedHttpClient sharedHttpClient;
+    private final Object remoteClientLock = new Object();
     private volatile @Nullable NeuRepositoryClient ownedNeuClient;
+    private volatile @Nullable BoundedHttpClient ownedHttpClient;
+    private final AtomicReference<@Nullable RequestHandle> activeCatalogHandle = new AtomicReference<>();
     private final List<Runnable> indexChangeListeners = new ArrayList<>();
     private final List<Consumer<ConversionEvent>> conversionEventListeners = new ArrayList<>();
     private final AtomicBoolean initialLoadQueued = new AtomicBoolean(false);
@@ -93,29 +98,40 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
     }
 
     public ConversionIndexService() {
-        this(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable, null);
+        this(ConversionIndex.empty(), ConversionStatus.IndexLoadSource.Unavailable, null, null);
     }
 
     public ConversionIndexService(NeuRepositoryClient neuClient) {
         this(
             ConversionIndex.empty(),
             ConversionStatus.IndexLoadSource.Unavailable,
-            Objects.requireNonNull(neuClient, "neuClient"));
+            Objects.requireNonNull(neuClient, "neuClient"),
+            null);
+    }
+
+    public ConversionIndexService(NeuRepositoryClient neuClient, BoundedHttpClient httpClient) {
+        this(
+            ConversionIndex.empty(),
+            ConversionStatus.IndexLoadSource.Unavailable,
+            Objects.requireNonNull(neuClient, "neuClient"),
+            Objects.requireNonNull(httpClient, "httpClient"));
     }
 
     public ConversionIndexService(ConversionIndex initialIndex) {
-        this(initialIndex, ConversionStatus.IndexLoadSource.Unavailable, null);
+        this(initialIndex, ConversionStatus.IndexLoadSource.Unavailable, null, null);
     }
 
     private ConversionIndexService(
         ConversionIndex initialIndex,
         ConversionStatus.IndexLoadSource source,
-        @Nullable NeuRepositoryClient sharedNeuClient
+        @Nullable NeuRepositoryClient sharedNeuClient,
+        @Nullable BoundedHttpClient sharedHttpClient
     ) {
         this(
             initialIndex,
             source,
             sharedNeuClient,
+            sharedHttpClient,
             Executors.newSingleThreadExecutor(runnable -> {
                 var thread = new Thread(runnable, "btrbz-conversion-io");
                 thread.setDaemon(true);
@@ -137,6 +153,7 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
             initialIndex,
             ConversionStatus.IndexLoadSource.Unavailable,
             null,
+            null,
             ioExecutor,
             clientExecutor,
             initialLoadRunner,
@@ -147,6 +164,7 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         ConversionIndex initialIndex,
         ConversionStatus.IndexLoadSource source,
         @Nullable NeuRepositoryClient sharedNeuClient,
+        @Nullable BoundedHttpClient sharedHttpClient,
         ExecutorService ioExecutor,
         Consumer<Runnable> clientExecutor,
         InitialLoadRunner initialLoadRunner,
@@ -155,6 +173,7 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         this.currentIndex = ConversionIndex.empty();
         this.activeLoadSource = ConversionStatus.IndexLoadSource.Unavailable;
         this.sharedNeuClient = sharedNeuClient;
+        this.sharedHttpClient = sharedHttpClient;
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "ioExecutor");
         this.clientExecutor = Objects.requireNonNull(clientExecutor, "clientExecutor");
         this.initialLoadRunner = Objects.requireNonNull(initialLoadRunner, "initialLoadRunner");
@@ -484,12 +503,24 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         boolean allowPartial,
         boolean bypassCommitTtl
     ) throws ConversionRefreshException {
-        var build = RemoteNeuConversionIndexBuilder.build(
-            this.baseIndexForRemoteRefresh(),
-            this.neuClient(),
-            SharedConstants.getCurrentVersion().dataVersion().version(),
-            allowPartial,
-            bypassCommitTtl);
+        var handle = new RequestHandle();
+        this.activeCatalogHandle.set(handle);
+        if (this.closed.get()) {
+            handle.cancel();
+        }
+        RemoteNeuConversionIndexBuilder.BuildResult build;
+        try {
+            build = RemoteNeuConversionIndexBuilder.build(
+                this.baseIndexForRemoteRefresh(),
+                this.neuClient(),
+                this.httpClient(),
+                handle,
+                SharedConstants.getCurrentVersion().dataVersion().version(),
+                allowPartial,
+                bypassCommitTtl);
+        } finally {
+            this.activeCatalogHandle.compareAndSet(handle, null);
+        }
         if (!build.changed()) {
             return new RemoteRefreshResult(build.index(), false, Optional.empty());
         }
@@ -508,6 +539,27 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         return new RemoteRefreshResult(build.index(), true, persistFailure);
     }
 
+    private BoundedHttpClient httpClient() throws ConversionRefreshException {
+        if (this.sharedHttpClient != null) {
+            return this.sharedHttpClient;
+        }
+        var existing = this.ownedHttpClient;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (this.remoteClientLock) {
+            if (this.closed.get()) {
+                throw new ConversionRefreshException(
+                    ConversionRefreshException.Phase.HypixelBazaar,
+                    "Conversion index service is closed");
+            }
+            if (this.ownedHttpClient == null) {
+                this.ownedHttpClient = new BoundedHttpClient();
+            }
+            return this.ownedHttpClient;
+        }
+    }
+
     private NeuRepositoryClient neuClient() throws ConversionRefreshException {
         if (this.sharedNeuClient != null) {
             return this.sharedNeuClient;
@@ -516,14 +568,14 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
         if (existing != null) {
             return existing;
         }
-        synchronized (this.neuClientLock) {
+        synchronized (this.remoteClientLock) {
             if (this.closed.get()) {
                 throw new ConversionRefreshException(
                     ConversionRefreshException.Phase.NeuCommit,
                     "Conversion index service is closed");
             }
             if (this.ownedNeuClient == null) {
-                this.ownedNeuClient = new NeuRepositoryClient();
+                this.ownedNeuClient = new NeuRepositoryClient(this.httpClient());
             }
             return this.ownedNeuClient;
         }
@@ -532,19 +584,33 @@ public final class ConversionIndexService implements ProductCatalog, AutoCloseab
     @Override
     public void close() {
         @Nullable
-        NeuRepositoryClient ownedToClose;
-        synchronized (this.neuClientLock) {
+        NeuRepositoryClient ownedNeuToClose;
+        @Nullable
+        BoundedHttpClient ownedHttpToClose;
+        synchronized (this.remoteClientLock) {
             if (!this.closed.compareAndSet(false, true)) {
                 return;
             }
-            ownedToClose = this.ownedNeuClient;
+            ownedNeuToClose = this.ownedNeuClient;
             this.ownedNeuClient = null;
+            ownedHttpToClose = this.ownedHttpClient;
+            this.ownedHttpClient = null;
+        }
+        var activeHandle = this.activeCatalogHandle.getAndSet(null);
+        if (activeHandle != null) {
+            activeHandle.cancel();
         }
         this.pendingInitialLoad.set(null);
         this.pendingRefresh.set(null);
         this.ioExecutor.shutdownNow();
-        if (ownedToClose != null) {
-            ownedToClose.close();
+        try {
+            if (ownedNeuToClose != null) {
+                ownedNeuToClose.close();
+            }
+        } finally {
+            if (ownedHttpToClose != null) {
+                ownedHttpToClose.close();
+            }
         }
     }
 

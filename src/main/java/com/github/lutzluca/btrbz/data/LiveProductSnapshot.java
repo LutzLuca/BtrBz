@@ -1,13 +1,14 @@
 package com.github.lutzluca.btrbz.data;
 
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
+import com.github.lutzluca.btrbz.data.BazaarData.SideActivity;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product.Summary;
 
 /** Immutable market book snapshot using the player's order-side terminology. */
 public record LiveProductSnapshot(
@@ -35,33 +36,26 @@ public record LiveProductSnapshot(
     static LiveProductSnapshot fromProduct(
         ProductIdentity identity,
         Optional<Instant> sourceUpdatedAt,
-        Product raw
+        BazaarProduct raw
     ) {
-        // Hypixel action-based naming is inverted relative to player order sides:
-        // sell_summary / sellVolume / sellOrders / sellMovingWeek describe open buy orders,
-        // buy_summary / buyVolume / buyOrders / buyMovingWeek describe open sell offers.
-        var status = raw.getQuickStatus();
-        var buyTotals = status == null
-            ? Optional.<SideTotals>empty()
-            : totals(status.getSellVolume(), status.getSellOrders(), status.getSellMovingWeek());
-        var sellTotals = status == null
-            ? Optional.<SideTotals>empty()
-            : totals(status.getBuyVolume(), status.getBuyOrders(), status.getBuyMovingWeek());
+        var activity = raw.activity();
+        var buyTotals = activity == null ? Optional.<SideTotals>empty() : totals(activity.buyOrders());
+        var sellTotals = activity == null ? Optional.<SideTotals>empty() : totals(activity.sellOffers());
         return new LiveProductSnapshot(
             identity,
             sourceUpdatedAt,
-            side(raw.getSellSummary(), Comparator.reverseOrder(), buyTotals),
-            side(raw.getBuySummary(), Comparator.naturalOrder(), sellTotals));
+            side(raw.buyOrders(), Comparator.reverseOrder(), buyTotals),
+            side(raw.sellOffers(), Comparator.naturalOrder(), sellTotals));
     }
 
-    private static Optional<SideTotals> totals(long items, long orders, long movingWeek) {
-        return items >= 0 && orders >= 0 && movingWeek >= 0
-            ? Optional.of(new SideTotals(items, orders, movingWeek))
+    private static Optional<SideTotals> totals(SideActivity activity) {
+        return activity.listedItems() >= 0 && activity.orders() >= 0 && activity.movingWeek() >= 0
+            ? Optional.of(new SideTotals(activity.listedItems(), activity.orders(), activity.movingWeek()))
             : Optional.empty();
     }
 
     private static MarketSide side(
-        List<Summary> summaries,
+        List<OrderSummary> summaries,
         Comparator<Double> order,
         Optional<SideTotals> totals
     ) {
@@ -69,13 +63,13 @@ public record LiveProductSnapshot(
         if (summaries != null) {
             for (var summary : summaries) {
                 if (summary == null
-                    || !Double.isFinite(summary.getPricePerUnit())
-                    || summary.getPricePerUnit() <= 0
-                    || summary.getAmount() <= 0
-                    || summary.getOrders() <= 0) {
+                    || !Double.isFinite(summary.pricePerUnit())
+                    || summary.pricePerUnit() <= 0
+                    || summary.amount() <= 0
+                    || summary.orders() <= 0) {
                     continue;
                 }
-                var level = new PriceLevel(summary.getPricePerUnit(), summary.getAmount(), summary.getOrders());
+                var level = new PriceLevel(summary.pricePerUnit(), summary.amount(), summary.orders());
                 levels.merge(level.price(), level, (left, right) -> new PriceLevel(
                     left.price(),
                     saturatedAdd(left.items(), right.items()),

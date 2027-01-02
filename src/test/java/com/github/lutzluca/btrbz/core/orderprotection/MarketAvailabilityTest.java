@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.orderprotection;
 
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
@@ -9,10 +10,8 @@ import com.github.lutzluca.btrbz.data.conversions.ConversionIndex;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionProductEntry;
 import com.github.lutzluca.btrbz.data.conversions.ProductNameSource;
-import com.google.gson.Gson;
 import java.util.Map;
 import java.util.Optional;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,13 +25,12 @@ class MarketAvailabilityTest {
         Map.of("TEST", new ConversionProductEntry("Test Product", new ProductNameSource.Derived())))));
 
     private void publish(double buyPrice) {
-        var reply = new Gson().fromJson("""
+        this.market.publishSnapshot(BazaarTestFixtures.snapshotFromJson("""
             {"products":{"TEST":{
                 "sell_summary":[{"pricePerUnit":%s,"amount":100,"orders":2}],
                 "buy_summary":[{"pricePerUnit":110,"amount":100,"orders":2}]
             }}}
-            """.formatted(buyPrice), SkyBlockBazaarReply.class);
-        this.market.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts()));
+            """.formatted(buyPrice)));
     }
 
     @Test

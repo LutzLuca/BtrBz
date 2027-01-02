@@ -9,6 +9,7 @@ import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.Val
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.VisualBadgeState;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketPrices;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
@@ -16,11 +17,9 @@ import com.github.lutzluca.btrbz.data.conversions.ConversionIndex;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionProductEntry;
 import com.github.lutzluca.btrbz.data.conversions.ProductNameSource;
-import com.google.gson.Gson;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -182,7 +181,6 @@ class OrderProtectionManagerTest {
     }
 
     private static void publish(BazaarData market, String json) {
-        market.publishSnapshot(
-            BazaarData.MarketSnapshot.fromProducts(new Gson().fromJson(json, SkyBlockBazaarReply.class).getProducts()));
+        market.publishSnapshot(BazaarTestFixtures.snapshotFromJson(json));
     }
 }

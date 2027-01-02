@@ -3,6 +3,7 @@ package com.github.lutzluca.btrbz.core.trackedorders;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.GroupMatchKey;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderGrouping.SideKey;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketSnapshot;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderStatus;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
 import com.github.lutzluca.btrbz.data.OrderModels.TrackedOrder;
@@ -13,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply.Product.Summary;
 
 /** Evaluates tracked orders collectively by (product, side, price) bucket against a market snapshot. */
 @Slf4j
@@ -64,7 +64,7 @@ final class TrackedOrderStatusEvaluator {
         }
 
         var topSummary = summaries.getFirst();
-        double bestMarketPrice = topSummary.getPricePerUnit();
+        double bestMarketPrice = topSummary.pricePerUnit();
         Comparator<Double> bestFirst = sideKey.type() == OrderType.Buy
             ? Comparator.reverseOrder()
             : Comparator.naturalOrder();
@@ -95,7 +95,7 @@ final class TrackedOrderStatusEvaluator {
         }
     }
 
-    private List<Summary> resolveSummaries(TrackedOrder representative, MarketSnapshot snapshot) {
+    private List<OrderSummary> resolveSummaries(TrackedOrder representative, MarketSnapshot snapshot) {
         if (representative.product.bazaarProductId().isEmpty()) {
             log.warn("Tracked order product has no market id: '{}'", representative.productName);
             return List.of();
@@ -116,8 +116,8 @@ final class TrackedOrderStatusEvaluator {
         OrderType type,
         double price,
         List<TrackedOrder> orders,
-        List<Summary> summaries,
-        Summary topSummary,
+        List<OrderSummary> summaries,
+        OrderSummary topSummary,
         double bestMarketPrice,
         double effectiveBestPrice,
         double bestOwnPrice,
@@ -127,7 +127,7 @@ final class TrackedOrderStatusEvaluator {
             if (isStrictlyBetterThan(type, price, bestMarketPrice)) {
                 return BucketState.Top.INSTANCE;
             }
-            int marketOrders = (int) topSummary.getOrders();
+            int marketOrders = (int) topSummary.orders();
             int externalOrders = Math.max(0, marketOrders - orders.size());
             if (externalOrders == 0) {
                 return BucketState.Top.INSTANCE;
@@ -138,7 +138,7 @@ final class TrackedOrderStatusEvaluator {
             }
             int externalItems = (int) Math.min(
                 Integer.MAX_VALUE,
-                Math.max(0L, topSummary.getAmount() - localRemaining));
+                Math.max(0L, topSummary.amount() - localRemaining));
             // Hypixel can leave cancelled orders in Summary.orders as 0-item ghost entries until
             // the price level drains, so externalOrders > 0 with externalItems == 0 is ambiguous:
             // it can be a ghost entry or a live competitor masked by unobserved partial fills on
@@ -157,11 +157,11 @@ final class TrackedOrderStatusEvaluator {
         int ordersAhead = 0;
         int itemsAhead = 0;
         for (var summary : summaries) {
-            if (!isStrictlyBetterThan(type, summary.getPricePerUnit(), price)) {
+            if (!isStrictlyBetterThan(type, summary.pricePerUnit(), price)) {
                 break;
             }
-            ordersAhead += (int) summary.getOrders();
-            itemsAhead += (int) summary.getAmount();
+            ordersAhead += (int) summary.orders();
+            itemsAhead += (int) summary.amount();
         }
         return new BucketState.Undercut(undercutAmount, ordersAhead, itemsAhead);
     }

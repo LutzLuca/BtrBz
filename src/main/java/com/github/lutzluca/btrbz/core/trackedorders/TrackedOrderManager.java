@@ -737,7 +737,7 @@ public class TrackedOrderManager {
         if (summaries == null || summaries.isEmpty()) {
             return false;
         }
-        double marketBest = summaries.getFirst().getPricePerUnit();
+        double marketBest = summaries.getFirst().pricePerUnit();
         return TrackedOrderStatusEvaluator.isAtOrBetterThan(order.type, marketBest, order.pricePerUnit);
     }
 

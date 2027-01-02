@@ -1,22 +1,20 @@
 package com.github.lutzluca.btrbz.data.npc;
 
-import com.github.lutzluca.btrbz.data.BoundedHttpStreams;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.BodyPolicy;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ScheduledExecutorService;
+import org.jspecify.annotations.Nullable;
 
 /** Streams and parses Hypixel /v2/resources/skyblock/items with bounded gzip decoding. */
 public final class HypixelItemsClient {
@@ -28,16 +26,25 @@ public final class HypixelItemsClient {
 
     private HypixelItemsClient() {}
 
-    public static NpcItemCatalog fetch(HttpClient client, URI uri, Instant fetchedAt) throws IOException {
+    public static NpcItemCatalog fetch(BoundedHttpClient client, URI uri, Instant fetchedAt) throws IOException {
         return fetch(client, uri, fetchedAt, BODY_READ_TIMEOUT, null);
     }
 
+    public static NpcItemCatalog fetch(
+        BoundedHttpClient client,
+        URI uri,
+        Instant fetchedAt,
+        @Nullable RequestHandle handle
+    ) throws IOException {
+        return fetch(client, uri, fetchedAt, BODY_READ_TIMEOUT, handle);
+    }
+
     static NpcItemCatalog fetch(
-        HttpClient client,
+        BoundedHttpClient client,
         URI uri,
         Instant fetchedAt,
         Duration bodyReadTimeout,
-        ScheduledExecutorService timeoutScheduler
+        @Nullable RequestHandle handle
     ) throws IOException {
         var request = HttpRequest.newBuilder(uri)
             .timeout(REQUEST_TIMEOUT)
@@ -46,36 +53,8 @@ public final class HypixelItemsClient {
             .header("User-Agent", "BtrBz npc-items updater")
             .GET()
             .build();
-        try {
-            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (var rawBody = response.body()) {
-                if (response.statusCode() != 200) {
-                    throw new IOException("Hypixel items request failed with HTTP " + response.statusCode());
-                }
-                try (
-                    var deadline = timeoutScheduler != null
-                        ? BoundedHttpStreams.armBodyDeadline(rawBody, bodyReadTimeout, timeoutScheduler)
-                        : BoundedHttpStreams.armBodyDeadline(rawBody, bodyReadTimeout);
-                    var stream = BoundedHttpStreams.openBounded(rawBody, response.headers(), MAX_RESPONSE_BYTES);
-                    var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
-                ) {
-                    try {
-                        return parseStream(reader, fetchedAt);
-                    } catch (IOException | RuntimeException err) {
-                        if (deadline.timedOut()) {
-                            throw new IOException(
-                                "Timed out reading Hypixel SkyBlock items response body after "
-                                    + deadline.timeoutMs() + " ms",
-                                err);
-                        }
-                        throw err;
-                    }
-                }
-            }
-        } catch (InterruptedException err) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while fetching Hypixel SkyBlock items", err);
-        }
+        var policy = BodyPolicy.bodyTimeout(MAX_RESPONSE_BYTES, bodyReadTimeout, true);
+        return client.getJson(request, policy, handle, reader -> parseStream(reader, fetchedAt));
     }
 
     public static NpcItemCatalog parseStream(JsonReader reader, Instant fetchedAt) throws IOException {
@@ -146,7 +125,7 @@ public final class HypixelItemsClient {
         reader.endArray();
     }
 
-    private static NpcItemMetadata parseItemObject(JsonReader reader) throws IOException {
+    private static @Nullable NpcItemMetadata parseItemObject(JsonReader reader) throws IOException {
         String id = null;
         String name = null;
         Double npcSellPrice = null;
@@ -225,7 +204,7 @@ public final class HypixelItemsClient {
         return new MuseumFields(category, sets.isEmpty() ? Set.of() : Set.copyOf(sets));
     }
 
-    private static String readNullableString(JsonReader reader) throws IOException {
+    private static @Nullable String readNullableString(JsonReader reader) throws IOException {
         if (reader.peek() == JsonToken.STRING) {
             return reader.nextString();
         }
@@ -233,5 +212,5 @@ public final class HypixelItemsClient {
         return null;
     }
 
-    private record MuseumFields(String category, Set<String> armorSets) {}
+    private record MuseumFields(@Nullable String category, Set<String> armorSets) {}
 }

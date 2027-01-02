@@ -1,12 +1,10 @@
 package com.github.lutzluca.btrbz.data;
 
-import com.google.gson.Gson;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -124,8 +122,7 @@ class DepthQuoteTest {
     }
 
     private static LiveProductSnapshot snapshot(String json) {
-        var reply = new Gson().fromJson(json, SkyBlockBazaarReply.class);
-        return BazaarData.MarketSnapshot.fromProducts(reply.getProducts(), Instant.EPOCH)
+        return BazaarTestFixtures.snapshotFromJson(json, Instant.EPOCH)
             .liveProduct(DIAMOND)
             .orElseThrow();
     }

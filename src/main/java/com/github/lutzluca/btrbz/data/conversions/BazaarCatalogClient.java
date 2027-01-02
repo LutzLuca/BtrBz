@@ -1,20 +1,20 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.BodyPolicy;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient.RequestHandle;
 import com.github.lutzluca.btrbz.data.BoundedHttpStreams;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** Fetches and streams the active Hypixel Bazaar product catalog with bounded gzip decoding. */
 final class BazaarCatalogClient {
@@ -23,44 +23,23 @@ final class BazaarCatalogClient {
     private static final Duration JSON_REQUEST_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration JSON_BODY_TIMEOUT = Duration.ofSeconds(20);
     private static final long MAX_JSON_RESPONSE_BYTES = 32L * 1024 * 1024;
+    private static final BodyPolicy CATALOG_BODY_POLICY = BodyPolicy.bodyTimeout(
+        MAX_JSON_RESPONSE_BYTES, JSON_BODY_TIMEOUT, true);
 
     private BazaarCatalogClient() {}
 
-    static BazaarMarketCatalog fetchBazaarCatalog(HttpClient httpClient) throws ConversionRefreshException {
+    static BazaarMarketCatalog fetchBazaarCatalog(
+        BoundedHttpClient httpClient,
+        @Nullable RequestHandle handle
+    ) throws ConversionRefreshException {
         try {
             var req = jsonRequest(HYPIXEL_BAZAAR_URI).GET().build();
-            var resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            try (var rawBody = resp.body()) {
-                if (resp.statusCode() != 200) {
-                    throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
-                }
-                var deadline = BoundedHttpStreams.armBodyDeadline(rawBody, JSON_BODY_TIMEOUT);
-                try (
-                    var stream = openBoundedResponseStream(rawBody, resp.headers(), MAX_JSON_RESPONSE_BYTES);
-                    var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
-                ) {
-                    var catalog = parseBazaarCatalogStream(reader);
-                    if (catalog.activeProductIds().isEmpty()) {
-                        throw new IOException("Hypixel Bazaar response contained no active products");
-                    }
-                    return catalog;
-                } catch (IOException | RuntimeException err) {
-                    if (deadline.timedOut()) {
-                        throw new IOException(
-                            "Timed out reading Hypixel Bazaar response body after " + deadline.timeoutMs() + " ms",
-                            err);
-                    }
-                    throw err;
-                } finally {
-                    deadline.close();
-                }
+            var catalog = httpClient.getJson(
+                req, CATALOG_BODY_POLICY, handle, BazaarCatalogClient::parseBazaarCatalogStream);
+            if (catalog.activeProductIds().isEmpty()) {
+                throw new IOException("Hypixel Bazaar response contained no active products");
             }
-        } catch (InterruptedException err) {
-            Thread.currentThread().interrupt();
-            throw new ConversionRefreshException(
-                ConversionRefreshException.Phase.HypixelBazaar,
-                "Interrupted while fetching " + HYPIXEL_BAZAAR_URI,
-                err);
+            return catalog;
         } catch (IOException | RuntimeException err) {
             throw new ConversionRefreshException(
                 ConversionRefreshException.Phase.HypixelBazaar, err.getMessage(), err);

@@ -3,13 +3,14 @@ package com.github.lutzluca.btrbz.core.alert;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarData.BazaarProduct;
+import com.github.lutzluca.btrbz.data.BazaarData.OrderSummary;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.google.gson.Gson;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,12 +42,11 @@ public final class AlertPreviewFixtures {
                 return List.of();
             }
         };
-        var reply = new Gson().fromJson("""
-            {"products":{"ENCHANTED_DIAMOND":{
-              "buy_summary":[{"pricePerUnit":1240,"amount":2000,"orders":2}],
-              "sell_summary":[{"pricePerUnit":1230,"amount":1800,"orders":2}]}}}
-            """, SkyBlockBazaarReply.class);
-        data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts()));
+        data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(Map.of(
+            "ENCHANTED_DIAMOND",
+            BazaarProduct.of(
+                List.of(new OrderSummary(1230, 1800, 2)),
+                List.of(new OrderSummary(1240, 2000, 2))))));
 
         var config = new AlertConfig();
         var manager = new AlertManager(data, () -> config, () -> {}, _ -> {});

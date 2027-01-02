@@ -72,6 +72,7 @@ import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher;
 import com.github.lutzluca.btrbz.data.BazaarMessageDispatcher.BazaarMessage;
 import com.github.lutzluca.btrbz.data.BazaarPoller;
+import com.github.lutzluca.btrbz.data.BoundedHttpClient;
 import com.github.lutzluca.btrbz.data.ConversionEvent;
 import com.github.lutzluca.btrbz.data.OrderInfoParser;
 import com.github.lutzluca.btrbz.data.OrderModels.OutstandingOrderInfo;
@@ -139,6 +140,7 @@ public class BtrBz implements ClientModInitializer {
     private ProfileConfig profileConfig;
     private ProfileTracker profileTracker;
     private BoosterCookieTracker boosterCookieTracker;
+    private BoundedHttpClient httpClient;
     private NeuRepositoryClient neuRepositoryClient;
     private NeuIndexService neuIndex;
     private BazaarData bazaarData;
@@ -289,15 +291,17 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
         var modConfigDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
-        this.neuRepositoryClient = new NeuRepositoryClient();
+        this.httpClient = new BoundedHttpClient();
+        this.neuRepositoryClient = new NeuRepositoryClient(this.httpClient);
         this.neuIndex = new NeuIndexService(
             modConfigDir,
             this.neuRepositoryClient,
             Minecraft.getInstance()::execute,
             () -> this.runtime != null && this.runtime.isRunning());
-        this.bazaarData = new BazaarData(new ConversionIndexService(this.neuRepositoryClient));
+        this.bazaarData = new BazaarData(new ConversionIndexService(this.neuRepositoryClient, this.httpClient));
         this.npcPricing = new NpcPricingService(
             modConfigDir,
+            this.httpClient,
             Minecraft.getInstance()::execute,
             () -> this.runtime != null && this.runtime.isRunning());
         this.utcDayTracker = new UtcDayTracker();
@@ -338,7 +342,8 @@ public class BtrBz implements ClientModInitializer {
                     "Bazaar API requests are still failing after five minutes, retrying automatically."),
             () -> this
                 .warnBazaarUnavailable(
-                    "Bazaar API data still has not advanced after five minutes, retrying automatically."));
+                    "Bazaar API data still has not advanced after five minutes, retrying automatically."),
+            this.httpClient);
         var flipProductContext = new FlipProductContext();
         this.flipSubmissionTracker = new FlipSubmissionTracker();
 
@@ -601,12 +606,13 @@ public class BtrBz implements ClientModInitializer {
             this.runtime.deactivate();
             configStore.save();
             configStore.flushSync();
-            this.bazaarPoller.close();
-            this.bazaarData.close();
-            this.coflnetClient.close();
-            this.npcPricing.close();
-            this.neuIndex.close();
-            this.neuRepositoryClient.close();
+            closeQuietly("bazaarPoller", this.bazaarPoller);
+            closeQuietly("bazaarData", this.bazaarData);
+            closeQuietly("coflnetClient", this.coflnetClient);
+            closeQuietly("npcPricing", this.npcPricing);
+            closeQuietly("neuIndex", this.neuIndex);
+            closeQuietly("neuRepositoryClient", this.neuRepositoryClient);
+            closeQuietly("httpClient", this.httpClient);
         });
         ClientPlayConnectionEvents.DISCONNECT.register(
             (handler, client) -> this.scheduleDisconnectCleanup(client, configStore));
@@ -1122,6 +1128,17 @@ public class BtrBz implements ClientModInitializer {
                         + "Run /btrbz data status for details.",
                     Level.Warn);
             }
+        }
+    }
+
+    private static void closeQuietly(String name, @Nullable AutoCloseable resource) {
+        if (resource == null) {
+            return;
+        }
+        try {
+            resource.close();
+        } catch (Exception err) {
+            log.warn("Failed to close {} during client shutdown", name, err);
         }
     }
 }

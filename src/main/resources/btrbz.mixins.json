@@ -12,8 +12,7 @@
         "SlotItemProjectionMixin",
         "SlotClickHookMixin",
         "MinecraftClientMixin",
-        "ContainerEventHandlerMixin",
-        "SkyBlockBazaarReplyAccessor"
+        "ContainerEventHandlerMixin"
     ],
     "injectors": {
         "defaultRequire": 1

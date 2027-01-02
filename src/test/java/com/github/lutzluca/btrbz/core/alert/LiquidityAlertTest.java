@@ -5,11 +5,10 @@ import com.github.lutzluca.btrbz.core.alert.AlertType.PriceSource;
 import com.github.lutzluca.btrbz.core.alert.LiquidityEvaluation.Level;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.LiquiditySide;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.BazaarTestFixtures;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
-import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
-import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -125,7 +124,6 @@ class LiquidityAlertTest {
     }
 
     private static void publish(BazaarData data, String products) {
-        var reply = new Gson().fromJson("{\"products\":" + products + "}", SkyBlockBazaarReply.class);
-        data.publishSnapshot(BazaarData.MarketSnapshot.fromProducts(reply.getProducts()));
+        data.publishSnapshot(BazaarTestFixtures.snapshotFromJson("{\"products\":" + products + "}"));
     }
 }
