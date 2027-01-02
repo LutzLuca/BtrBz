@@ -56,6 +56,37 @@ class ProductInformationMatchingTest {
         Assertions.assertEquals(MenuEntry.Skip, ProductInfoMatching.menuEntry(navigation, null));
         Assertions.assertEquals(MenuEntry.Other, ProductInfoMatching.menuEntry(details, null));
         Assertions.assertEquals(MenuEntry.Other, ProductInfoMatching.menuEntry(details, BazaarMenuType.Settings));
+
+        var singleProduct = List.<Component>of(Component.literal("1 product"),
+            Component.literal("§eClick to view product!"));
+        var conflicting = List.<Component>of(Component.literal("§eClick to view product!"),
+            Component.literal("§eClick to view products!"));
+        for (var menuType : List.of(BazaarMenuType.Main, BazaarMenuType.ItemGroup)) {
+            Assertions.assertTrue(ProductInfoMatching.isSingleProductMenuEntry(singleProduct, menuType));
+            Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(navigation, menuType));
+            Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(conflicting, menuType));
+            Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(details, menuType));
+            Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(List.of(), menuType));
+        }
+        Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(singleProduct, null));
+        Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(singleProduct, BazaarMenuType.Item));
+        Assertions.assertFalse(ProductInfoMatching.isSingleProductMenuEntry(singleProduct, BazaarMenuType.Orders));
+    }
+
+    @Test
+    void matchesTrailingArabicTierOnlyWhenSingleProductFallbackIsEnabled() {
+        var execute = new IndexedProduct("ENCHANTMENT_EXECUTE_6", "§9Execute VI");
+        var scuba = new IndexedProduct("ENCHANTMENT_SCUBA_2", "§fScuba 2");
+
+        Assertions.assertTrue(ProductInfoMatching.matchesDisplayedName("§dExecute 6", execute, true, true));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("§dExecute 6", execute, true, false));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("Execute 5", execute, true, true));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("execute 6", execute, true, true));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("Reopen: Execute 6", execute, true, true));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("Execute 11", execute, true, true));
+        Assertions.assertFalse(ProductInfoMatching.matchesDisplayedName("Growth 6-7", execute, true, true));
+        Assertions.assertTrue(ProductInfoMatching.matchesDisplayedName("Scuba 2", scuba, true, false));
+        Assertions.assertTrue(ProductInfoMatching.matchesDisplayedName("Scuba 2", scuba, true, true));
     }
 
     @Test
