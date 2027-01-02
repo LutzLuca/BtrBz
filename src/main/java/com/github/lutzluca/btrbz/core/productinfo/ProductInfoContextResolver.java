@@ -49,7 +49,13 @@ final class ProductInfoContextResolver {
                 return null;
             }
             if (entry == ProductInfoMatching.MenuEntry.DirectProduct) {
-                return this.resolveStack(stack, this.bazaarData.resolveMenuProduct(stack), requireMatchingName);
+                boolean singleProductEntry = ProductInfoMatching.isSingleProductMenuEntry(
+                    item.lore(), menu.bazaarMenu());
+                return this.resolveStack(
+                    stack,
+                    this.bazaarData.resolveMenuProduct(stack),
+                    requireMatchingName,
+                    singleProductEntry);
             }
 
             var title = menu.title();
@@ -305,8 +311,23 @@ final class ProductInfoContextResolver {
         ProductIdentity product,
         boolean requireMatchingName
     ) {
-        return this.matchesName(stack.getHoverName().getString(), stack, product, requireMatchingName)
-            ? new ResolvedProduct(product, stackQuantity(stack, product)) : null;
+        return this.resolveStack(stack, product, requireMatchingName, false);
+    }
+
+    private @Nullable ResolvedProduct resolveStack(
+        ItemStack stack,
+        ProductIdentity product,
+        boolean requireMatchingName,
+        boolean allowBazaarSingleProductArabicTier
+    ) {
+        return this.matchesName(
+            stack.getHoverName().getString(),
+            stack,
+            product,
+            requireMatchingName,
+            allowBazaarSingleProductArabicTier)
+                ? new ResolvedProduct(product, stackQuantity(stack, product))
+                : null;
     }
 
     private ResolvedProduct resolveOrder(MenuItem item) {
@@ -396,12 +417,25 @@ final class ProductInfoContextResolver {
     }
 
     private boolean matchesName(String name, ItemStack stack, ProductIdentity product, boolean requireMatchingName) {
+        return this.matchesName(name, stack, product, requireMatchingName, false);
+    }
+
+    private boolean matchesName(
+        String name,
+        ItemStack stack,
+        ProductIdentity product,
+        boolean requireMatchingName,
+        boolean allowBazaarSingleProductArabicTier
+    ) {
         if (!requireMatchingName) {
             return true;
         }
         var indexed = this.bazaarData.resolveIndexedProduct(product).orElse(null);
-        return indexed != null && ProductInfoMatching.matchesDisplayedName(name, indexed,
-            isIdentifiedEnchantmentBook(stack, indexed.productId()));
+        return indexed != null && ProductInfoMatching.matchesDisplayedName(
+            name,
+            indexed,
+            isIdentifiedEnchantmentBook(stack, indexed.productId()),
+            allowBazaarSingleProductArabicTier);
     }
 
     private static boolean isIdentifiedEnchantmentBook(ItemStack stack, String productId) {

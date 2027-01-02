@@ -5,6 +5,7 @@ import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionStatus;
 import com.github.lutzluca.btrbz.utils.GameUtils;
+import com.github.lutzluca.btrbz.utils.Utils;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -169,9 +170,55 @@ public class BazaarData implements AutoCloseable {
         if (product.bazaarProductId().isPresent() || GameUtils.customDataId(stack).isPresent()) {
             return product;
         }
-        return this.conversionIndexService.currentIndex().uniqueProductByName(product.strippedName())
+        var index = this.conversionIndexService.currentIndex();
+        var exact = index.uniqueProductByName(product.strippedName());
+        if (exact.isPresent()) {
+            return ProductIdentity.fromIndex(exact.get());
+        }
+        if (!hasSingleProductMenuLore(stack)) {
+            return product;
+        }
+        return trailingArabicToRoman(product.strippedName())
+            .flatMap(index::uniqueProductByName)
             .map(ProductIdentity::fromIndex)
             .orElse(product);
+    }
+
+    private static boolean hasSingleProductMenuLore(ItemStack stack) {
+        boolean singleProduct = false;
+        for (var line : GameUtils.getLoreComponents(stack)) {
+            var cleaned = Utils.cleanDisplayName(line.getString());
+            if ("Click to view products!".equals(cleaned)) {
+                return false;
+            }
+            if ("Click to view product!".equals(cleaned)) {
+                singleProduct = true;
+            }
+        }
+        return singleProduct;
+    }
+
+    public static Optional<String> trailingArabicToRoman(String displayName) {
+        var cleaned = Utils.cleanDisplayName(displayName);
+        int space = cleaned.lastIndexOf(' ');
+        if (space <= 0 || space == cleaned.length() - 1) {
+            return Optional.empty();
+        }
+
+        String roman = switch (cleaned.substring(space + 1)) {
+            case "1" -> "I";
+            case "2" -> "II";
+            case "3" -> "III";
+            case "4" -> "IV";
+            case "5" -> "V";
+            case "6" -> "VI";
+            case "7" -> "VII";
+            case "8" -> "VIII";
+            case "9" -> "IX";
+            case "10" -> "X";
+            default -> null;
+        };
+        return roman == null ? Optional.empty() : Optional.of(cleaned.substring(0, space + 1) + roman);
     }
 
     public ProductIdentity resolveProduct(@Nullable String rawProductId, String displayName) {

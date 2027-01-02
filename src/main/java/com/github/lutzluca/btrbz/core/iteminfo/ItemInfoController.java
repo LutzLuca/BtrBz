@@ -172,12 +172,12 @@ public final class ItemInfoController implements AutoCloseable {
         if (stack.isEmpty()) {
             return false;
         }
-        var product = this.market.resolveProduct(stack);
-        if (!this.isKnownProduct(product)) {
-            var orderName = orderTitleProductName(stack.getHoverName().getString());
-            if (orderName.isPresent()) {
-                product = this.market.resolveProduct(stack, orderName.orElseThrow());
-            }
+        var menuType = GameUtils.isPlayerInventorySlot(slot)
+            ? null
+            : ScreenTracker.get().getCurrInfo().getMenuType().orElse(null);
+        var product = this.resolveHoveredProduct(stack, menuType);
+        if (product == null) {
+            return false;
         }
         if (this.isKnownProduct(product)) {
             return this.openTarget(parent, ItemInfoTarget.fromBazaar(product), "", ItemInfoScreen.Tab.OrderBook);
@@ -198,6 +198,37 @@ public final class ItemInfoController implements AutoCloseable {
     private boolean isKnownProduct(ProductIdentity product) {
         return this.market.resolveIndexedProduct(product).isPresent()
             || this.market.liveProduct(product).isPresent();
+    }
+
+    @Nullable
+    ProductIdentity resolveHoveredProduct(ItemStack stack, @Nullable BazaarMenuType menuType) {
+        if (menuType == BazaarMenuType.Main || menuType == BazaarMenuType.ItemGroup) {
+            boolean directListing = false;
+            for (var line : GameUtils.getLoreComponents(stack)) {
+                var text = Utils.cleanDisplayName(line.getString());
+                if ("Click to view products!".equals(text)) {
+                    return null;
+                }
+                if ("Click to view product!".equals(text) || "Click to view details!".equals(text)) {
+                    directListing = true;
+                }
+            }
+            if (directListing) {
+                return this.market.resolveMenuProduct(stack);
+            }
+            if (menuType == BazaarMenuType.Main) {
+                return null;
+            }
+        }
+
+        var product = this.market.resolveProduct(stack);
+        if (!this.isKnownProduct(product)) {
+            var orderName = orderTitleProductName(stack.getHoverName().getString());
+            if (orderName.isPresent()) {
+                product = this.market.resolveProduct(stack, orderName.orElseThrow());
+            }
+        }
+        return product;
     }
 
     static Optional<String> orderTitleProductName(@Nullable String rawTitle) {

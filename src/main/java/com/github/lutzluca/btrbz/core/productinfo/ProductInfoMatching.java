@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.productinfo;
 
+import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.utils.Utils;
@@ -22,8 +23,24 @@ final class ProductInfoMatching {
     }
 
     static boolean matchesDisplayedName(String name, IndexedProduct product, boolean singleEnchantmentBook) {
-        return (singleEnchantmentBook && "Enchanted Book".equals(Utils.cleanDisplayName(name)))
-            || matchesName(name, product);
+        return matchesDisplayedName(name, product, singleEnchantmentBook, false);
+    }
+
+    static boolean matchesDisplayedName(
+        String name,
+        IndexedProduct product,
+        boolean singleEnchantmentBook,
+        boolean allowBazaarSingleProductArabicTier
+    ) {
+        var cleaned = Utils.cleanDisplayName(name);
+        if ((singleEnchantmentBook && "Enchanted Book".equals(cleaned))
+            || cleaned.equals(product.strippedName())) {
+            return true;
+        }
+        return allowBazaarSingleProductArabicTier
+            && BazaarData.trailingArabicToRoman(cleaned)
+                .map(product.strippedName()::equals)
+                .orElse(false);
     }
 
     static boolean isOrderStack(ItemStack stack) {
@@ -150,6 +167,23 @@ final class ProductInfoMatching {
             return MenuEntry.DirectProduct;
         }
         return menuType == BazaarMenuType.Main ? MenuEntry.Skip : MenuEntry.Other;
+    }
+
+    static boolean isSingleProductMenuEntry(List<Component> lore, @Nullable BazaarMenuType menuType) {
+        if (menuType != BazaarMenuType.Main && menuType != BazaarMenuType.ItemGroup) {
+            return false;
+        }
+        var singleProduct = false;
+        for (var line : lore) {
+            var text = Utils.cleanDisplayName(line.getString());
+            if ("Click to view products!".equals(text)) {
+                return false;
+            }
+            if ("Click to view product!".equals(text)) {
+                singleProduct = true;
+            }
+        }
+        return singleProduct;
     }
 
 }
