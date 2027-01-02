@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.data;
 
 import com.github.lutzluca.btrbz.ManualScheduledExecutor;
+import com.github.lutzluca.btrbz.data.BazaarMarketClient.FetchResult;
 import com.github.lutzluca.btrbz.data.BazaarMarketParser.ParsedMarketReply;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipException;
 import org.junit.jupiter.api.Assertions;
@@ -39,10 +41,10 @@ class BazaarMarketClientTest {
                 shared, false, uri(server), Duration.ofSeconds(10), Duration.ofSeconds(10),
                 1024 * 1024, released::countDown)
         ) {
-            var result = client.fetch();
+            var result = client.fetch(null);
             try (var socket = server.accept()) {
                 readRequest(socket);
-                Assertions.assertThrows(RejectedExecutionException.class, client::fetch);
+                Assertions.assertThrows(RejectedExecutionException.class, () -> client.fetch(null));
                 socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n"
                     + "Connection: close\r\n\r\n{").getBytes(StandardCharsets.US_ASCII));
                 socket.getOutputStream().flush();
@@ -54,13 +56,14 @@ class BazaarMarketClientTest {
             }
             Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
 
-            var recovered = client.fetch();
+            var recovered = client.fetch(null);
             try (var socket = server.accept()) {
                 readRequest(socket);
                 respondValid(socket);
-                var parsed = recovered.get(2, TimeUnit.SECONDS);
-                Assertions.assertTrue(parsed.snapshot().available());
-                Assertions.assertEquals(1_700_000_000_000L, parsed.lastUpdated());
+                var fetchResult = recovered.get(2, TimeUnit.SECONDS);
+                var modified = Assertions.assertInstanceOf(FetchResult.Modified.class, fetchResult);
+                Assertions.assertTrue(modified.reply().snapshot().available());
+                Assertions.assertEquals(1_700_000_000_000L, modified.reply().lastUpdated());
             }
         }
     }
@@ -85,7 +88,7 @@ class BazaarMarketClientTest {
                     poller.close();
                     assertClosed(socket);
                     Assertions.assertTrue(scheduler.awaitTermination(3, TimeUnit.SECONDS));
-                    Assertions.assertThrows(RejectedExecutionException.class, client::fetch);
+                    Assertions.assertThrows(RejectedExecutionException.class, () -> client.fetch(null));
                     Assertions.assertFalse(shared.isClosed(),
                         "Closing BazaarPoller must not shut down an injected shared BoundedHttpClient");
                 }
@@ -119,16 +122,18 @@ class BazaarMarketClientTest {
                     }
                 });
             try {
-                var first = client.fetch();
+                var first = client.fetch(null);
                 try (var socket = server.accept()) {
                     readRequest(socket);
                     respondValid(socket);
-                    Assertions.assertTrue(first.get(2, TimeUnit.SECONDS).snapshot().available());
+                    var modified = Assertions.assertInstanceOf(
+                        FetchResult.Modified.class, first.get(2, TimeUnit.SECONDS));
+                    Assertions.assertTrue(modified.reply().snapshot().available());
                 }
 
                 // Worker is held inside onSlotReleased after clearing activeFlight, so the next request sits queued.
                 Assertions.assertTrue(releaseEntered.await(2, TimeUnit.SECONDS));
-                var queued = client.fetch();
+                var queued = client.fetch(null);
                 client.close();
                 holdWorkerInRelease.countDown();
 
@@ -152,7 +157,7 @@ class BazaarMarketClientTest {
                 shared, false, uri(server), Duration.ofSeconds(5), Duration.ofSeconds(10),
                 2048, released::countDown)
         ) {
-            var oversized = client.fetch();
+            var oversized = client.fetch(null);
             try (var socket = server.accept()) {
                 readRequest(socket);
                 socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: 200000000\r\n"
@@ -167,7 +172,7 @@ class BazaarMarketClientTest {
             }
             Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
 
-            var malformed = client.fetch();
+            var malformed = client.fetch(null);
             try (var socket = server.accept()) {
                 readRequest(socket);
                 var out = socket.getOutputStream();
@@ -194,7 +199,7 @@ class BazaarMarketClientTest {
     }
 
     @Test
-    void streamsGzippedBazaarResponseIntoImmutableSnapshot() throws Exception {
+    void streamsGzippedBazaarResponseAndExtractsTimingMetadata() throws Exception {
         String body = """
             {"success":true,"lastUpdated":1700000000123,"products":{"ENCHANTED_DIAMOND":{
                 "sell_summary":[{"pricePerUnit":1234.5,"amount":100,"orders":3}],
@@ -210,6 +215,92 @@ class BazaarMarketClientTest {
             compressed = baos.toByteArray();
         }
 
+        var monoClock = new AtomicLong(5_000L);
+        try (
+            var server = server();
+            var shared = new BoundedHttpClient();
+            var client = new BazaarMarketClient(
+                shared, false, uri(server), Duration.ofSeconds(5), Duration.ofSeconds(10),
+                1024 * 1024, monoClock::get, () -> {})
+        ) {
+            CompletableFuture<FetchResult> future = client.fetch(null);
+            try (var socket = server.accept()) {
+                String requestHeaders = readRequest(socket);
+                Assertions.assertFalse(requestHeaders.contains("If-Modified-Since:"));
+                monoClock.set(5_040L);
+                var out = socket.getOutputStream();
+                String headers = String.join(
+                    "\r\n",
+                    "HTTP/1.1 200 OK",
+                    "Date: Tue, 14 Nov 2023 22:13:20 GMT",
+                    "Last-Modified: Tue, 14 Nov 2023 22:13:20 GMT",
+                    "Age: 0",
+                    "Content-Encoding: gzip",
+                    "Content-Length: " + compressed.length,
+                    "Connection: close",
+                    "",
+                    "");
+                out.write(headers.getBytes(StandardCharsets.US_ASCII));
+                out.write(compressed);
+                out.flush();
+            }
+            var modified = Assertions.assertInstanceOf(FetchResult.Modified.class, future.get(2, TimeUnit.SECONDS));
+            ParsedMarketReply reply = modified.reply();
+            Assertions.assertEquals(1_700_000_000_123L, reply.lastUpdated());
+            var id = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
+            Assertions.assertEquals(1234.5, reply.snapshot().highestBuyOrderPrice(id).orElseThrow());
+            Assertions.assertEquals(1240.0, reply.snapshot().lowestSellOfferPrice(id).orElseThrow());
+
+            var meta = modified.metadata();
+            Assertions.assertEquals("Tue, 14 Nov 2023 22:13:20 GMT", meta.lastModified());
+            Assertions.assertEquals(1_700_000_000_000L, meta.lastModifiedEpochMs());
+            Assertions.assertEquals(1_700_000_000_000L, meta.serverDateEpochMs());
+            Assertions.assertEquals(0L, meta.ageSeconds());
+            Assertions.assertEquals(5_000L, meta.sentAtMonoMs());
+            Assertions.assertEquals(5_040L, meta.headersAtMonoMs());
+        }
+    }
+
+    @Test
+    void conditionalRequestSendsIfModifiedSinceAndBypassesBodyOn304EvenWithGzipAndContentLength() throws Exception {
+        String validator = "Tue, 14 Nov 2023 22:13:20 GMT";
+        try (
+            var server = server();
+            var shared = new BoundedHttpClient();
+            // Tiny max-bytes cap proves 304 never inspects representation Content-Length or opens gzip.
+            var client = new BazaarMarketClient(
+                shared, false, uri(server), Duration.ofSeconds(5), Duration.ofSeconds(10),
+                128, () -> {})
+        ) {
+            var future = client.fetch(validator);
+            try (var socket = server.accept()) {
+                String requestHeaders = readRequest(socket);
+                Assertions.assertTrue(requestHeaders.contains("If-Modified-Since: " + validator));
+                String headers = String.join(
+                    "\r\n",
+                    "HTTP/1.1 304 Not Modified",
+                    "Date: Tue, 14 Nov 2023 22:13:35 GMT",
+                    "Last-Modified: " + validator,
+                    "Age: 15",
+                    "Content-Encoding: gzip",
+                    "Content-Length: 507959",
+                    "Connection: close",
+                    "",
+                    "");
+                socket.getOutputStream().write(headers.getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
+            }
+            var notModified = Assertions.assertInstanceOf(
+                FetchResult.NotModified.class, future.get(2, TimeUnit.SECONDS));
+            Assertions.assertEquals(validator, notModified.metadata().lastModified());
+            Assertions.assertEquals(1_700_000_000_000L, notModified.metadata().lastModifiedEpochMs());
+            Assertions.assertEquals(1_700_000_015_000L, notModified.metadata().serverDateEpochMs());
+            Assertions.assertEquals(15L, notModified.metadata().ageSeconds());
+        }
+    }
+
+    @Test
+    void invalidLastModifiedAndDateHeadersAreIgnoredGracefully() throws Exception {
         try (
             var server = server();
             var shared = new BoundedHttpClient();
@@ -217,20 +308,33 @@ class BazaarMarketClientTest {
                 shared, false, uri(server), Duration.ofSeconds(5), Duration.ofSeconds(10),
                 1024 * 1024, () -> {})
         ) {
-            CompletableFuture<ParsedMarketReply> future = client.fetch();
+            var future = client.fetch(null);
             try (var socket = server.accept()) {
                 readRequest(socket);
-                var out = socket.getOutputStream();
-                out.write(("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: " + compressed.length
-                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-                out.write(compressed);
-                out.flush();
+                String body = """
+                    {"success":true,"lastUpdated":1700000000000,"products":{"TEST":{
+                        "sell_summary":[{"pricePerUnit":100,"amount":100,"orders":2}],
+                        "buy_summary":[{"pricePerUnit":120,"amount":100,"orders":2}]
+                    }}}
+                    """;
+                String response = String.join(
+                    "\r\n",
+                    "HTTP/1.1 200 OK",
+                    "Date: not-a-date",
+                    "Last-Modified: garbage",
+                    "Age: -5",
+                    "Content-Length: " + body.length(),
+                    "Connection: close",
+                    "",
+                    body);
+                socket.getOutputStream().write(response.getBytes(StandardCharsets.US_ASCII));
+                socket.getOutputStream().flush();
             }
-            ParsedMarketReply reply = future.get(2, TimeUnit.SECONDS);
-            Assertions.assertEquals(1_700_000_000_123L, reply.lastUpdated());
-            var id = ProductIdentity.fromRuntime("Enchanted Diamond", "ENCHANTED_DIAMOND", null);
-            Assertions.assertEquals(1234.5, reply.snapshot().highestBuyOrderPrice(id).orElseThrow());
-            Assertions.assertEquals(1240.0, reply.snapshot().lowestSellOfferPrice(id).orElseThrow());
+            var modified = Assertions.assertInstanceOf(FetchResult.Modified.class, future.get(2, TimeUnit.SECONDS));
+            Assertions.assertNull(modified.metadata().lastModified());
+            Assertions.assertNull(modified.metadata().lastModifiedEpochMs());
+            Assertions.assertNull(modified.metadata().serverDateEpochMs());
+            Assertions.assertNull(modified.metadata().ageSeconds());
         }
     }
 
@@ -244,7 +348,7 @@ class BazaarMarketClientTest {
         return URI.create("http://127.0.0.1:" + server.getLocalPort() + "/bazaar");
     }
 
-    private static void readRequest(Socket socket) throws IOException {
+    private static String readRequest(Socket socket) throws IOException {
         socket.setSoTimeout(2_000);
         var headers = new StringBuilder();
         while (!headers.toString().endsWith("\r\n\r\n")) {
@@ -254,7 +358,9 @@ class BazaarMarketClientTest {
             }
             headers.append((char) next);
         }
-        Assertions.assertTrue(headers.toString().endsWith("\r\n\r\n"), "Request ended before HTTP headers");
+        String text = headers.toString();
+        Assertions.assertTrue(text.endsWith("\r\n\r\n"), "Request ended before HTTP headers");
+        return text;
     }
 
     private static void respondValid(Socket socket) throws IOException {
