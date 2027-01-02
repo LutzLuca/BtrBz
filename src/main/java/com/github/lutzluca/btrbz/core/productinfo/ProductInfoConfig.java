@@ -17,6 +17,7 @@ public final class ProductInfoConfig {
     public boolean ctrlShiftOnBazaarItems = true;
     public boolean showOutsideBazaar = false;
     public boolean priceTooltipEnabled = true;
+    public boolean npcPriceTooltipEnabled = true;
     public boolean essenceCostEnabled = true;
     public boolean requireMatchingName = true;
     public Site site = Site.SkyblockBz;
@@ -97,6 +98,22 @@ public final class ProductInfoConfig {
             .controller(ConfigUi::createBooleanController);
     }
 
+    public Option.Builder<Boolean> createNpcPriceTooltipOption() {
+        return Option
+            .<Boolean>createBuilder()
+            .name(Component.literal("Show NPC Sell Prices"))
+            .description(ConfigUi.createDescription(() -> ConfigUi.paragraphs(
+                ConfigUi.text(
+                    "Show NPC sell values in item tooltips alongside Bazaar prices across inventories, "
+                        + "Bazaar products, and Museum items."),
+                ConfigUi.note("Hold Shift to scale by stack or menu quantity."))))
+            .binding(
+                true,
+                () -> this.npcPriceTooltipEnabled,
+                value -> this.npcPriceTooltipEnabled = value)
+            .controller(ConfigUi::createBooleanController);
+    }
+
     public Option.Builder<Site> createSiteOption() {
         return Option
             .<Site>createBuilder()
@@ -133,27 +150,50 @@ public final class ProductInfoConfig {
     }
 
     public OptionGroup createGroup() {
+        return this.createGroupWithPresetOptions().group();
+    }
+
+    public GroupWithPresetOptions createGroupWithPresetOptions() {
         var enabledBuilder = this.createEnabledOption();
+        var priceTooltipOption = this.createPriceTooltipOption().build();
+        var npcPriceTooltipOption = this.createNpcPriceTooltipOption().build();
+        var essenceCostOption = this.createEssenceCostOption().build();
         var ctrlShiftGroup = new OptionGrouping(this.createCtrlShiftOption()).addOptions(
             this.createCtrlShiftOnBazaarItemsOption(),
             this.createShowOutsideBazaarOption());
         var rootGroup = new OptionGrouping(enabledBuilder)
             .addOptions(this.createItemClickOption())
             .addSubgroups(ctrlShiftGroup)
-            .addOptions(this.createPriceTooltipOption(), this.createEssenceCostOption(),
+            .addOption(priceTooltipOption)
+            .addOption(npcPriceTooltipOption)
+            .addOption(essenceCostOption)
+            .addOptions(
                 this.createRequireMatchingNameOption(),
                 this.createSiteOption());
+        var builtOptions = rootGroup.build();
+        @SuppressWarnings("unchecked")
+        Option<Boolean> enabledOption = (Option<Boolean>) builtOptions.getFirst();
 
-        return OptionGroup
+        var group = OptionGroup
             .createBuilder()
             .name(Component.literal("Product Information"))
             .description(ConfigUi.createDescription(
                 "View current prices in item tooltips or open a Bazaar product on an external information site.",
                 ConfigImages.ProductInfo))
-            .options(rootGroup.build())
+            .options(builtOptions)
             .collapsed(true)
             .build();
+        return new GroupWithPresetOptions(
+            group, enabledOption, priceTooltipOption, npcPriceTooltipOption, essenceCostOption);
     }
+
+    public record GroupWithPresetOptions(
+        OptionGroup group,
+        Option<Boolean> enabled,
+        Option<Boolean> priceTooltip,
+        Option<Boolean> npcPriceTooltip,
+        Option<Boolean> essenceCost
+    ) {}
 
     public enum Site {
         Coflnet("https://sky.coflnet.com/item/%s?range=day"),

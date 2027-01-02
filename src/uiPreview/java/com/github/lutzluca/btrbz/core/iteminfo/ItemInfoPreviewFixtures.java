@@ -1,6 +1,7 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
 import com.github.lutzluca.btrbz.core.orderbook.OrderBookHintConfig;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager.TrackedOrderSnapshot;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
@@ -13,12 +14,16 @@ import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryQuery;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryResponse;
 import com.github.lutzluca.btrbz.data.coflnet.HistorySource;
+import com.github.lutzluca.btrbz.data.npc.NpcItemCatalog;
+import com.github.lutzluca.btrbz.data.npc.NpcItemMetadata;
 import com.google.gson.Gson;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
 import net.minecraft.client.gui.screens.Screen;
@@ -31,30 +36,46 @@ public final class ItemInfoPreviewFixtures {
     private static final IndexedProduct DIAMOND_BLOCK = new IndexedProduct(
         "ENCHANTED_DIAMOND_BLOCK", "§9Enchanted Diamond Block");
     private static final ProductIdentity PRODUCT = ProductIdentity.fromIndex(DIAMOND_BLOCK);
+    private static final NpcItemCatalog PREVIEW_NPC_CATALOG = new NpcItemCatalog(0L, Instant.EPOCH, Map.of(
+        "ENCHANTED_DIAMOND_BLOCK",
+        new NpcItemMetadata(
+            "ENCHANTED_DIAMOND_BLOCK",
+            "Enchanted Diamond Block",
+            204_800.0,
+            "ORE",
+            "RARE",
+            null,
+            null,
+            Set.of())));
 
     private ItemInfoPreviewFixtures() {}
 
     public static ItemInfoScreen orderBook(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false);
+        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false, false);
+    }
+
+    public static ItemInfoScreen orderBookWithQuote(@Nullable Screen parent) {
+        return create(parent, ItemInfoScreen.Tab.OrderBook, false, false, true);
     }
 
     public static ItemInfoScreen history(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, false, false);
+        return create(parent, ItemInfoScreen.Tab.History, false, false, false);
     }
 
     public static ItemInfoScreen historyWithVolume(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, true, false);
+        return create(parent, ItemInfoScreen.Tab.History, true, false, false);
     }
 
     public static ItemInfoScreen historyWithGaps(@Nullable Screen parent) {
-        return create(parent, ItemInfoScreen.Tab.History, false, true);
+        return create(parent, ItemInfoScreen.Tab.History, false, true, false);
     }
 
     private static ItemInfoScreen create(
         @Nullable Screen parent,
         ItemInfoScreen.Tab tab,
         boolean showVolume,
-        boolean includeGaps
+        boolean includeGaps,
+        boolean showDepthQuote
     ) {
         var market = new BazaarData() {
             @Override
@@ -65,6 +86,11 @@ public final class ItemInfoPreviewFixtures {
             @Override
             public Optional<ItemStack> productStack(IndexedProduct product) {
                 return Optional.of(new ItemStack(Items.DIAMOND_BLOCK));
+            }
+
+            @Override
+            public Optional<IndexedProduct> resolveIndexedProduct(ProductIdentity identity) {
+                return Optional.of(DIAMOND_BLOCK);
             }
 
             @Override
@@ -118,6 +144,7 @@ public final class ItemInfoPreviewFixtures {
         var session = ItemInfoSession.preview(market, PRODUCT, live, HistoryRange.Week, query, response, false, null);
         var config = new ItemInfoConfig();
         config.showVolume = showVolume;
+        config.showDepthQuote = showDepthQuote;
         var hints = new OrderBookHintConfig();
 
         List<TrackedOrderSnapshot> orders = List.of(
@@ -134,7 +161,9 @@ public final class ItemInfoPreviewFixtures {
                 64,
                 0L));
 
-        return new ItemInfoScreen(parent, market, session, config, () -> {}, () -> orders, hints, "", tab);
+        return new ItemInfoScreen(
+            parent, market, () -> PREVIEW_NPC_CATALOG, () -> 0L, () -> ProfileMode.Normal, () -> 0L,
+            session, config, () -> {}, () -> orders, hints, () -> 1.125, "", tab, (_, _) -> {});
     }
 
     private static List<HistoryPoint> samplePoints(Instant start, Instant end, boolean includeGaps) {

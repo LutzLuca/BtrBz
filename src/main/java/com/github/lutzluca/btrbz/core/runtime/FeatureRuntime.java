@@ -39,7 +39,7 @@ public final class FeatureRuntime {
         return this.state != State.Inactive;
     }
 
-    public boolean isActive() {
+    public boolean isMarketActive() {
         return this.state == State.Active;
     }
 
@@ -65,11 +65,11 @@ public final class FeatureRuntime {
     /**
      * Pauses features requiring current market data: quotes, order books, market-derived order
      * statuses, pricing input, protection, and their UI. Unsent automation is cancelled, while
-     * session facts and passive observations/accounting are kept. Inventory-only reopening,
-     * copying remaining amounts, and lore-based filled/expired highlights remain usable.
+     * session facts and passive observations/accounting are kept. Non-Bazaar features such as
+     * NPC pricing, Item Info, instant-buy lore guards, and inventory-only order actions keep working.
      */
     public void hibernate() {
-        if (!this.isActive()) {
+        if (!this.isMarketActive()) {
             return;
         }
         this.state = State.Hibernating;
@@ -89,7 +89,7 @@ public final class FeatureRuntime {
     public void onMarketReply(MarketReply reply) {
         if (this.isHibernating()) {
             this.recover(reply.snapshot());
-        } else if (this.isActive() && reply.advanced()) {
+        } else if (this.isMarketActive() && reply.advanced()) {
             this.market.publishSnapshot(reply.snapshot());
         }
     }

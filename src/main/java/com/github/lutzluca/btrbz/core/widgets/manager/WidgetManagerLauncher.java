@@ -89,10 +89,11 @@ public final class WidgetManagerLauncher {
             border,
             UiTokens.density().controlRadius());
 
-        int iconSize = Math.max(8, Math.min(this.bounds.width(), this.bounds.height()) - 4);
+        int iconSize = 11;
         int iconX = this.bounds.x() + (this.bounds.width() - iconSize) / 2;
         int iconY = this.bounds.y() + (this.bounds.height() - iconSize) / 2;
-        UiIcons.MOD_ICON.draw(graphics, iconX, iconY, iconSize, 0xFFFFFFFF);
+        int iconColor = hovered || this.dragGesture.isDragged() ? colors.accent() : colors.textPrimary();
+        UiIcons.WIDGET_LAYOUT.draw(graphics, iconX, iconY, iconSize, iconColor);
 
         if (hovered) {
             GuiCompat.requestCursor(graphics, CursorTypes.POINTING_HAND);
@@ -103,7 +104,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseClicked(MouseButtonEvent click) {
-        if (!this.features.isActive() || !this.visible
+        if (!this.features.isMarketActive() || !this.visible
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT
             || !this.bounds.contains(click.x(), click.y())) {
             return false;
@@ -116,7 +117,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseDragged(MouseButtonEvent click, WidgetCanvas canvas) {
-        if (!this.features.isActive() || !this.dragGesture.isActive()
+        if (!this.features.isMarketActive() || !this.dragGesture.isActive()
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
@@ -128,7 +129,7 @@ public final class WidgetManagerLauncher {
     }
 
     public boolean mouseReleased(MouseButtonEvent click, WidgetCanvas canvas, Screen screen) {
-        if (!this.features.isActive() || !this.dragGesture.isActive()
+        if (!this.features.isMarketActive() || !this.dragGesture.isActive()
             || click.button() != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }

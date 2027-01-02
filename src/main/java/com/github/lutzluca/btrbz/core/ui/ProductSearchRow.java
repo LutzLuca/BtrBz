@@ -12,10 +12,12 @@ import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /** Shared item icon and styled product name row for search results and summaries. */
@@ -29,6 +31,21 @@ public final class ProductSearchRow extends UiFlow {
         boolean distinguishId,
         @Nullable Runnable select
     ) {
+        this(
+            data.productStack(product),
+            product.formattedName(),
+            distinguishId ? product.productId() : null,
+            width,
+            select);
+    }
+
+    public ProductSearchRow(
+        Optional<ItemStack> icon,
+        String formattedName,
+        @Nullable String secondaryId,
+        int width,
+        @Nullable Runnable select
+    ) {
         super(Axis.HORIZONTAL, UiSizing.fill(100), UiSizing.content());
         this.select = select;
         int padding = select == null ? 0 : 4;
@@ -36,15 +53,14 @@ public final class ProductSearchRow extends UiFlow {
         this.gap(5);
         this.verticalAlignment(UiAlign.Vertical.CENTER);
         this.cursor(select == null ? null : CursorTypes.POINTING_HAND);
-        var name = UiStyles.productName(product.formattedName());
+        var name = UiStyles.productName(formattedName);
 
-        var stack = data.productStack(product);
-        stack.ifPresent(item -> this.child(new UiItem(item, 18)));
+        icon.ifPresent(item -> this.child(new UiItem(item, 18)));
         var text = UiFlow.vertical(UiSizing.expand(100), UiSizing.content()).gap(2);
-        int nameWidth = Math.max(45, width - (stack.isPresent() ? 23 : 0) - padding * 2);
+        int nameWidth = Math.max(45, width - (icon.isPresent() ? 23 : 0) - padding * 2);
         text.child(new UiLabel(name, UiTokens.colors().textPrimary()).maxWidth(nameWidth));
-        if (distinguishId) {
-            text.child(new UiLabel(Component.literal(product.productId()), UiTokens.colors().textMuted())
+        if (secondaryId != null && !secondaryId.isBlank()) {
+            text.child(new UiLabel(Component.literal(secondaryId), UiTokens.colors().textMuted())
                 .maxWidth(nameWidth));
         }
         this.child(text);

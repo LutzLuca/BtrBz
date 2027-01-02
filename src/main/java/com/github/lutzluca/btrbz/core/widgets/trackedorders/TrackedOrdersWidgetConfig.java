@@ -12,15 +12,23 @@ public final class TrackedOrdersWidgetConfig {
         Manual, Newest, Status
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.145, 0.25));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.02, 0.265));
     public int contentWidth = 200;
     public int visibleRows = 5;
     public TrackedLayout layout = TrackedLayout.Standard;
     public TrackedSort sort = TrackedSort.Manual;
+    public boolean abbreviateEnchanted = false;
 
-    public record Snapshot(int contentWidth, int visibleRows, TrackedLayout layout, TrackedSort sort) {
+    public record Snapshot(
+        int contentWidth,
+        int visibleRows,
+        TrackedLayout layout,
+        TrackedSort sort,
+        boolean abbreviateEnchanted
+    ) {
         public static Snapshot of(TrackedOrdersWidgetConfig config) {
-            return new Snapshot(config.contentWidth, config.visibleRows, config.layout, config.sort);
+            return new Snapshot(
+                config.contentWidth, config.visibleRows, config.layout, config.sort, config.abbreviateEnchanted);
         }
     }
 
@@ -29,5 +37,6 @@ public final class TrackedOrdersWidgetConfig {
         current.visibleRows = defaults.visibleRows;
         current.layout = defaults.layout;
         current.sort = defaults.sort;
+        current.abbreviateEnchanted = defaults.abbreviateEnchanted;
     }
 }

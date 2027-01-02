@@ -3,7 +3,10 @@ package com.github.lutzluca.btrbz.data;
 import com.github.lutzluca.btrbz.ManualScheduledExecutor;
 import com.github.lutzluca.btrbz.mixin.SkyBlockBazaarReplyAccessor;
 import com.google.gson.Gson;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -11,6 +14,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.GZIPOutputStream;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -308,6 +312,142 @@ class BoundedBazaarHttpClientTest {
                 Assertions.assertFalse(transport.hasActiveRequest());
             } finally {
                 holdWorkerInRelease.countDown();
+                transport.shutdown();
+            }
+        }
+    }
+
+    @Test
+    void readStreamUtf8HandlesExactLengthGrowthAndSplitMultiByteUtf8() throws IOException {
+        var empty = BoundedBazaarHttpClient.readStreamUtf8(new ByteArrayInputStream(new byte[0]), 4096);
+        Assertions.assertEquals("", empty.body());
+        Assertions.assertEquals(0, empty.byteLength());
+
+        // Multi-byte UTF-8 characters spanning buffer growth and tiny chunk boundaries.
+        String payload = "{\"name\":\"Enchanted \u2726 Diamond \u00a76\u2605\"}".repeat(300);
+        byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+
+        var exact = BoundedBazaarHttpClient.readStreamUtf8(new ByteArrayInputStream(bytes), bytes.length);
+        Assertions.assertEquals(payload, exact.body());
+        Assertions.assertEquals(bytes.length, exact.byteLength());
+
+        var chunkedStream = new InputStream() {
+            private int pos;
+
+            @Override
+            public int read() {
+                return this.pos < bytes.length ? (bytes[this.pos++] & 0xFF) : -1;
+            }
+
+            @Override
+            public int read(byte[] dst, int off, int len) {
+                if (this.pos >= bytes.length) {
+                    return -1;
+                }
+                // Deliberately deliver 3-byte chunks to split multi-byte UTF-8 sequences across reads.
+                int n = Math.min(Math.min(len, 3), bytes.length - this.pos);
+                System.arraycopy(bytes, this.pos, dst, off, n);
+                this.pos += n;
+                return n;
+            }
+        };
+        var grown = BoundedBazaarHttpClient.readStreamUtf8(chunkedStream, 4096);
+        Assertions.assertEquals(payload, grown.body());
+        Assertions.assertEquals(bytes.length, grown.byteLength());
+
+        // Exact maxBytes succeeds, while one byte over fails cleanly.
+        var atLimit = BoundedBazaarHttpClient.readStreamUtf8(new ByteArrayInputStream(bytes), 64, bytes.length);
+        Assertions.assertEquals(bytes.length, atLimit.byteLength());
+        Assertions.assertThrows(IOException.class, () -> BoundedBazaarHttpClient.readStreamUtf8(
+            new ByteArrayInputStream(bytes), 64, bytes.length - 1));
+    }
+
+    @Test
+    void oversizedDeclaredContentLengthAbortsImmediatelyWithoutDraining() throws Exception {
+        try (var server = server()) {
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, new ManualScheduledExecutor(), released::countDown);
+            try {
+                var responseFuture = transport.makeRequest(url(server));
+                try (var socket = server.accept()) {
+                    readRequest(socket);
+                    socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: 200000000\r\n"
+                        + "Connection: close\r\n\r\n{").getBytes(StandardCharsets.US_ASCII));
+                    socket.getOutputStream().flush();
+
+                    var failure = Assertions.assertThrows(ExecutionException.class,
+                        () -> responseFuture.get(2, TimeUnit.SECONDS));
+                    Assertions.assertInstanceOf(IOException.class, failure.getCause());
+                    Assertions.assertTrue(failure.getCause().getMessage().contains("exceeded maximum size"));
+                    assertClosed(socket);
+                }
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+            } finally {
+                transport.shutdown();
+            }
+        }
+    }
+
+    @Test
+    void malformedGzipBodyAbortsBeforeClosingWithoutDrainingRemainingBytes() throws Exception {
+        try (var server = server()) {
+            var released = new CountDownLatch(1);
+            var transport = new BoundedBazaarHttpClient(1_000, 10_000, 10_000,
+                SystemDefaultDnsResolver.INSTANCE, new ManualScheduledExecutor(), released::countDown);
+            try {
+                var responseFuture = transport.makeRequest(url(server));
+                try (var socket = server.accept()) {
+                    readRequest(socket);
+                    var out = socket.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 10000\r\n"
+                        + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    // Valid 10-byte gzip header followed by an invalid deflate block type (bits 11),
+                    // leaving the remaining declared bytes unsent on the open socket.
+                    out.write(new byte[]{0x1F, (byte) 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                        0x07, 0x00, 0x00, 0x00});
+                    out.flush();
+
+                    var failure = Assertions.assertThrows(ExecutionException.class,
+                        () -> responseFuture.get(2, TimeUnit.SECONDS));
+                    Assertions.assertInstanceOf(IOException.class, failure.getCause());
+                    assertClosed(socket);
+                }
+                Assertions.assertTrue(released.await(2, TimeUnit.SECONDS));
+            } finally {
+                transport.shutdown();
+            }
+        }
+    }
+
+    @Test
+    void decodesGzippedUnknownLengthResponseCleanly() throws Exception {
+        String expectedBody = """
+            {"success":true,"products":{"TEST":{"name":"\u00a76Gold \u2726"}}}
+            """.repeat(120);
+        byte[] compressed;
+        try (var baos = new ByteArrayOutputStream(); var gzip = new GZIPOutputStream(baos)) {
+            gzip.write(expectedBody.getBytes(StandardCharsets.UTF_8));
+            gzip.finish();
+            compressed = baos.toByteArray();
+        }
+
+        try (var server = server()) {
+            var transport = new BoundedBazaarHttpClient(1_000, 3_000, 10_000);
+            try {
+                var responseFuture = transport.makeRequest(url(server));
+                try (var socket = server.accept()) {
+                    readRequest(socket);
+                    var out = socket.getOutputStream();
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: " + compressed.length
+                        + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    out.write(compressed);
+                    out.flush();
+                }
+                var response = responseFuture.get(2, TimeUnit.SECONDS);
+                Assertions.assertEquals(200, response.getStatusCode());
+                Assertions.assertEquals(expectedBody, response.getBody());
+            } finally {
                 transport.shutdown();
             }
         }

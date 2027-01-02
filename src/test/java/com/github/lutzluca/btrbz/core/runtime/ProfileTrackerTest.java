@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.runtime;
 
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -138,6 +139,291 @@ class ProfileTrackerTest {
         Assertions.assertEquals(Optional.of(PEAR), this.tracker.status().lastKnownId());
         Assertions.assertEquals(ProfileTracker.Verification.Verified, this.tracker.status().verification());
         Assertions.assertEquals(3, this.notices.size());
+    }
+
+    @Test
+    void detectsIronmanFromTabListAndScoreboardWithoutChatFalseNormalAndHonorsManualOverride() {
+        var tabList = new ArrayList<String>();
+        var scoreboard = new ArrayList<String>();
+        var preference = new ProfileMode.Preference[]{ProfileMode.Preference.Auto};
+        var modeEvents = new ArrayList<ProfileMode>();
+        var modeNotices = new ArrayList<ProfileTracker.Notice>();
+        var modeTracker = new ProfileTracker(
+            () -> true,
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> true,
+            () -> {},
+            modeNotices::add,
+            () -> List.copyOf(tabList),
+            () -> List.copyOf(scoreboard),
+            () -> preference[0],
+            modeEvents::add);
+
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        long rev0 = modeTracker.modeChanges().revision();
+
+        // Hypixel sends "You are playing on profile: Papaya" WITHOUT "(Ironman)" on solo Ironman profiles;
+        // chat alone must never lock the profile to Normal before Tab List is polled.
+        modeTracker.onLocation(Optional.of("miniA"));
+        modeTracker.onMessage("You are playing on profile: Papaya");
+        tabList.addAll(List.of("Area: Private Island", "Profile: Papaya ♲", "Skills: Foraging 1"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Ironman), modeTracker.detectedMode());
+        Assertions.assertTrue(modeTracker.modeChanges().revision() > rev0);
+        Assertions.assertTrue(modeNotices.stream()
+            .anyMatch(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal));
+
+        // Scoreboard omitting Ironman badge must not downgrade Tab List-confirmed Ironman.
+        scoreboard.addAll(List.of("Late Spring 4th", "Purse: 1,234,567"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Manual override takes precedence over detected mode.
+        preference[0] = ProfileMode.Preference.Normal;
+        modeTracker.refreshModePreference();
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+
+        preference[0] = ProfileMode.Preference.Auto;
+        modeTracker.refreshModePreference();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Disconnect clears detected mode back to auto default Normal.
+        modeTracker.onLocation(Optional.empty());
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertTrue(modeTracker.detectedMode().isEmpty());
+
+        // Scoreboard fallback detects Ironman when Tab List lacks the Profile widget, and ordinary
+        // scoreboard frames without the badge do not downgrade it.
+        modeTracker.onLocation(Optional.of("miniB"));
+        tabList.clear();
+        scoreboard.clear();
+        scoreboard.addAll(List.of("♲ Ironman", "Purse: 500"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        scoreboard.clear();
+        scoreboard.addAll(List.of("Purse: 500", "Bits: 50"));
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+
+        // Ironman keeps Booster Cookie buy access while blocking selling and other Bazaar products.
+        Assertions.assertTrue(ProfileMode.Normal.canTradeOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Normal.canBuyOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Normal.canSellOnBazaar("DIAMOND"));
+        Assertions.assertTrue(ProfileMode.Ironman.canTradeOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertTrue(ProfileMode.Ironman.canBuyOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertFalse(ProfileMode.Ironman.canSellOnBazaar("BOOSTER_COOKIE"));
+        Assertions.assertFalse(ProfileMode.Ironman.canTradeOnBazaar("DIAMOND"));
+    }
+
+    @Test
+    void preservesIncomingTabListIronmanAcrossProfileIdChangeAndClearsWhenSwitchingToNormal() {
+        var tabList = new ArrayList<String>();
+        var modeNotices = new ArrayList<ProfileTracker.Notice>();
+        var modeTracker = new ProfileTracker(
+            () -> true,
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> true,
+            () -> {},
+            modeNotices::add,
+            () -> List.copyOf(tabList),
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {});
+
+        // Profile MANGO verified as Normal.
+        modeTracker.onLocation(Optional.of("miniA"));
+        tabList.add("Profile: Mango");
+        modeTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Normal), modeTracker.detectedMode());
+
+        // Switching to Ironman profile PEAR: Tab List detects Ironman BEFORE Profile ID arrives ->
+        // Profile ID must preserve Ironman without resetting to Normal or repeating the notice.
+        modeNotices.clear();
+        modeTracker.onLocation(Optional.of("miniB"));
+        tabList.clear();
+        tabList.add("Profile: Papaya ♲");
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        long noticesBeforeId = modeNotices.stream()
+            .filter(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal).count();
+        Assertions.assertEquals(1L, noticesBeforeId);
+
+        modeTracker.onMessage("Profile ID: " + PEAR);
+        Assertions.assertEquals(ProfileMode.Ironman, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Ironman), modeTracker.detectedMode());
+        long noticesAfterId = modeNotices.stream()
+            .filter(n -> n.action() == ProfileTracker.Notice.Action.SwitchToNormal).count();
+        Assertions.assertEquals(1L, noticesAfterId);
+
+        // Switching back to MANGO: Profile ID arrives BEFORE Tab List updates -> clears old Ironman,
+        // then Tab List confirms Normal.
+        modeTracker.onLocation(Optional.of("miniC"));
+        tabList.clear();
+        modeTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertTrue(modeTracker.detectedMode().isEmpty());
+
+        tabList.add("Profile: Mango");
+        modeTracker.pollProfileMode();
+        Assertions.assertEquals(ProfileMode.Normal, modeTracker.effectiveMode());
+        Assertions.assertEquals(Optional.of(ProfileMode.Normal), modeTracker.detectedMode());
+    }
+
+    @Test
+    void publishesVerifiedScopesAcrossSameModeSwitchesFailedVerificationAndNameDetection() {
+        var tabList = new ArrayList<String>();
+        var scopes = new ArrayList<ProfileConfig.Scope>();
+        var names = new ArrayList<Optional<String>>();
+        var scopedTracker = new ProfileTracker(
+            () -> true,
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> true,
+            () -> {},
+            _ -> {},
+            () -> List.copyOf(tabList),
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {},
+            (scope, name) -> {
+                scopes.add(scope);
+                names.add(name);
+            });
+
+        // Joining SkyBlock starts Unverified until Profile ID arrives.
+        scopedTracker.onLocation(Optional.of("miniA"));
+        Assertions.assertEquals(ProfileConfig.Scope.Unverified.INSTANCE, scopedTracker.activeScope());
+
+        // Normal profile MANGO verified, then Tab List supplies cute name.
+        scopedTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(MANGO), scopedTracker.activeScope());
+        tabList.add("Profile: Mango");
+        scopedTracker.pollProfileMode();
+        Assertions.assertEquals(Optional.of("Mango"), scopedTracker.detectedProfileName());
+        Assertions.assertEquals(Optional.of("Mango"), names.getLast());
+
+        // Same-mode switch (Normal -> Normal) to PEAR passes through Unverified and publishes PEAR.
+        scopedTracker.onLocation(Optional.of("miniB"));
+        Assertions.assertEquals(ProfileConfig.Scope.Unverified.INSTANCE, scopedTracker.activeScope());
+        tabList.clear();
+        tabList.add("Profile: Pear");
+        scopedTracker.onMessage("Profile ID: " + PEAR);
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(PEAR), scopedTracker.activeScope());
+        Assertions.assertEquals(Optional.of("Pear"), scopedTracker.detectedProfileName());
+
+        // Failed verification keeps Scope.Unverified even though lastKnownId is preserved.
+        scopedTracker.onLocation(Optional.of("miniC"));
+        this.advance(300);
+        Assertions.assertEquals(ProfileTracker.Verification.Failed, scopedTracker.status().verification());
+        Assertions.assertEquals(Optional.of(PEAR), scopedTracker.status().lastKnownId());
+        Assertions.assertTrue(scopedTracker.verifiedProfileId().isEmpty());
+        Assertions.assertEquals(ProfileConfig.Scope.Unverified.INSTANCE, scopedTracker.activeScope());
+
+        // Passive identity tracking while BtrBz is disabled:
+        // - Same-server disable preserves Verified so profile-bound settings (like tax) stay editable.
+        // - Server transfer while disabled clears Verified to Unverified without sending /profileid.
+        // - Passive Profile ID chat while disabled verifies the new profile without resetting runtime or notifying.
+        // - Re-enabling while already verified does not send /profileid and polls Ironman mode immediately.
+        boolean[] scopedEnabled = {true};
+        int[] disabledRequests = {0};
+        int[] disabledResets = {0};
+        var disabledNotices = new ArrayList<ProfileTracker.Notice>();
+        var disabledTabLines = new ArrayList<String>();
+        var observedNames = new ArrayList<Optional<String>>();
+        var disabledTracker = new ProfileTracker(
+            () -> scopedEnabled[0],
+            (delay, task) -> this.tasks.add(new Scheduled(this.tick + delay, task)),
+            () -> {
+                disabledRequests[0]++;
+                return true;
+            },
+            () -> disabledResets[0]++,
+            disabledNotices::add,
+            () -> List.copyOf(disabledTabLines),
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {},
+            (_, name) -> observedNames.add(name));
+        disabledTabLines.add("Profile: Mango");
+        disabledTracker.onLocation(Optional.of("miniD"));
+        disabledTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(MANGO), disabledTracker.activeScope());
+        Assertions.assertEquals(Optional.of("Mango"), observedNames.getLast());
+
+        scopedEnabled[0] = false;
+        disabledTracker.refreshEnabled();
+        Assertions.assertEquals(ProfileTracker.Verification.Verified, disabledTracker.status().verification());
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(MANGO), disabledTracker.activeScope());
+
+        // Transferring servers while disabled clears verification to Unverified and sends no /profileid.
+        disabledTabLines.clear();
+        disabledTabLines.add("Profile: Pear ♲");
+        disabledTracker.onLocation(Optional.of("miniE"));
+        this.advance(300);
+        Assertions.assertEquals(0, disabledRequests[0]);
+        Assertions.assertEquals(ProfileTracker.Verification.Disabled, disabledTracker.status().verification());
+        Assertions.assertEquals(ProfileConfig.Scope.Unverified.INSTANCE, disabledTracker.activeScope());
+
+        // Passive Profile ID message while disabled confirms PEAR with its tab name without runtime reset or notices.
+        disabledTracker.onMessage("Profile ID: " + PEAR);
+        Assertions.assertEquals(ProfileTracker.Verification.Verified, disabledTracker.status().verification());
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(PEAR), disabledTracker.activeScope());
+        Assertions.assertEquals(Optional.of("Pear"), observedNames.getLast());
+        Assertions.assertEquals(0, disabledResets[0]);
+        Assertions.assertTrue(disabledNotices.isEmpty());
+
+        // Re-enabling while already passively verified on PEAR must not request /profileid,
+        // and must poll Ironman mode immediately without waiting for the 40-tick timer.
+        scopedEnabled[0] = true;
+        disabledTracker.refreshEnabled();
+        Assertions.assertEquals(ProfileMode.Ironman, disabledTracker.effectiveMode());
+        this.advance(300);
+        Assertions.assertEquals(0, disabledRequests[0]);
+        Assertions.assertEquals(new ProfileConfig.Scope.Verified(PEAR), disabledTracker.activeScope());
+
+        // Leaving SkyBlock returns to OutsideSkyBlock.
+        disabledTracker.onLocation(Optional.empty());
+        Assertions.assertEquals(ProfileConfig.Scope.OutsideSkyBlock.INSTANCE, disabledTracker.activeScope());
+
+        // Leaving SkyBlock returns to OutsideSkyBlock.
+        scopedTracker.onLocation(Optional.empty());
+        Assertions.assertEquals(ProfileConfig.Scope.OutsideSkyBlock.INSTANCE, scopedTracker.activeScope());
+        Assertions.assertTrue(scopes.contains(new ProfileConfig.Scope.Verified(MANGO)));
+        Assertions.assertTrue(scopes.contains(new ProfileConfig.Scope.Verified(PEAR)));
+    }
+
+    @Test
+    void profileChangeBeforeModePollPublishesIncomingTabListNameInsteadOfClearingIt() {
+        var tabLines = new ArrayList<>(List.of("Profile: Mango"));
+        var published = new ArrayList<Optional<String>>();
+        var localTracker = new ProfileTracker(
+            () -> true,
+            (delay, action) -> this.tasks.add(new Scheduled(this.tick + delay, action)),
+            () -> true,
+            () -> {},
+            _ -> {},
+            () -> List.copyOf(tabLines),
+            List::of,
+            () -> ProfileMode.Preference.Auto,
+            _ -> {},
+            (_, name) -> published.add(name));
+
+        localTracker.onLocation(Optional.of("miniA"));
+        localTracker.onMessage("Profile ID: " + MANGO);
+        Assertions.assertEquals(Optional.of("Mango"), published.getLast());
+
+        // Switch profiles: tab list already shows Pear before pollProfileMode() runs on the new server.
+        tabLines.clear();
+        tabLines.add("Profile: Pear");
+        localTracker.onLocation(Optional.of("miniB"));
+        published.clear();
+        localTracker.onMessage("Profile ID: " + PEAR);
+
+        // First scope publication for PEAR must already carry "Pear", not empty/UUID fallback.
+        Assertions.assertFalse(published.isEmpty());
+        Assertions.assertEquals(Optional.of("Pear"), published.getFirst());
     }
 
     private void recordReset() {

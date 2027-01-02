@@ -99,7 +99,7 @@ public final class OrderBookDepthTable extends UiNode {
             ordersWidth, depthWidth, book.mode() == DepthMode.Relative, INSET, COLUMN_GAP);
         int contentWidth = this.stacked ? sideWidth : sideWidth * 2 + SIDE_GAP;
 
-        int rowHeight = font.lineHeight * 2 + 4;
+        int rowHeight = font.lineHeight + 7;
         int headerHeight = font.lineHeight * 2 + 9;
         int maximumViewport = Math.max(rowHeight,
             (this.stacked ? (availableHeight - SIDE_GAP) / 2 : availableHeight) - headerHeight);
@@ -117,9 +117,10 @@ public final class OrderBookDepthTable extends UiNode {
         int sellViewportHeight = WidgetLayoutTokens.listViewportHeight(rowHeight, sellVisibleRows);
 
         boolean hasTotal = columns.hasTotal();
-        this.buy.update(book.buy(), columns, book.maximum(), rowHeight, buyViewportHeight, headerHeight,
+        long depthMaximum = book.mode() == DepthMode.Hidden ? 0L : book.maximum();
+        this.buy.update(book.buy(), columns, depthMaximum, rowHeight, buyViewportHeight, headerHeight,
             true, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
-        this.sell.update(book.sell(), columns, book.maximum(), rowHeight, sellViewportHeight, headerHeight,
+        this.sell.update(book.sell(), columns, depthMaximum, rowHeight, sellViewportHeight, headerHeight,
             true, level -> OrderBookRow.priceTooltip(level, hasTotal), this.actions);
         int buyHeight = headerHeight + buyViewportHeight;
         int sellHeight = headerHeight + sellViewportHeight;
@@ -154,6 +155,15 @@ public final class OrderBookDepthTable extends UiNode {
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
         this.buy.draw(graphics, mouseX, mouseY, partialTick, delta);
+        if (!this.stacked) {
+            int dividerX = this.buy.x() + this.buy.width() + SIDE_GAP / 2;
+            graphics.fill(
+                dividerX,
+                this.y + 2,
+                dividerX + 1,
+                this.y + this.height - 2,
+                OrderBookStyles.dividerColor());
+        }
         this.sell.draw(graphics, mouseX, mouseY, partialTick, delta);
     }
 

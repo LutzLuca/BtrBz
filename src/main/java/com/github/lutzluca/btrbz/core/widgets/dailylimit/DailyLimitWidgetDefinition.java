@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.dailylimit;
 
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetPreview;
@@ -20,7 +21,8 @@ public final class DailyLimitWidgetDefinition {
 
     public static WidgetDefinition<DailyLimitWidgetData.Snapshot, DailyLimitWidgetConfig, Void> create(
         DailyLimitComponent component,
-        Supplier<DailyLimitWidgetConfig> configSupplier
+        Supplier<DailyLimitWidgetConfig> configSupplier,
+        ProfileConfig profileConfig
     ) {
         var config = new WidgetConfigHandle<>(ID,
             configSupplier, DailyLimitWidgetConfig::new,
@@ -36,8 +38,9 @@ public final class DailyLimitWidgetDefinition {
             .preview(() -> new WidgetPreview<>(DailyLimitWidgetData.preview(),
                 WidgetPreviewSessions.container(BazaarMenuType.Main), "default"))
             .viewFactory(DailyLimitWidgetView::new)
-            .settingsPanel(DailyLimitWidgetSettings::create)
+            .settingsPanel(binding -> DailyLimitWidgetSettings.create(binding, profileConfig))
             .minSize(WidgetLayoutTokens.panelWidth(MINIMUM_CONTENT_WIDTH), 30)
+            .collapsible()
             .build();
     }
 

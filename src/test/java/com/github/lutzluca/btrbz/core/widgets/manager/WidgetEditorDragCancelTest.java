@@ -243,6 +243,73 @@ final class WidgetEditorDragCancelTest {
         Assertions.assertEquals(1, closedCount.get());
     }
 
+    @Test
+    void arrowKeysDoNotNudgeWidgetWhileInspectorControlHoldsFocus() {
+        var widget = TestWidgetDefinitions.stub("btrbz:first");
+        var registry = WidgetRegistry.of(widget);
+        var stateStore = WidgetStateStore.isolated(new WidgetsConfig());
+        var initialPlacement = WidgetPlacement.topLeft(0.25, 0.25);
+        stateStore.setPlacement(widget, "default", initialPlacement);
+
+        var editor = new WidgetEditor(registry, stateStore, false, () -> {}, () -> true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var bounds = initialPlacement.resolve(canvas.width(), canvas.height(), 80, 40);
+        editor.open(List.of(widget), Map.of(widget.getId(), "default"), widget.getId());
+        editor.updateCanvasState(
+            canvas,
+            List.of(new WidgetRenderResult(widget, "default", bounds, 80, 40, 1.0)));
+
+        var inspectorHost = editor.inspector().host();
+        var slider = editor.inspector().focusTarget("global.scale");
+        Assertions.assertNotNull(inspectorHost);
+        Assertions.assertNotNull(slider);
+        inspectorHost.focus(slider, true);
+
+        // Up/Down are not consumed by UiSlider, but must NOT nudge the selected widget while focused.
+        Assertions.assertFalse(editor.keyPressed(new KeyEvent(InputConstants.KEY_UP, 0, 0)));
+        Assertions.assertFalse(editor.keyPressed(new KeyEvent(InputConstants.KEY_DOWN, 0, 0)));
+        Assertions.assertEquals(initialPlacement, stateStore.placement(widget, "default"));
+
+        // Focusing an inspector button also blocks arrow-key nudging.
+        var resetPosBtn = editor.inspector().focusTarget("selected.resetPos");
+        Assertions.assertNotNull(resetPosBtn);
+        inspectorHost.focus(resetPosBtn, true);
+        Assertions.assertFalse(editor.keyPressed(new KeyEvent(InputConstants.KEY_RIGHT, 0, 0)));
+        Assertions.assertEquals(initialPlacement, stateStore.placement(widget, "default"));
+
+        // Once focus leaves the inspector, arrow keys nudge the selected widget normally.
+        editor.clearFocus();
+        Assertions.assertTrue(editor.keyPressed(new KeyEvent(InputConstants.KEY_RIGHT, 0, 0)));
+        Assertions.assertNotEquals(initialPlacement, stateStore.placement(widget, "default"));
+    }
+
+    @Test
+    void canvasResizeCancelsActiveWidgetDragAndRestoresPlacement() {
+        var widget = TestWidgetDefinitions.stub("btrbz:first");
+        var registry = WidgetRegistry.of(widget);
+        var stateStore = WidgetStateStore.isolated(new WidgetsConfig());
+        var initialPlacement = WidgetPlacement.topLeft(0.1, 0.2);
+        stateStore.setPlacement(widget, "default", initialPlacement);
+
+        var editor = new WidgetEditor(registry, stateStore, false, () -> {}, () -> true);
+        var canvas = new WidgetCanvas(0, 0, 400, 300);
+        var bounds = initialPlacement.resolve(canvas.width(), canvas.height(), 80, 40);
+        var renderResults = List.of(new WidgetRenderResult(widget, "default", bounds, 80, 40, 1.0));
+        editor.open(List.of(widget), Map.of(widget.getId(), "default"), widget.getId());
+        editor.updateCanvasState(canvas, renderResults);
+
+        Assertions.assertTrue(editor.mouseClicked(leftMouse(bounds.x() + 10, bounds.y() + 10), false));
+        Assertions.assertTrue(editor.mouseDragged(leftMouse(bounds.x() + 90, bounds.y() + 60), 80, 50));
+        Assertions.assertTrue(editor.isDragging());
+        Assertions.assertNotEquals(initialPlacement, stateStore.placement(widget, "default"));
+
+        // Canvas resize cancels the active drag and rolls back to the pre-drag placement.
+        var resizedCanvas = new WidgetCanvas(0, 0, 640, 360);
+        editor.updateCanvasState(resizedCanvas, renderResults);
+        Assertions.assertFalse(editor.isDragging());
+        Assertions.assertEquals(initialPlacement, stateStore.placement(widget, "default"));
+    }
+
     private static MouseButtonEvent leftMouse(double x, double y) {
         return new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
     }

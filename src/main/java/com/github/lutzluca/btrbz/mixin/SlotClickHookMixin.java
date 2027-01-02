@@ -50,6 +50,6 @@ public abstract class SlotClickHookMixin {
             type,
             button,
             SlotInputModifiers.from(Minecraft.getInstance()));
-        return SlotHookRegistry.handleClick(ctx, BtrBz.isActive(), BtrBz::observeAcceptedClick);
+        return SlotHookRegistry.handleClick(ctx, BtrBz.isMarketActive(), BtrBz::observeAcceptedClick);
     }
 }

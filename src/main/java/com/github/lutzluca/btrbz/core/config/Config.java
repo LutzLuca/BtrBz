@@ -15,7 +15,10 @@ import com.github.lutzluca.btrbz.core.productinfo.ProductInfoConfig;
 import com.github.lutzluca.btrbz.core.trackedorders.OrderManagerConfig;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetsConfig;
 import dev.isxander.yacl3.config.v2.api.SerialEntry;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.Nullable;
 
 @Slf4j
 public class Config {
@@ -31,6 +34,19 @@ public class Config {
 
     @SerialEntry
     public boolean alwaysActive;
+
+    @SerialEntry
+    public ProfileDefaults profileDefaults = new ProfileDefaults();
+
+    @SerialEntry
+    public Map<String, ProfileScopedConfig> profiles = new LinkedHashMap<>();
+
+    /** Temporary pre-profile-scoped settings kept available until explicitly removed. */
+    @SerialEntry(nullable = true)
+    public @Nullable ProfileScopedConfig legacyProfile;
+
+    @SerialEntry
+    public boolean legacyPromptDismissed;
 
     @SerialEntry
     public WidgetsConfig widgets = new WidgetsConfig();
@@ -55,9 +71,6 @@ public class Config {
 
     @SerialEntry
     public OrderProtectionConfig orderProtection = new OrderProtectionConfig();
-
-    @SerialEntry
-    public double tax = 1.125;
 
     @SerialEntry
     public AlertConfig alert = new AlertConfig();

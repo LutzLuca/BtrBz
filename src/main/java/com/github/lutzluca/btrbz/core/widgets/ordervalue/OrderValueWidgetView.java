@@ -2,6 +2,7 @@ package com.github.lutzluca.btrbz.core.widgets.ordervalue;
 
 import com.github.lutzluca.btrbz.core.appearance.UiColor;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiDivider;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
@@ -13,17 +14,23 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetView;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
-import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetChrome;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 
 final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snapshot, OrderValueWidgetConfig, Void> {
     private final UiFlow root = UiFlow.vertical(UiSizing.fixed(1), UiSizing.content());
-    private final UiLabel header = new UiLabel(
-        Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
-        UiTokens.colors().textPrimary());
+    private final UiFlow expandedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiFlow collapsedHeader = UiFlow.horizontal(UiSizing.fill(100), UiSizing.content())
+        .verticalAlignment(UiAlign.Vertical.CENTER)
+        .gap(WidgetChrome.COLLAPSE_TOGGLE_GAP);
+    private final UiLabel collapsedTotal = new UiLabel(Component.empty(), UiTokens.colors().money());
 
     private final ValueLine buyLocked = new ValueLine("Buy Orders (Locked)", UiColor.Buy, false);
     private final ValueLine buyItems = new ValueLine("Buy Orders (Items)", UiColor.Buy, false);
@@ -34,9 +41,26 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
     private final UiDivider divider = new UiDivider();
     private final ValueLine total = new ValueLine("Estimated Worth", UiColor.TextPrimary, true);
 
+    private List<UiNode> expandedChildren = List.of();
+    private Runnable onToggleCollapse = () -> {};
+
     OrderValueWidgetView() {
         this.root.gap(4);
         this.divider.margins(UiInsets.both(0, 1));
+
+        this.expandedHeader.child(WidgetChrome.collapseToggle("Bazaar Overview", () -> this.onToggleCollapse.run()));
+        this.expandedHeader.child(new UiLabel(
+            Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+
+        this.collapsedHeader.child(WidgetChrome.expandToggle("Bazaar Overview", () -> this.onToggleCollapse.run()));
+        this.collapsedHeader.child(new UiLabel(
+            Component.literal("Bazaar Overview").withStyle(UiStyles.heading()),
+            UiTokens.colors().textPrimary()));
+        this.collapsedHeader.child(BazaarUi.spacer());
+        this.collapsedHeader.child(this.collapsedTotal);
+        this.total.root.tooltip(WidgetTooltips.wrapped(
+            "Estimated total across locked buy coins, unclaimed filled items and coins, and pending sell offers."));
     }
 
     @Override
@@ -56,11 +80,12 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
         this.sellClaimable.update(data.sellClaimable());
         this.sellPending.update(data.sellPending());
         this.total.update(data.total());
+        this.collapsedTotal.text(Component.literal(number(data.total())).withStyle(UiStyles.money()));
 
         this.root.horizontalSizing(UiSizing.fixed(config.contentWidth));
 
         var children = new ArrayList<UiNode>();
-        children.add(this.header);
+        children.add(this.expandedHeader);
 
         boolean hasBreakdown = false;
         if (config.display == OrderValueWidgetConfig.ValueDisplay.Detailed) {
@@ -87,7 +112,13 @@ final class OrderValueWidgetView implements WidgetView<OrderValueWidgetData.Snap
         }
         children.add(this.total.root);
 
-        this.root.setChildren(children);
+        this.expandedChildren = List.copyOf(children);
+    }
+
+    @Override
+    public void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {
+        this.onToggleCollapse = onToggleCollapse;
+        this.root.setChildren(collapsed ? List.of(this.collapsedHeader) : this.expandedChildren);
     }
 
     private static String number(long value) {

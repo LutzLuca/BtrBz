@@ -1,10 +1,12 @@
 package com.github.lutzluca.btrbz.core.orderprotection;
 
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.Allowed;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.OrderValidator;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.PercentageExceeded;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.SpreadCrossing;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationResult;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.ValidationUnavailable;
+import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager.VisualBadgeState;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.BazaarData.MarketPrices;
 import com.github.lutzluca.btrbz.data.OrderModels.OrderType;
@@ -15,13 +17,29 @@ import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
 import com.github.lutzluca.btrbz.data.conversions.ConversionProductEntry;
 import com.github.lutzluca.btrbz.data.conversions.ProductNameSource;
 import com.google.gson.Gson;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import net.hypixel.api.reply.skyblock.SkyBlockBazaarReply;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class OrderProtectionManagerTest {
+
+    @BeforeAll
+    static void bootstrapItems() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     @Test
     void exemptsOneTickButChecksLargerImprovementsOnBothSides() {
@@ -107,6 +125,48 @@ class OrderProtectionManagerTest {
         config.blockUndercutPercentage = false;
         config.blockUndercutOfOpposing = false;
         Assertions.assertFalse(OrderValidator.validate(order, market, config).validationResult().protect());
+    }
+
+    @Test
+    void separatesSafeBlockedAndOverriddenVisualBadgeStates() {
+        var blocked = new SpreadCrossing(OrderType.Buy, 10.0, 10.0);
+        Assertions.assertEquals(VisualBadgeState.Safe, OrderProtectionManager.badgeState(new Allowed(), false));
+        Assertions.assertEquals(VisualBadgeState.Safe, OrderProtectionManager.badgeState(new Allowed(), true));
+        Assertions.assertEquals(VisualBadgeState.Blocked, OrderProtectionManager.badgeState(blocked, false));
+        Assertions.assertEquals(VisualBadgeState.Overridden, OrderProtectionManager.badgeState(blocked, true));
+    }
+
+    @Test
+    void instantBuySlotCacheHitsOnUnchangedComponentsAndInvalidatesOnLoreOrNameChange() {
+        var manager = new OrderProtectionManager(new BazaarData(), false);
+        var cfg = new OrderProtectionConfig();
+        cfg.enabled = true;
+        cfg.warnInstantBuySpend = true;
+        cfg.instantBuyWarningThreshold = 1_000_000.0;
+
+        var stack = new ItemStack(Holder.direct(Items.GOLD_INGOT));
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal("Buy 64x"));
+        stack.set(DataComponents.LORE, new ItemLore(List.of(Component.literal("Price: 2,500,000 coins"))));
+
+        // Cold miss evaluates and caches the instant-buy spend warning.
+        Assertions.assertTrue(manager.evaluateInstantBuySlot(
+            com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType.InstaBuy, 10, false, stack, cfg, true));
+        Assertions.assertTrue(manager.cachedInstantBuyWarning(stack).isPresent());
+        Assertions.assertTrue(manager.cachedInstantBuyWarning(stack).orElseThrow().protect());
+
+        // Repeated read with identical DataComponents hits cache without re-evaluating.
+        Assertions.assertFalse(manager.evaluateInstantBuySlot(
+            com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType.InstaBuy, 10, false, stack, cfg, true));
+
+        // Updating lore invalidates cache and clears the warning below threshold.
+        stack.set(DataComponents.LORE, new ItemLore(List.of(Component.literal("Price: 500,000 coins"))));
+        Assertions.assertTrue(manager.evaluateInstantBuySlot(
+            com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType.InstaBuy, 10, false, stack, cfg, true));
+        Assertions.assertTrue(manager.cachedInstantBuyWarning(stack).isEmpty());
+
+        // Forced re-evaluation on click bypasses cache even when components are unchanged.
+        Assertions.assertTrue(manager.evaluateInstantBuySlot(
+            com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType.InstaBuy, 10, false, stack, cfg, false));
     }
 
     private static ValidationResult evaluate(

@@ -19,10 +19,13 @@ import com.github.lutzluca.btrbz.core.widgets.WidgetRegistry;
 import com.github.lutzluca.btrbz.core.widgets.config.WidgetStateStore;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetBounds;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetCanvas;
+import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacement;
 import com.github.lutzluca.btrbz.core.widgets.layout.WidgetPlacementDrag;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHostOptions;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetRenderResult;
 import com.github.lutzluca.btrbz.utils.GameUtils;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -74,6 +78,8 @@ public final class WidgetEditor {
     private WidgetCanvas lastCanvas = new WidgetCanvas(0, 0, 1, 1);
     private List<WidgetRenderResult> lastResults = List.of();
     private @Nullable WidgetPlacementDrag activeDrag;
+    private @Nullable WidgetBounds containerGuideBounds;
+    private @Nullable WidgetSnapper.SnapResult activeSnap;
 
     public WidgetEditor(
         WidgetRegistry registry,
@@ -111,6 +117,7 @@ public final class WidgetEditor {
         if (this.activeDrag != null) {
             var drag = this.activeDrag;
             this.activeDrag = null;
+            this.activeSnap = null;
             this.dragGesture.cancel();
             drag.cancel(this.stateStore);
             this.cancelledDragButtons.add(drag.button());
@@ -140,7 +147,14 @@ public final class WidgetEditor {
         return this.inspector;
     }
 
+    public void setContainerGuideBounds(@Nullable WidgetBounds bounds) {
+        this.containerGuideBounds = bounds;
+    }
+
     void updateCanvasState(WidgetCanvas canvas, List<WidgetRenderResult> results) {
+        if (this.activeDrag != null && !this.lastCanvas.equals(canvas)) {
+            this.cancelActiveDrag();
+        }
         this.lastCanvas = canvas;
         this.lastResults = List.copyOf(results);
     }
@@ -254,6 +268,7 @@ public final class WidgetEditor {
             this.cancelActiveDrag();
         }
         this.updateCanvasState(canvas, results);
+        this.drawSnapGuides(graphics, canvas);
 
         if (this.modalInPlace) {
             this.ensureStatusBar();
@@ -339,7 +354,14 @@ public final class WidgetEditor {
 
         if (this.activeDrag != null && this.activeDrag.button() == event.button()) {
             if (this.dragGesture.update(event.x(), event.y())) {
-                this.activeDrag.preview(this.stateStore, event.x(), event.y());
+                var snapped = this.resolveDragSnap(
+                    this.activeDrag, event.x(), event.y(), this.isSnapBypassed(event));
+                this.activeSnap = snapped;
+                if (snapped != null) {
+                    this.activeDrag.previewAt(this.stateStore, snapped.x(), snapped.y());
+                } else {
+                    this.activeDrag.preview(this.stateStore, event.x(), event.y());
+                }
             }
             return true;
         }
@@ -375,12 +397,19 @@ public final class WidgetEditor {
             }
             boolean moved = this.dragGesture.end();
             if (moved) {
-                this.activeDrag.commit(this.stateStore, event.x(), event.y());
+                var snapped = this.resolveDragSnap(
+                    this.activeDrag, event.x(), event.y(), this.isSnapBypassed(event));
+                if (snapped != null) {
+                    this.activeDrag.commitAt(this.stateStore, snapped.x(), snapped.y());
+                } else {
+                    this.activeDrag.commit(this.stateStore, event.x(), event.y());
+                }
                 this.markDirty();
             } else {
                 this.activeDrag.cancel(this.stateStore);
             }
             this.activeDrag = null;
+            this.activeSnap = null;
             return true;
         }
 
@@ -436,10 +465,120 @@ public final class WidgetEditor {
                 || this.modalInPlace;
         }
 
-        return (topBar != null && topBar.keyPressed(event))
+        if ((topBar != null && topBar.keyPressed(event))
             || (this.statusBarHost != null && this.statusBarHost.keyPressed(event))
-            || this.inspector.keyPressed(event)
-            || this.modalInPlace;
+            || this.inspector.keyPressed(event)) {
+            return true;
+        }
+        if (!this.hasFocusedControl(topBar) && this.nudgeSelectedWidget(event)) {
+            return true;
+        }
+        return this.modalInPlace;
+    }
+
+    private boolean hasFocusedControl(@Nullable UiHost<?> topBar) {
+        return (topBar != null && topBar.focused() != null)
+            || (this.statusBarHost != null && this.statusBarHost.focused() != null)
+            || (!this.collapsed && this.inspector.hasFocus());
+    }
+
+    private boolean nudgeSelectedWidget(KeyEvent event) {
+        if (this.selectedWidget == null || this.activeDrag != null) {
+            return false;
+        }
+        int step = event.hasShiftDown() ? 5 : 1;
+        int dx = 0;
+        int dy = 0;
+        switch (event.key()) {
+            case InputConstants.KEY_LEFT -> dx = -step;
+            case InputConstants.KEY_RIGHT -> dx = step;
+            case InputConstants.KEY_UP -> dy = -step;
+            case InputConstants.KEY_DOWN -> dy = step;
+            default -> {
+                return false;
+            }
+        }
+        WidgetRenderResult selectedResult = null;
+        for (var result : this.lastResults) {
+            if (result.definition().getId().equals(this.selectedWidget)
+                && this.canvasVisibleWidgets.contains(this.selectedWidget)
+                && result.placementProfile().equals(this.currentProfile(result.definition()))) {
+                selectedResult = result;
+                break;
+            }
+        }
+        if (selectedResult == null) {
+            return false;
+        }
+        var currentPlacement = this.stateStore.placement(
+            selectedResult.definition(), selectedResult.placementProfile());
+        var resolved = currentPlacement.resolve(
+            this.lastCanvas.width(),
+            this.lastCanvas.height(),
+            selectedResult.bounds().width(),
+            selectedResult.bounds().height());
+        var updated = WidgetPlacement.fromAbsolute(
+            resolved.x() + dx,
+            resolved.y() + dy,
+            this.lastCanvas.width(),
+            this.lastCanvas.height(),
+            resolved.width(),
+            resolved.height());
+        if (!updated.equals(currentPlacement)) {
+            this.stateStore.setPlacement(selectedResult.definition(), selectedResult.placementProfile(), updated);
+            this.markDirty();
+        }
+        return true;
+    }
+
+    private boolean isSnapBypassed(MouseButtonEvent event) {
+        var minecraft = Minecraft.getInstance();
+        return event.hasAltDown() || (minecraft != null && minecraft.hasAltDown());
+    }
+
+    private @Nullable WidgetSnapper.SnapResult resolveDragSnap(
+        WidgetPlacementDrag drag,
+        double mouseX,
+        double mouseY,
+        boolean bypassSnap
+    ) {
+        if (bypassSnap) {
+            return null;
+        }
+        return WidgetSnapper.snap(
+            drag.rawScreenX(mouseX),
+            drag.rawScreenY(mouseY),
+            drag.scaledWidth(),
+            drag.scaledHeight(),
+            this.lastCanvas,
+            this.containerGuideBounds,
+            this.siblingBounds(drag.definition().getId()));
+    }
+
+    private List<WidgetBounds> siblingBounds(WidgetId excludedId) {
+        var siblings = new ArrayList<WidgetBounds>(this.lastResults.size());
+        for (var result : this.lastResults) {
+            var id = result.definition().getId();
+            if (!id.equals(excludedId) && this.canvasVisibleWidgets.contains(id)) {
+                siblings.add(result.bounds());
+            }
+        }
+        return siblings;
+    }
+
+    private void drawSnapGuides(GuiGraphicsExtractor graphics, WidgetCanvas canvas) {
+        if (this.activeDrag == null || this.activeSnap == null) {
+            return;
+        }
+        int guideColor = UiTokens.withAlpha(UiTokens.colors().accent(), 0.72);
+        if (this.activeSnap.guideX() != null) {
+            int gx = this.activeSnap.guideX();
+            graphics.fill(gx, canvas.y(), gx + 1, canvas.y() + canvas.height(), guideColor);
+        }
+        if (this.activeSnap.guideY() != null) {
+            int gy = this.activeSnap.guideY();
+            graphics.fill(canvas.x(), gy, canvas.x() + canvas.width(), gy + 1, guideColor);
+        }
     }
 
     public boolean keyReleased(KeyEvent event) {
@@ -459,6 +598,7 @@ public final class WidgetEditor {
     private void rollbackAndClearDrag() {
         var drag = this.activeDrag;
         this.activeDrag = null;
+        this.activeSnap = null;
         this.dragGesture.cancel();
         if (drag != null) {
             drag.cancel(this.stateStore);
@@ -558,7 +698,7 @@ public final class WidgetEditor {
                 Component.literal("Editing Widgets").withStyle(UiStyles.heading()),
                 UiTokens.colors().textPrimary()));
             this.statusBarHint = new UiLabel(
-                Component.literal("Drag to move, Esc to finish"),
+                Component.literal("Drag to move, Arrows to nudge, Alt free-drag, Esc to finish"),
                 UiTokens.colors().textMuted());
             bar.child(this.statusBarHint);
         }

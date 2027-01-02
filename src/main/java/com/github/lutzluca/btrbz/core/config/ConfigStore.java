@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.alert.ReachedAlert;
 import com.github.lutzluca.btrbz.data.IndexedProduct;
 import dev.isxander.yacl3.config.v2.api.ConfigClassHandler;
 import dev.isxander.yacl3.config.v2.api.serializer.GsonConfigSerializerBuilder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Executor;
@@ -24,6 +25,7 @@ public final class ConfigStore {
 
     private static final long SAVE_DEBOUNCE_MS = 250L;
 
+    private final Path path;
     private final ConfigClassHandler<Config> handler;
     private final boolean debounced;
     private final @Nullable ScheduledExecutorService debounceScheduler;
@@ -32,6 +34,9 @@ public final class ConfigStore {
     private final Object ioLock = new Object();
     private boolean dirty;
     private long scheduledGeneration;
+    private volatile boolean saveBlocked;
+    private volatile String saveBlockedReason = "";
+    private volatile boolean loggedBlockedSave;
     private @Nullable ScheduledFuture<?> pendingSave;
 
     public ConfigStore(Path path) {
@@ -57,6 +62,7 @@ public final class ConfigStore {
         Executor flushExecutor
     ) {
         Objects.requireNonNull(path, "path cannot be null");
+        this.path = path;
         this.debounced = debounceScheduler != null;
         this.debounceScheduler = debounceScheduler;
         this.flushExecutor = Objects.requireNonNull(flushExecutor, "flushExecutor cannot be null");
@@ -88,10 +94,30 @@ public final class ConfigStore {
     public boolean load() {
         boolean loaded;
         synchronized (this.ioLock) {
+            var status = LegacyProfileConfigMigrator.migrateIfNeeded(this.path);
+            boolean migrationFailed = status == LegacyProfileConfigMigrator.MigrationStatus.Failed;
+            this.saveBlocked = migrationFailed;
+            this.saveBlockedReason = migrationFailed ? "legacy migration failed" : "";
+            this.loggedBlockedSave = false;
+            if (migrationFailed) {
+                log.warn(
+                    "Legacy config migration failed for {}; skipping load and disabling saves to preserve settings",
+                    this.path);
+                return false;
+            }
+            boolean existedBeforeLoad = Files.exists(this.path);
             loaded = this.handler.load();
+            if (!loaded && existedBeforeLoad) {
+                this.saveBlocked = true;
+                this.saveBlockedReason = "loading existing config failed";
+            }
         }
         if (loaded) {
             log.info("Successfully loaded config");
+        } else if (this.saveBlocked) {
+            log.warn(
+                "Failed to load existing config at {}; disabling saves to preserve recoverable settings",
+                this.path);
         } else {
             log.warn("Failed to load config");
         }
@@ -99,6 +125,10 @@ public final class ConfigStore {
     }
 
     public void save() {
+        if (this.saveBlocked) {
+            this.warnSaveBlockedOnce();
+            return;
+        }
         if (!this.debounced || this.debounceScheduler == null) {
             log.trace("Saving config");
             synchronized (this.ioLock) {
@@ -130,6 +160,10 @@ public final class ConfigStore {
             this.dirty = false;
         }
         if (shouldSave) {
+            if (this.saveBlocked) {
+                this.warnSaveBlockedOnce();
+                return;
+            }
             log.trace("Flushing config synchronously");
             synchronized (this.ioLock) {
                 this.handler.save();
@@ -166,10 +200,21 @@ public final class ConfigStore {
             }
         }
         if (shouldSave) {
+            if (this.saveBlocked) {
+                this.warnSaveBlockedOnce();
+                return;
+            }
             log.trace("Saving debounced config");
             synchronized (this.ioLock) {
                 this.handler.save();
             }
+        }
+    }
+
+    private void warnSaveBlockedOnce() {
+        if (!this.loggedBlockedSave) {
+            this.loggedBlockedSave = true;
+            log.warn("Skipping config save for {} because {}", this.path, this.saveBlockedReason);
         }
     }
 

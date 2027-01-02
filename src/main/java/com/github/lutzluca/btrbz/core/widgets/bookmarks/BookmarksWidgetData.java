@@ -19,7 +19,7 @@ public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidg
 
     public BookmarksWidgetData(BookmarkComponent component) {
         this.component = component;
-        this.dependencies = CacheDependencies.of(component.dataChanges());
+        this.dependencies = component.dataDependencies();
     }
 
     @Override
@@ -34,9 +34,12 @@ public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidg
 
     @Override
     public Snapshot snapshot(WidgetSession session) {
-        return new Snapshot(this.component.currentBookmarks().stream().map(bookmark -> new Bookmark(
-            bookmark.productId(), bookmark.productName(), GameUtils.legacyFormattedComponent(bookmark.formattedName()),
-            bookmark.itemStack(), bookmark.hasBuyOrder(), bookmark.hasSellOffer())).toList());
+        return new Snapshot(
+            this.component.currentBookmarks().stream().map(bookmark -> new Bookmark(
+                bookmark.productId(), bookmark.productName(),
+                GameUtils.legacyFormattedComponent(bookmark.formattedName()),
+                bookmark.itemStack(), bookmark.hasBuyOrder(), bookmark.hasSellOffer())).toList(),
+            this.component.allowsRemoteAccess());
     }
 
     public static Snapshot preview() {
@@ -92,9 +95,13 @@ public final class BookmarksWidgetData implements WidgetDataSource<BookmarksWidg
 
     }
 
-    public record Snapshot(List<Bookmark> bookmarks) {
+    public record Snapshot(List<Bookmark> bookmarks, boolean remoteAccessAvailable) {
         public Snapshot {
             bookmarks = List.copyOf(bookmarks);
+        }
+
+        public Snapshot(List<Bookmark> bookmarks) {
+            this(bookmarks, true);
         }
     }
 }

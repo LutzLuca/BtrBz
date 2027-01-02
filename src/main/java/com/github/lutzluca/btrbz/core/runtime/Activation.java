@@ -29,6 +29,10 @@ public final class Activation {
         return this.alwaysActive.getAsBoolean();
     }
 
+    public boolean isSkyBlockConfirmed() {
+        return this.skyBlockConfirmed;
+    }
+
     /** Reevaluate after changing either external activation setting. */
     public void refresh() {
         boolean enabledNow = this.isEnabled();

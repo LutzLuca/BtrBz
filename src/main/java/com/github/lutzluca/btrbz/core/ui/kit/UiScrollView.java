@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.function.BiConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.util.ARGB;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -299,6 +300,12 @@ public class UiScrollView extends UiNode {
     }
 
     @Override
+    public void detach() {
+        this.thumbCaptured = false;
+        super.detach();
+    }
+
+    @Override
     public boolean onMouseUp(MouseButtonEvent event) {
         if (!this.thumbCaptured) {
             return false;
@@ -344,16 +351,15 @@ public class UiScrollView extends UiNode {
         }
 
         if (this.interactive && this.maxScroll > 0) {
-            boolean showBar = this.thumbCaptured
+            boolean active = this.thumbCaptured
                 || this.isInBoundingBox(mouseX, mouseY)
                 || System.currentTimeMillis() < this.scrollbarVisibleUntil;
-            if (showBar) {
-                int trackHeight = Math.max(1, clipBottom - clipTop);
-                int thumbHeight = this.thumbHeight(trackHeight);
-                int thumbY = this.thumbY(clipTop, trackHeight, thumbHeight);
-                int barX = clipRight - this.scrollbarThickness;
-                graphics.fill(barX, thumbY, barX + this.scrollbarThickness, thumbY + thumbHeight, this.scrollbarColor);
-            }
+            int color = active ? this.scrollbarColor : ARGB.multiplyAlpha(this.scrollbarColor, 0.35F);
+            int trackHeight = Math.max(1, clipBottom - clipTop);
+            int thumbHeight = this.thumbHeight(trackHeight);
+            int thumbY = this.thumbY(clipTop, trackHeight, thumbHeight);
+            int barX = clipRight - this.scrollbarThickness;
+            graphics.fill(barX, thumbY, barX + this.scrollbarThickness, thumbY + thumbHeight, color);
         }
     }
 

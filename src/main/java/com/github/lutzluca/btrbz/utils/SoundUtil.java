@@ -76,7 +76,7 @@ public class SoundUtil {
     }
 
     private static void play(SoundEvent sound, float volume, long generation, long currentSession, int attemptsLeft) {
-        if (!BtrBz.isActive() || generation != BtrBz.sessionGeneration() || currentSession != session.get()) {
+        if (!BtrBz.isRunning() || generation != BtrBz.sessionGeneration() || currentSession != session.get()) {
             return;
         }
         Minecraft client = Minecraft.getInstance();

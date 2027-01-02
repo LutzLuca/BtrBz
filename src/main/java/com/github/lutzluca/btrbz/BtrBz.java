@@ -10,7 +10,9 @@ import com.github.lutzluca.btrbz.core.alert.AlertScreen;
 import com.github.lutzluca.btrbz.core.alert.AlertNotifications;
 import com.github.lutzluca.btrbz.core.alert.AlertShortcut;
 import com.github.lutzluca.btrbz.core.runtime.Activation;
+import com.github.lutzluca.btrbz.core.runtime.BoosterCookieTracker;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
+import com.github.lutzluca.btrbz.core.runtime.ProfileMode;
 import com.github.lutzluca.btrbz.core.runtime.SkyBlockDetector;
 import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.core.orderactions.BazaarOrderActions;
@@ -20,14 +22,23 @@ import com.github.lutzluca.btrbz.core.orderdisplay.OrderTooltipProvider;
 import com.github.lutzluca.btrbz.core.orderprotection.OrderProtectionManager;
 import com.github.lutzluca.btrbz.core.orderdisplay.ClaimableOrderIndicator;
 import com.github.lutzluca.btrbz.core.productinfo.ProductInformation;
+import com.github.lutzluca.btrbz.data.conversions.ConversionIndexService;
+import com.github.lutzluca.btrbz.data.neu.NeuIndexService;
+import com.github.lutzluca.btrbz.data.neu.NeuRepositoryClient;
+import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.core.commands.Commands;
+import com.github.lutzluca.btrbz.core.commands.ProfileCommand;
+import com.github.lutzluca.btrbz.core.config.Config;
 import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import com.github.lutzluca.btrbz.core.config.ConfigScreen;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
+import com.github.lutzluca.btrbz.core.config.ProfileManagementScreen;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipHelper;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipProductContext;
 import com.github.lutzluca.btrbz.core.fliphelper.FlipSubmissionTracker;
 import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoController;
+import com.github.lutzluca.btrbz.core.iteminfo.ItemInfoScreen;
 import com.github.lutzluca.btrbz.core.orderbook.NativeOrderBookHint;
 import com.github.lutzluca.btrbz.data.coflnet.CoflnetHistoryClient;
 import com.github.lutzluca.btrbz.core.trackedorders.TrackedOrderManager;
@@ -37,6 +48,8 @@ import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookWidgetData;
 import com.github.lutzluca.btrbz.core.widgets.orderbook.OrderBookPriceWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.ordervalue.OrderValueWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsWidgetDefinition;
+import com.github.lutzluca.btrbz.core.widgets.presets.PresetSetsScreen;
+import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.productcontext.ProductContextWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.trackedorders.TrackedOrdersWidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.data.OrdersWidgetData;
@@ -77,15 +90,19 @@ import com.github.lutzluca.btrbz.screen.slot.SlotClickContext;
 import com.mojang.serialization.Codec;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.SignEditScreen;
@@ -115,10 +132,16 @@ public class BtrBz implements ClientModInitializer {
     private static BtrBz instance;
 
     private final BazaarMessageDispatcher messageDispatcher = new BazaarMessageDispatcher();
+    private final AtomicBoolean disconnectCleanupPending = new AtomicBoolean(false);
     private Activation activation;
     private FeatureRuntime runtime;
+    private ProfileConfig profileConfig;
     private ProfileTracker profileTracker;
+    private BoosterCookieTracker boosterCookieTracker;
+    private NeuRepositoryClient neuRepositoryClient;
+    private NeuIndexService neuIndex;
     private BazaarData bazaarData;
+    private NpcPricingService npcPricing;
     private TrackedOrderManager orderManager;
     private OrderHighlightManager highlightManager;
     private AlertManager alertManager;
@@ -133,6 +156,8 @@ public class BtrBz implements ClientModInitializer {
     private BazaarOrderActions orderActions;
     private OrderPresetsComponent orderPresets;
     private OrderValueComponent orderValue;
+    private BookmarkComponent bookmarks;
+    private DailyLimitComponent dailyLimit;
     private UtcDayTracker utcDayTracker;
     private ClipboardTracker clipboardTracker;
     private PurseTracker purseTracker;
@@ -142,9 +167,10 @@ public class BtrBz implements ClientModInitializer {
     private ConfigScreen configScreen;
     private boolean automaticConversionRefreshStarted;
     private boolean marketHibernationAnnounced;
+    private @Nullable UUID lastLegacyPromptProfileId;
 
-    public static boolean isActive() {
-        return instance != null && instance.runtime != null && instance.runtime.isActive();
+    public static boolean isMarketActive() {
+        return instance != null && instance.runtime != null && instance.runtime.isMarketActive();
     }
 
     public static boolean isRunning() {
@@ -154,6 +180,12 @@ public class BtrBz implements ClientModInitializer {
     public static void onSystemChat(Component message) {
         var msg = Utils.stripFormattingCodes(message.getString());
         instance.messageDispatcher.handleChatMessage(msg);
+    }
+
+    public static void onTabListFooter(@Nullable Component footer) {
+        if (instance != null && instance.boosterCookieTracker != null) {
+            instance.boosterCookieTracker.onTabFooter(footer);
+        }
     }
 
     public static long sessionGeneration() {
@@ -255,7 +287,18 @@ public class BtrBz implements ClientModInitializer {
             () -> configStore.config().enabled,
             () -> configStore.config().alwaysActive,
             this::onActivationChanged);
-        this.bazaarData = new BazaarData();
+        var modConfigDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
+        this.neuRepositoryClient = new NeuRepositoryClient();
+        this.neuIndex = new NeuIndexService(
+            modConfigDir,
+            this.neuRepositoryClient,
+            Minecraft.getInstance()::execute,
+            () -> this.runtime != null && this.runtime.isRunning());
+        this.bazaarData = new BazaarData(new ConversionIndexService(this.neuRepositoryClient));
+        this.npcPricing = new NpcPricingService(
+            modConfigDir,
+            Minecraft.getInstance()::execute,
+            () -> this.runtime != null && this.runtime.isRunning());
         this.utcDayTracker = new UtcDayTracker();
         this.clipboardTracker = new ClipboardTracker(
             () -> Minecraft.getInstance().keyboardHandler.getClipboard(),
@@ -281,7 +324,7 @@ public class BtrBz implements ClientModInitializer {
         });
         this.bazaarPoller = new BazaarPoller(reply -> {
             this.runtime.onMarketReply(reply);
-            if (this.marketHibernationAnnounced && this.runtime.isActive()) {
+            if (this.marketHibernationAnnounced && this.runtime.isMarketActive()) {
                 this.marketHibernationAnnounced = false;
                 Notifier.notifyPlayer(Notifier.prefix().append(Component.literal(
                     "Bazaar market data is usable again, and market features have resumed.")
@@ -300,54 +343,96 @@ public class BtrBz implements ClientModInitializer {
 
         this.highlightManager = new OrderHighlightManager();
         this.tooltipProvider = new OrderTooltipProvider(this.bazaarData, this.highlightManager);
-        this.orderManager = new TrackedOrderManager(this.bazaarData);
-        this.runtime = new FeatureRuntime(this.activation, this.bazaarData,
-            this::startSession, this::suspendMarketFeatures, this::endSession, this::resetSessionState);
-        this.profileTracker = new ProfileTracker(this.activation::isEnabled,
+        this.profileConfig = new ProfileConfig(configStore::config, configStore::save);
+        this.boosterCookieTracker = new BoosterCookieTracker(
+            this.activation::isEnabled,
+            GameUtils::getTabListLines,
+            this::onBoosterCookieStateChanged);
+        this.orderManager = new TrackedOrderManager(
+            this.bazaarData,
+            this.boosterCookieTracker::allowsRemoteAccess);
+        this.profileTracker = new ProfileTracker(
+            this.activation::isEnabled,
             (ticks, task) -> ClientTickDispatcher.scheduleAfter(_ -> task.run(), ticks),
-            () -> GameUtils.runCommand("profileid"), this.runtime::resetSession, this::notifyProfileNotice);
+            () -> GameUtils.runCommand("profileid"),
+            () -> {
+                if (this.runtime != null) {
+                    this.runtime.resetSession();
+                }
+            },
+            this::notifyProfileNotice,
+            GameUtils::getTabListLines,
+            GameUtils::getScoreboardLines,
+            this.profileConfig::effectiveProfileMode,
+            this::onProfileModeChanged,
+            (scope, name) -> this.profileConfig.updateScope(scope, name.orElse(null)));
+        this.profileConfig.addScopeChangeListener(this::onProfileScopeChanged);
+        this.profileConfig.addNewProfileListener(this::onNewProfileDiscovered);
+        this.runtime = new FeatureRuntime(
+            this.activation,
+            this.bazaarData,
+            this::startSession,
+            this::suspendMarketFeatures,
+            this::endSession,
+            this::resetSessionState);
         this.orderManager.addOnOrdersResetListener(() -> this.tooltipProvider.clearCache());
         this.orderManager.addOnOrderUpdatedListener(order -> this.tooltipProvider.clearCache());
-        this.toastNotifications = new ToastNotifications(this.runtime::isActive);
+        this.toastNotifications = new ToastNotifications(this.runtime::isRunning);
         this.alertManager = new AlertManager(this.bazaarData, () -> configStore.config().alert, configStore::save,
             reached -> this.alertDelivery.reached(reached));
         this.alertDelivery = new AlertDelivery(this.alertManager, () -> configStore.config().alert.remindPending,
-            reached -> AlertNotifications.notifyReached(reached, this.bazaarData, this.toastNotifications),
+            reached -> AlertNotifications.notifyReached(
+                reached,
+                this.bazaarData,
+                this.toastNotifications,
+                this.profileTracker.effectiveMode().canTradeOnBazaar(reached.alert().product.productId())
+                    && this.boosterCookieTracker.allowsRemoteAccess()),
             pending -> AlertNotifications.notifyInbox(pending, this.toastNotifications));
-        ClientTickDispatcher.scheduleEvery(20, client -> this.alertDelivery.tick(
-            this.activation.isActive() && client.player != null,
-            GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox()));
+        ClientTickDispatcher.scheduleEvery(20, client -> {
+            this.neuIndex.drainPendingClientWork();
+            this.npcPricing.drainPendingClientWork();
+            this.bazaarData.drainPendingConversionWork();
+            this.alertDelivery.tick(
+                this.activation.isActive() && client.player != null,
+                GameUtils.screen() instanceof AlertScreen alerts && alerts.showingInbox());
+        });
+        ClientTickDispatcher.scheduleEvery(40, _ -> {
+            this.profileTracker.pollProfileMode();
+            this.boosterCookieTracker.pollTabWidget();
+        });
         return flipProductContext;
     }
 
     private void initializeBazaarFeatures(ConfigStore configStore) {
-        new BazaarChatManager();
+        new BazaarChatManager(this.boosterCookieTracker::allowsRemoteAccess);
         new ClaimableOrderIndicator(this.orderManager);
         this.orderProtectionManager = new OrderProtectionManager(this.bazaarData);
         this.bazaarProductContext = new BazaarProductContext(this.bazaarData);
-        new ProductInformation(this.bazaarData, this.bazaarProductContext,
+        new ProductInformation(this.bazaarData, this.bazaarProductContext, this.npcPricing, this.profileTracker,
             () -> configStore.config().productInfo);
         new NativeOrderBookHint(this.bazaarProductContext, this.orderManager,
             () -> configStore.config().orderBookHints);
-        this.orderActions = new BazaarOrderActions(this.bazaarData);
+        this.orderActions = new BazaarOrderActions(this.bazaarData, this.boosterCookieTracker::allowsRemoteAccess);
     }
 
     private DailyLimitComponent initializeWidgetsAndUi(
         ConfigStore configStore,
         FlipProductContext flipProductContext
     ) {
-        var bookmarks = new BookmarkComponent(
+        this.bookmarks = new BookmarkComponent(
             this.bazaarData,
             this.bazaarProductContext,
             this.orderManager,
             () -> configStore.config().widgets.bookmarks,
-            configStore::save);
+            this.profileConfig,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess);
         this.orderValue = new OrderValueComponent();
-        var dailyLimit = new DailyLimitComponent(
-            () -> configStore.config().widgets.orderLimit, configStore::save, this.utcDayTracker);
+        var dailyLimit = new DailyLimitComponent(this.profileConfig, this.utcDayTracker);
+        this.dailyLimit = dailyLimit;
         this.orderPresets = new OrderPresetsComponent(
             this.bazaarData, this.bazaarProductContext, this.clipboardTracker, this.purseTracker,
-            () -> configStore.config().widgets.orderPresets, configStore::save);
+            this.profileConfig);
         var orderBookPrice = new OrderBookPriceComponent(
             this.bazaarProductContext,
             flipProductContext,
@@ -373,19 +458,25 @@ public class BtrBz implements ClientModInitializer {
             orderBookWidgetData, orderBookPrice, () -> configStore.config().widgets.orderBookPrice,
             () -> configStore.config().orderBookHints);
         var bookmarksWidgetDefinition = BookmarksWidgetDefinition.create(
-            bookmarks, () -> configStore.config().widgets.bookmarks);
+            this.bookmarks, () -> configStore.config().widgets.bookmarks);
         var orderPresetsWidgetDefinition = OrderPresetsWidgetDefinition.create(
-            this.orderPresets, () -> configStore.config().widgets.orderPresets);
+            this.orderPresets,
+            () -> configStore.config().widgets.orderPresets,
+            this.profileConfig,
+            this::openPresetSetsFromWidgetManager);
         var dailyLimitWidgetDefinition = DailyLimitWidgetDefinition.create(
-            dailyLimit, () -> configStore.config().widgets.orderLimit);
+            dailyLimit, () -> configStore.config().widgets.orderLimit, this.profileConfig);
         var productContextWidgetDefinition = ProductContextWidgetDefinition.create(
             this.bazaarData, () -> configStore.config().widgets.productContext);
         var alertsWidgetDefinition = AlertsWidgetDefinition.create(
             this.alertManager,
             this.bazaarData,
             () -> configStore.config().widgets.alerts,
-            configStore::save,
-            () -> this.scheduleAlertScreen(AlertScreen::openInbox));
+            () -> this.scheduleAlertScreen(AlertScreen::openInbox),
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess,
+            this.profileTracker.modeChanges(),
+            this.boosterCookieTracker.changes());
         var widgetRegistry = WidgetRegistry.of(
             bazaarOrdersWidgetDefinition,
             trackedOrdersWidgetDefinition,
@@ -402,22 +493,42 @@ public class BtrBz implements ClientModInitializer {
         this.coflnetClient = new CoflnetHistoryClient();
         this.itemInfoController = new ItemInfoController(
             this.bazaarData,
+            this.npcPricing,
+            this.profileTracker,
             this.coflnetClient,
             this.runtime,
             this.bazaarProductContext,
             () -> configStore.config().itemInfo,
             configStore::save,
             this.orderManager,
-            () -> configStore.config().orderBookHints);
-        new AlertShortcut(this.bazaarProductContext, (parent, product) -> {
+            () -> configStore.config().orderBookHints,
+            this.profileConfig::effectiveTax,
+            this.boosterCookieTracker::allowsRemoteAccess,
+            () -> this.boosterCookieTracker.changes().revision(),
+            this.activation::isSkyBlockConfirmed);
+        this.itemInfoController.onOpenAlert((parent, product) -> {
             var screen = this.createAlertScreen(parent);
-            screen.preselectProduct(product);
-            return screen;
+            if (parent instanceof ItemInfoScreen info) {
+                screen.attachParentLifecycle(info::isSessionCurrent, info::closeOwnedSession);
+            }
+            screen.preselectProduct(product, true);
+            GameUtils.setScreen(screen);
         });
+        new AlertShortcut(
+            this.bazaarProductContext,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            (parent, product) -> {
+                var screen = this.createAlertScreen(parent);
+                screen.preselectProduct(product);
+                return screen;
+            });
 
-        this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.tooltipProvider,
+        this.configScreen = new ConfigScreen(this.widgetRuntime, this.activation, this.profileConfig,
+            this.profileTracker,
+            this.tooltipProvider,
             () -> orderBookPriceWidgetDefinition.getConfigHandle().invalidate("order-book hints changed"),
-            this::createAlertScreen);
+            this::createAlertScreen,
+            parent -> this.createPresetSetsScreen(() -> parent, false));
         var hudHint = new BazaarHudHintController(
             bazaarOrdersWidgetDefinition.getConfigHandle(),
             toggleHudKey::getTranslatedKeyMessage,
@@ -426,9 +537,13 @@ public class BtrBz implements ClientModInitializer {
             Identifier.fromNamespaceAndPath(MOD_ID, "widgets_hud"),
             this.widgetRuntime.createHudHost(),
             hudHint::onWidgetRendered);
-        Commands.registerAll(this.bazaarData, this.widgetRuntime, this.orderManager, this.profileTracker,
+        Commands.registerAll(this.bazaarData, this.neuIndex, this.npcPricing, this.widgetRuntime,
+            this.orderManager, this.profileConfig,
+            this.profileTracker,
             this.alertManager,
             () -> this.scheduleAlertScreen(_ -> {}),
+            this::scheduleProfileManagementScreen,
+            this::schedulePresetSetsScreen,
             this.itemInfoController::openFromCommand,
             this.configScreen::open,
             this::setEnabled);
@@ -479,18 +594,24 @@ public class BtrBz implements ClientModInitializer {
                 "BtrBz client shutdown started (active={}, generation={})",
                 this.activation.isActive(),
                 this.runtime.sessionGeneration());
+            this.drainPendingDisconnectCleanup(configStore);
             this.profileTracker.onLocation(Optional.empty());
+            this.boosterCookieTracker.onLocation(Optional.empty());
             this.runtime.deactivate();
             configStore.save();
             configStore.flushSync();
             this.bazaarPoller.close();
+            this.bazaarData.close();
             this.coflnetClient.close();
+            this.npcPricing.close();
+            this.neuIndex.close();
+            this.neuRepositoryClient.close();
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            this.alertDelivery.disconnect();
-            this.toastNotifications.invalidate();
-            SoundUtil.invalidatePending();
-            configStore.flushSync();
+        ClientPlayConnectionEvents.DISCONNECT.register(
+            (handler, client) -> this.scheduleDisconnectCleanup(client, configStore));
+        ClientTickDispatcher.scheduleEvery(1, _ -> {
+            this.drainPendingDisconnectCleanup(configStore);
+            this.boosterCookieTracker.drainPendingDisconnect();
         });
 
         this.flipHelper = new FlipHelper(
@@ -508,7 +629,7 @@ public class BtrBz implements ClientModInitializer {
             info -> dailyLimit.onTransaction(info.total()));
         this.messageDispatcher.on(
             BazaarMessage.InstaSell.class, info -> dailyLimit
-                .onTransaction(info.total() * (1 - configStore.config().tax / 100)));
+                .onTransaction(info.total() * (1 - this.profileConfig.effectiveTax() / 100)));
         this.messageDispatcher.on(
             BazaarMessage.OrderSetup.class,
             info -> dailyLimit.onTransaction(info.total()));
@@ -517,6 +638,8 @@ public class BtrBz implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             this.bazaarData.loadConversions();
             this.bazaarData.prewarmStackFixer();
+            this.npcPricing.loadCachedAsync();
+            this.neuIndex.loadCachedAsync();
         });
 
         var textRevisionId = Identifier.fromNamespaceAndPath(MOD_ID, "text_render_revision");
@@ -558,8 +681,10 @@ public class BtrBz implements ClientModInitializer {
             });
 
         this.profileTracker.register();
+        this.boosterCookieTracker.register();
         new SkyBlockDetector(this.activation, server -> {
             this.profileTracker.onLocation(server);
+            this.boosterCookieTracker.onLocation(server);
             if (server.isEmpty() && this.runtime.isRunning()) {
                 // Normal deactivation already cleared facts. Always-active sessions survive context loss.
                 this.runtime.resetSession();
@@ -570,7 +695,15 @@ public class BtrBz implements ClientModInitializer {
 
     private AlertScreen createAlertScreen(@Nullable Screen parent) {
         return new AlertScreen(
-            parent, this.bazaarData, this.alertManager, this.runtime, this.itemInfoController::open);
+            parent,
+            this.bazaarData,
+            this.alertManager,
+            this.runtime,
+            this.itemInfoController::open,
+            productId -> this.profileTracker.effectiveMode().canTradeOnBazaar(productId),
+            this.boosterCookieTracker::allowsRemoteAccess,
+            this.profileTracker.modeChanges(),
+            this.boosterCookieTracker.changes());
     }
 
     private void scheduleAlertScreen(Consumer<AlertScreen> configure) {
@@ -579,6 +712,49 @@ public class BtrBz implements ClientModInitializer {
             configure.accept(screen);
             GameUtils.setScreen(screen);
         });
+    }
+
+    private void scheduleProfileManagementScreen() {
+        Minecraft.getInstance().schedule(() -> GameUtils.setScreen(new ProfileManagementScreen(
+            null,
+            this.profileConfig,
+            this.profileTracker,
+            mutatedDomain -> {
+                if (mutatedDomain == null || mutatedDomain == ProfileConfig.Domain.ProfileMode) {
+                    this.profileTracker.refreshModePreference();
+                }
+            })));
+    }
+
+    private PresetSetsScreen createPresetSetsScreen(Supplier<@Nullable Screen> returnScreenFactory, boolean isolated) {
+        var config = isolated ? ProfileConfig.isolated() : this.profileConfig;
+        Runnable onMutated = isolated
+            ? () -> {}
+            : () -> this.widgetRuntime.invalidateWidgetContent(
+                OrderPresetsWidgetDefinition.ID,
+                "preset groups updated in editor");
+        return new PresetSetsScreen(returnScreenFactory, this.bazaarData, config, onMutated);
+    }
+
+    private void openPresetSetsFromWidgetManager(boolean isolated) {
+        var current = GameUtils.screen();
+        Supplier<@Nullable Screen> returnFactory = current instanceof WidgetManagementScreen manager
+            ? () -> this.widgetRuntime.recreateManagementScreenForWidget(manager, OrderPresetsWidgetDefinition.ID)
+            : () -> containerReturnScreen(current);
+        GameUtils.setScreen(this.createPresetSetsScreen(returnFactory, isolated));
+    }
+
+    private static @Nullable Screen containerReturnScreen(@Nullable Screen screen) {
+        if (!(screen instanceof AbstractContainerScreen<?> container)) {
+            return null;
+        }
+        var player = Minecraft.getInstance().player;
+        return player != null && player.containerMenu == container.getMenu() ? container : null;
+    }
+
+    private void schedulePresetSetsScreen() {
+        Minecraft.getInstance().schedule(() -> GameUtils.setScreen(
+            this.createPresetSetsScreen(() -> null, false)));
     }
 
     private void initializeDataComponents() {
@@ -599,18 +775,44 @@ public class BtrBz implements ClientModInitializer {
             this.runtime.deactivate();
         }
         this.profileTracker.refreshEnabled();
+        this.boosterCookieTracker.refreshEnabled();
+    }
+
+    private void scheduleDisconnectCleanup(Minecraft client, ConfigStore configStore) {
+        this.disconnectCleanupPending.set(true);
+        client.execute(() -> this.drainPendingDisconnectCleanup(configStore));
+    }
+
+    private void drainPendingDisconnectCleanup(ConfigStore configStore) {
+        if (!this.disconnectCleanupPending.get() || !this.disconnectCleanupPending.compareAndSet(true, false)) {
+            return;
+        }
+        this.boosterCookieTracker.drainPendingDisconnect();
+        this.neuIndex.drainPendingClientWork();
+        this.npcPricing.drainPendingClientWork();
+        this.bazaarData.drainPendingConversionWork();
+        this.lastLegacyPromptProfileId = null;
+        this.alertDelivery.disconnect();
+        this.toastNotifications.invalidate();
+        SoundUtil.invalidatePending();
+        configStore.flushSync();
     }
 
     private void startSession() {
+        this.drainPendingDisconnectCleanup(ConfigStore.get());
         this.marketHibernationAnnounced = false;
         log.info("BtrBz features activated (generation={})", this.runtime.sessionGeneration());
         this.utcDayTracker.start();
         this.clipboardTracker.initialize();
         this.clipboardTracker.start();
         this.purseTracker.start();
+        this.npcPricing.onSessionStarted();
+        this.neuIndex.onSessionStarted();
+        this.bazaarData.drainPendingConversionWork();
         this.bazaarPoller.start();
         log.debug(
-            "Activation lifecycle started: trackers active, Bazaar polling requested, marketDataAvailable={}",
+            "Activation lifecycle started: trackers active, profileMode={}, marketDataAvailable={}",
+            this.profileTracker.effectiveMode(),
             this.bazaarData.hasMarketData());
         if (!this.automaticConversionRefreshStarted) {
             this.automaticConversionRefreshStarted = true;
@@ -619,10 +821,111 @@ public class BtrBz implements ClientModInitializer {
         this.prewarmSessionProductStacks();
     }
 
+    private void onProfileModeChanged(ProfileMode mode) {
+        if (this.bookmarks != null) {
+            this.bookmarks.onProfileModeChanged();
+        }
+    }
+
+    private void onBoosterCookieStateChanged(BoosterCookieTracker.State state) {
+        boolean remoteAllowed = state != BoosterCookieTracker.State.Inactive;
+        if (this.orderActions != null) {
+            this.orderActions.onRemoteAccessChanged(remoteAllowed);
+        }
+        if (this.bookmarks != null) {
+            this.bookmarks.onRemoteAccessChanged();
+        }
+    }
+
+    private void onProfileScopeChanged(ProfileConfig.Scope scope) {
+        this.drainPendingDisconnectCleanup(ConfigStore.get());
+        if (scope instanceof ProfileConfig.Scope.OutsideSkyBlock) {
+            this.lastLegacyPromptProfileId = null;
+        }
+        if (this.profileTracker != null) {
+            this.profileTracker.refreshModePreference();
+        }
+        if (this.bookmarks != null) {
+            this.bookmarks.onProfileScopeChanged();
+        }
+        if (this.dailyLimit != null) {
+            this.dailyLimit.onProfileScopeChanged();
+        }
+        if (this.orderPresets != null) {
+            this.orderPresets.onProfileScopeChanged();
+        }
+        if (this.runtime != null && this.runtime.isRunning()) {
+            this.prewarmSessionProductStacks();
+        }
+        if (scope instanceof ProfileConfig.Scope.Verified verified) {
+            this.maybePromptLegacyImport(verified.profileId());
+        }
+    }
+
+    private void maybePromptLegacyImport(UUID profileId) {
+        if (!this.profileConfig.shouldPromptLegacyImport()) {
+            this.lastLegacyPromptProfileId = null;
+            return;
+        }
+        if (profileId.equals(this.lastLegacyPromptProfileId) || Minecraft.getInstance().player == null) {
+            return;
+        }
+        this.lastLegacyPromptProfileId = profileId;
+        String profileLabel = this.profileConfig.displayLabel(profileId);
+        String summary = this.profileConfig.legacySummary();
+
+        var message = Notifier.prefix()
+            .append(Component.literal("Previous settings found"
+                + (summary.isBlank() ? "." : " (" + summary + ")."))
+                .withStyle(UiStyles.label()))
+            .append(Component.literal("\n  "))
+            .append(Component.literal("[Apply to " + profileLabel + "]")
+                .withStyle(UiStyles.action())
+                .withStyle(style -> style
+                    .withClickEvent(new RunCommand("/btrbz profile legacy apply " + profileId))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Apply these settings to " + profileLabel
+                            + " right away. Your backup stays available in /btrbz profile.")))))
+            .append(Component.literal("  "))
+            .append(Component.literal("[Dismiss]")
+                .withStyle(UiStyles.muted())
+                .withStyle(style -> style
+                    .withClickEvent(new RunCommand("/btrbz profile legacy dismiss"))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Dismiss this reminder. Your backup stays available in /btrbz profile.")))))
+            .append(Component.literal("  "))
+            .append(Component.literal("[Review]")
+                .withStyle(UiStyles.heading())
+                .withStyle(style -> style
+                    .withClickEvent(new RunCommand("/btrbz profile"))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Open SkyBlock Profiles to inspect and copy settings.")))));
+        Notifier.notifyPlayer(message);
+    }
+
+    private void onNewProfileDiscovered(ProfileConfig.NewProfileEvent event) {
+        if (Minecraft.getInstance().player == null) {
+            return;
+        }
+        String label = this.profileConfig.displayLabel(event.profileId());
+
+        var message = Notifier.prefix()
+            .append(Component.literal("New SkyBlock profile detected: " + label + " (following shared defaults).")
+                .withStyle(UiStyles.label()))
+            .append(Component.literal(" "))
+            .append(Component.literal("[Open Profiles]")
+                .withStyle(UiStyles.action())
+                .withStyle(style -> style
+                    .withClickEvent(new RunCommand("/btrbz profile"))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Open SkyBlock Profiles to copy settings from another profile.")))));
+        Notifier.notifyPlayer(message);
+    }
+
     private void prewarmSessionProductStacks() {
         var cfg = ConfigStore.get().config();
         var ids = new ArrayList<String>();
-        for (var bookmark : cfg.widgets.bookmarks.products) {
+        for (var bookmark : this.profileConfig.effectiveBookmarks()) {
             if (bookmark != null) {
                 ids.add(bookmark.product().productId());
             }
@@ -650,13 +953,11 @@ public class BtrBz implements ClientModInitializer {
         if (!this.marketHibernationAnnounced) {
             this.marketHibernationAnnounced = true;
             this.warnBazaarUnavailable(
-                "Bazaar API data is unavailable or outdated; market features are paused. Retrying automatically.");
+                "Bazaar API data is unavailable or outdated, market features are paused. Retrying automatically.");
         }
     }
 
     private void suspendMarketFeatures() {
-        this.toastNotifications.invalidate();
-        SoundUtil.invalidatePending();
         this.orderActions.cancelPendingReopen();
         this.orderPresets.cancelPendingPreset();
         this.flipHelper.cancelPendingFlip();
@@ -667,6 +968,8 @@ public class BtrBz implements ClientModInitializer {
         this.marketHibernationAnnounced = false;
         log.info("BtrBz features deactivated (generation={})", this.runtime.sessionGeneration());
         this.bazaarPoller.stop();
+        this.npcPricing.onSessionEnded();
+        this.neuIndex.onSessionEnded();
         this.utcDayTracker.close();
         this.clipboardTracker.close();
         this.resetSessionState();
@@ -676,6 +979,8 @@ public class BtrBz implements ClientModInitializer {
 
     private void resetSessionState() {
         this.alertDelivery.disconnect();
+        this.toastNotifications.invalidate();
+        SoundUtil.invalidatePending();
         this.suspendMarketFeatures();
         this.purseTracker.close();
         this.orderActions.resetSession();
@@ -700,21 +1005,36 @@ public class BtrBz implements ClientModInitializer {
 
     private void notifyProfileNotice(ProfileTracker.Notice notice) {
         var message = Notifier.prefix().append(Component.literal(notice.message())
-            .withStyle(
-                UiStyles.color(notice.offerReset() ? UiColor.Warning : UiColor.Success)));
-        if (notice.offerReset()) {
-            message.append(Component.literal(" [Reset session]").withStyle(style -> style
-                .withColor(UiStyles.palette().warning() & 0xFFFFFF)
-                .withUnderlined(true)
-                .withClickEvent(new RunCommand("/btrbz profile reset"))
-                .withHoverEvent(new ShowText(Component.literal("Clear tracked orders and pending actions")))));
+            .withStyle(switch (notice.action()) {
+                case OfferReset -> UiStyles.color(UiColor.Warning);
+                case SwitchToNormal -> UiStyles.label();
+                case None -> UiStyles.color(UiColor.Success);
+            }));
+        if (notice.action() == ProfileTracker.Notice.Action.OfferReset) {
+            message.append(Component.literal(" "))
+                .append(Component.literal("[Reset session]").withStyle(style -> style
+                    .withColor(UiStyles.palette().warning() & 0xFFFFFF)
+                    .withUnderlined(true)
+                    .withClickEvent(new RunCommand("/btrbz profile reset"))
+                    .withHoverEvent(new ShowText(Component.literal("Clear tracked orders and pending actions")))));
+        } else if (notice.action() == ProfileTracker.Notice.Action.SwitchToNormal) {
+            String scopeToken = this.profileConfig.verifiedProfileId()
+                .map(UUID::toString)
+                .orElse(ProfileCommand.DETECTED_IRONMAN_SCOPE_TOKEN);
+            message.append(Component.literal(" "))
+                .append(Component.literal("[Use Normal mode]").withStyle(style -> style
+                    .withColor(UiStyles.palette().accent() & 0xFFFFFF)
+                    .withUnderlined(true)
+                    .withClickEvent(new RunCommand("/btrbz profile mode normal " + scopeToken))
+                    .withHoverEvent(new ShowText(Component.literal(
+                        "Switch BtrBz to Normal mode to show all Bazaar features")))));
         }
         Notifier.notifyPlayer(message);
     }
 
     private boolean inClipboardPresetContext(ScreenTracker.ScreenInfo current) {
         return isClipboardPresetContext(
-            this.runtime != null && this.runtime.isActive(),
+            this.runtime != null && this.runtime.isMarketActive(),
             current.inMenu(BazaarMenuType.BuyOrderSetupVolume),
             current.getScreen() instanceof SignEditScreen || GameUtils.screen() instanceof SignEditScreen,
             this.orderPresets != null && this.orderPresets.inTransaction(),
@@ -759,8 +1079,8 @@ public class BtrBz implements ClientModInitializer {
         }
         switch (event.kind()) {
             case LoadFailure -> MessageQueue.sendOrQueue(
-                "Failed to load Bazaar conversions; some features may not work as expected. "
-                    + "Try /btrbz conversions refresh.",
+                "Failed to load Bazaar catalog, some features may not work as expected. "
+                    + "Try /btrbz data refresh.",
                 Level.Error);
             case RefreshAlreadyRunning -> {
                 if (event.manual()) {
@@ -784,8 +1104,8 @@ public class BtrBz implements ClientModInitializer {
                 }
 
                 MessageQueue.sendOrQueue(
-                    "BtrBz could not refresh Bazaar conversions; using bundled/cache data. "
-                        + "Run /btrbz conversions status for details.",
+                    "BtrBz could not refresh Bazaar catalog, using bundled/cache data. "
+                        + "Run /btrbz data status for details.",
                     Level.Warn);
             }
         }

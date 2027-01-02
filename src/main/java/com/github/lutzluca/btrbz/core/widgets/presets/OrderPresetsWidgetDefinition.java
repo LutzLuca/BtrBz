@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.presets;
 
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.WidgetDefinition;
 import com.github.lutzluca.btrbz.core.widgets.WidgetId;
 import com.github.lutzluca.btrbz.core.widgets.WidgetPreview;
@@ -10,8 +11,10 @@ import com.github.lutzluca.btrbz.core.widgets.session.WidgetPreviewSessions;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
+import org.jetbrains.annotations.Nullable;
 
 public final class OrderPresetsWidgetDefinition {
     public static final WidgetId ID = WidgetId.of(Identifier.fromNamespaceAndPath("btrbz", "order_presets"));
@@ -20,7 +23,9 @@ public final class OrderPresetsWidgetDefinition {
 
     public static WidgetDefinition<Snapshot, OrderPresetsWidgetConfig, Action> create(
         OrderPresetsComponent component,
-        Supplier<OrderPresetsWidgetConfig> configSupplier
+        Supplier<OrderPresetsWidgetConfig> configSupplier,
+        ProfileConfig profileConfig,
+        Consumer<Boolean> openPresetGroupsScreen
     ) {
         var config = new WidgetConfigHandle<>(ID,
             configSupplier, OrderPresetsWidgetConfig::new,
@@ -38,17 +43,30 @@ public final class OrderPresetsWidgetDefinition {
                 WidgetPreviewSessions.container(BazaarMenuType.BuyOrderSetupVolume), "default"))
             .viewFactory(OrderPresetsWidgetView::new)
             .actionHandler((action, current) -> {
-                if (!canApply(current, component.inTransaction())) {
-                    return;
-                }
                 switch (action) {
-                    case Action.Apply apply -> component.apply(apply.preset());
+                    case Action.Apply apply -> {
+                        if (canApply(current, component.inTransaction())) {
+                            component.apply(apply.preset());
+                        }
+                    }
+                    case Action.ToggleSetPicker _ -> {
+                        if (supportsSession(current)) {
+                            component.toggleSetPicker();
+                        }
+                    }
+                    case Action.Assign assign -> {
+                        if (supportsSession(current)) {
+                            component.assignProductSet(assign.productId(), assign.scope(), assign.setId());
+                        }
+                    }
                 }
             })
-            .settingsPanel(OrderPresetsWidgetSettings::create)
+            .settingsPanel(binding -> OrderPresetsWidgetSettings.create(
+                binding, profileConfig, openPresetGroupsScreen))
             .placementProfile("default", "Container")
             .placementProfile("sign", "Sign")
             .minSize(WidgetLayoutTokens.panelWidth(40), 42)
+            .collapsible()
             .build();
     }
 
@@ -64,7 +82,11 @@ public final class OrderPresetsWidgetDefinition {
                 && inTransaction);
     }
 
-    public sealed interface Action permits Action.Apply {
+    public sealed interface Action permits Action.Apply, Action.ToggleSetPicker, Action.Assign {
         record Apply(OrderPreset preset) implements Action {}
+
+        record ToggleSetPicker() implements Action {}
+
+        record Assign(String productId, ProfileConfig.Scope scope, @Nullable String setId) implements Action {}
     }
 }

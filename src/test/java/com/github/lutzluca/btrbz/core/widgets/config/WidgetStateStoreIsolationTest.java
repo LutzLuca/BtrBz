@@ -91,4 +91,100 @@ class WidgetStateStoreIsolationTest {
         Assertions.assertFalse(liveFrame.overrideScale);
         Assertions.assertEquals(1.0, liveFrame.scale, 0.0001);
     }
+
+    @Test
+    void collapsedStateRespectsCollapsibilityInvalidatesFrameCacheAndStaysIsolated() {
+        var collapsibleId = WidgetId.of(Identifier.fromNamespaceAndPath("btrbz", "test_collapsible"));
+        var fixedId = WidgetId.of(Identifier.fromNamespaceAndPath("btrbz", "test_non_collapsible"));
+        var collapsibleFrame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.1, 0.1));
+        var fixedFrame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.2, 0.2));
+        fixedFrame.collapsed = true;
+
+        var collapsible = definition(collapsibleId, collapsibleFrame, true);
+        var fixed = definition(fixedId, fixedFrame, false);
+
+        var config = new WidgetsConfig();
+        var store = new WidgetStateStore(() -> config, () -> {}, () -> 0xAA000000, () -> 1.0);
+        var token = store.frameChanges(collapsibleId);
+        var fixedToken = store.frameChanges(fixedId);
+
+        Assertions.assertFalse(store.isCollapsed(collapsible));
+        Assertions.assertEquals(0L, token.revision());
+
+        store.setCollapsed(collapsible, true);
+        Assertions.assertTrue(store.isCollapsed(collapsible));
+        Assertions.assertTrue(collapsibleFrame.collapsed);
+        Assertions.assertEquals(1L, token.revision());
+
+        // Setting the same state does not spuriously invalidate the frame cache token.
+        store.setCollapsed(collapsible, true);
+        Assertions.assertEquals(1L, token.revision());
+
+        // Isolated store copies live collapsed state without mutating the live frame.
+        var isolated = WidgetStateStore.isolated(new WidgetsConfig());
+        Assertions.assertTrue(isolated.isCollapsed(collapsible));
+        isolated.setCollapsed(collapsible, false);
+        Assertions.assertFalse(isolated.isCollapsed(collapsible));
+        Assertions.assertTrue(collapsibleFrame.collapsed);
+
+        // Resetting frame restores default uncollapsed state and invalidates.
+        store.resetFrame(collapsible);
+        Assertions.assertFalse(store.isCollapsed(collapsible));
+        Assertions.assertFalse(collapsibleFrame.collapsed);
+        Assertions.assertEquals(2L, token.revision());
+
+        // Non-collapsible definitions always report uncollapsed and ignore mutations.
+        Assertions.assertFalse(store.isCollapsed(fixed));
+        store.setCollapsed(fixed, true);
+        store.toggleCollapsed(fixed);
+        Assertions.assertFalse(store.isCollapsed(fixed));
+        Assertions.assertEquals(0L, fixedToken.revision());
+    }
+
+    private static WidgetDefinition<String, WidgetFrameConfig, Void> definition(
+        WidgetId id,
+        WidgetFrameConfig frame,
+        boolean collapsible
+    ) {
+        var handle = new WidgetConfigHandle<>(
+            id,
+            () -> frame,
+            () -> new WidgetFrameConfig(WidgetPlacement.topLeft(0, 0)),
+            value -> value,
+            (_, _) -> {});
+        var builder = WidgetDefinition.<String, WidgetFrameConfig, Void>builder(id, id.toString())
+            .config(handle)
+            .data(new WidgetDataSource<>() {
+                @Override
+                public CacheDependencies cacheDependencies() {
+                    return CacheDependencies.none();
+                }
+
+                @Override
+                public String snapshot(WidgetSession session) {
+                    return "ok";
+                }
+            })
+            .preview(() -> new WidgetPreview<>("ok", WidgetPreviewSessions.hud(), "default"))
+            .viewFactory(() -> new WidgetView<>() {
+                private final UiFlow root = UiFlow.vertical(UiSizing.fixed(10), UiSizing.fixed(10));
+
+                @Override
+                public UiNode root() {
+                    return this.root;
+                }
+
+                @Override
+                public void update(
+                    String data,
+                    WidgetFrameConfig config,
+                    WidgetSession session,
+                    Consumer<Void> actions
+                ) {}
+            });
+        if (collapsible) {
+            builder.collapsible();
+        }
+        return builder.build();
+    }
 }

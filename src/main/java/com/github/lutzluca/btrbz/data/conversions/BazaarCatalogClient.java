@@ -1,10 +1,8 @@
 package com.github.lutzluca.btrbz.data.conversions;
 
+import com.github.lutzluca.btrbz.data.BoundedHttpStreams;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
-import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -16,15 +14,14 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
-import java.util.zip.GZIPInputStream;
 
 /** Fetches and streams the active Hypixel Bazaar product catalog with bounded gzip decoding. */
 final class BazaarCatalogClient {
 
     private static final URI HYPIXEL_BAZAAR_URI = URI.create("https://api.hypixel.net/v2/skyblock/bazaar");
     private static final Duration JSON_REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration JSON_BODY_TIMEOUT = Duration.ofSeconds(20);
     private static final long MAX_JSON_RESPONSE_BYTES = 32L * 1024 * 1024;
 
     private BazaarCatalogClient() {}
@@ -33,21 +30,30 @@ final class BazaarCatalogClient {
         try {
             var req = jsonRequest(HYPIXEL_BAZAAR_URI).GET().build();
             var resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                try (var _ = resp.body()) {
-                    // Drain/close response stream before throwing.
+            try (var rawBody = resp.body()) {
+                if (resp.statusCode() != 200) {
+                    throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
                 }
-                throw new IOException("Request failed for " + HYPIXEL_BAZAAR_URI + ": HTTP " + resp.statusCode());
-            }
-            try (
-                var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES);
-                var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
-            ) {
-                var catalog = parseBazaarCatalogStream(reader);
-                if (catalog.activeProductIds().isEmpty()) {
-                    throw new IOException("Hypixel Bazaar response contained no active products");
+                var deadline = BoundedHttpStreams.armBodyDeadline(rawBody, JSON_BODY_TIMEOUT);
+                try (
+                    var stream = openBoundedResponseStream(rawBody, resp.headers(), MAX_JSON_RESPONSE_BYTES);
+                    var reader = new JsonReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+                ) {
+                    var catalog = parseBazaarCatalogStream(reader);
+                    if (catalog.activeProductIds().isEmpty()) {
+                        throw new IOException("Hypixel Bazaar response contained no active products");
+                    }
+                    return catalog;
+                } catch (IOException | RuntimeException err) {
+                    if (deadline.timedOut()) {
+                        throw new IOException(
+                            "Timed out reading Hypixel Bazaar response body after " + deadline.timeoutMs() + " ms",
+                            err);
+                    }
+                    throw err;
+                } finally {
+                    deadline.close();
                 }
-                return catalog;
             }
         } catch (InterruptedException err) {
             Thread.currentThread().interrupt();
@@ -58,37 +64,6 @@ final class BazaarCatalogClient {
         } catch (IOException | RuntimeException err) {
             throw new ConversionRefreshException(
                 ConversionRefreshException.Phase.HypixelBazaar, err.getMessage(), err);
-        }
-    }
-
-    static String fetchJsonString(
-        HttpClient httpClient,
-        URI uri,
-        ConversionRefreshException.Phase phase
-    ) throws IOException {
-        try {
-            var req = jsonRequest(uri).GET().build();
-            var resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                try (var _ = resp.body()) {
-                    // Drain/close response stream before throwing.
-                }
-                throw new IOException("Request failed for " + uri + ": HTTP " + resp.statusCode());
-            }
-            try (var stream = openBoundedResponseStream(resp.body(), resp.headers(), MAX_JSON_RESPONSE_BYTES)) {
-                var out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int read;
-                while ((read = stream.read(buf)) >= 0) {
-                    out.write(buf, 0, read);
-                }
-                return out.toString(StandardCharsets.UTF_8);
-            }
-        } catch (InterruptedException err) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while fetching " + uri, err);
-        } catch (IOException err) {
-            throw new IOException(phase + " request failed: " + err.getMessage(), err);
         }
     }
 
@@ -241,41 +216,7 @@ final class BazaarCatalogClient {
         HttpHeaders headers,
         long limit
     ) throws IOException {
-        try {
-            InputStream decoded = isGzipEncoded(headers)
-                ? new GZIPInputStream(new BufferedInputStream(raw))
-                : new BufferedInputStream(raw);
-            return new BoundedInputStream(decoded, limit);
-        } catch (IOException | RuntimeException err) {
-            try {
-                raw.close();
-            } catch (IOException | RuntimeException suppressed) {
-                err.addSuppressed(suppressed);
-            }
-            throw err;
-        }
-    }
-
-    private static boolean isGzipEncoded(HttpHeaders headers) {
-        for (String value : headers.allValues("Content-Encoding")) {
-            if (value == null) {
-                continue;
-            }
-            int start = 0;
-            while (start <= value.length()) {
-                int comma = value.indexOf(',', start);
-                int end = comma < 0 ? value.length() : comma;
-                String normalized = value.substring(start, end).trim().toLowerCase(Locale.ROOT);
-                if ("gzip".equals(normalized) || "x-gzip".equals(normalized)) {
-                    return true;
-                }
-                if (comma < 0) {
-                    break;
-                }
-                start = comma + 1;
-            }
-        }
-        return false;
+        return BoundedHttpStreams.openBounded(raw, headers, limit);
     }
 
     record BazaarMarketCatalog(
@@ -283,38 +224,4 @@ final class BazaarCatalogClient {
         Set<String> liveOrderProductIds,
         int skippedInactiveCount
     ) {}
-
-    private static final class BoundedInputStream extends FilterInputStream {
-        private final long limit;
-        private long count;
-
-        private BoundedInputStream(InputStream in, long limit) {
-            super(in);
-            this.limit = limit;
-        }
-
-        @Override
-        public int read() throws IOException {
-            int value = super.read();
-            if (value >= 0) {
-                this.count++;
-                if (this.count > this.limit) {
-                    throw new IOException("Response exceeds maximum size limit of " + this.limit + " bytes");
-                }
-            }
-            return value;
-        }
-
-        @Override
-        public int read(byte[] b, int off, int len) throws IOException {
-            int n = super.read(b, off, len);
-            if (n > 0) {
-                this.count += n;
-                if (this.count > this.limit) {
-                    throw new IOException("Response exceeds maximum size limit of " + this.limit + " bytes");
-                }
-            }
-            return n;
-        }
-    }
 }

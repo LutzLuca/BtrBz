@@ -22,8 +22,9 @@ public final class OrderBookHintConfig {
             ConfigUi
                 .text("Mark prices where you have tracked orders in Order Book Price, Item Info, and Bazaar tooltips. "
                     + "Off hides these markers. Market prices and quantities stay visible."),
-            ConfigUi.text("Highlight marks matching prices in Order Book Price and Item Info. Detailed also adds your "
-                + "order count. For example, 9 (2) means 9 orders at that price, including 2 of yours."));
+            ConfigUi.text("Highlight adds a vertical marker on matching prices in Order Book Price and Item Info. "
+                + "Detailed also adds your order count. For example, 9 (2) means 9 orders at that price, "
+                + "including 2 of yours."));
         var off = ConfigImages.OrderBookHintEmbeddedOff.description(modeText);
         var highlight = ConfigImages.OrderBookHintEmbeddedHighlight.description(modeText);
         var detailed = ConfigImages.OrderBookHintEmbeddedDetailed.description(modeText);

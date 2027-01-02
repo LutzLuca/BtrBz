@@ -130,7 +130,7 @@ public class FlipHelper {
 
     private void registerFlipPriceScreenHandler() {
         ScreenTracker.registerOnSwitch(curr -> {
-            if (!BtrBz.isActive() || !ConfigStore.get().config().flipHelper.enabled || !this.pendingFlip) {
+            if (!BtrBz.isMarketActive() || !ConfigStore.get().config().flipHelper.enabled || !this.pendingFlip) {
                 this.clearPendingFlipState();
                 return;
             }

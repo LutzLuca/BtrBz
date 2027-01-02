@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.alert;
 
+import com.github.lutzluca.btrbz.cache.CacheToken;
 import com.github.lutzluca.btrbz.core.alert.AlertCondition.Kind;
 import com.github.lutzluca.btrbz.core.runtime.FeatureRuntime;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
@@ -28,6 +29,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -44,6 +47,10 @@ public final class AlertScreen extends UiScreen {
     private final AlertManager manager;
     private final FeatureRuntime runtime;
     private final BiPredicate<Screen, IndexedProduct> openItemInfo;
+    private final Predicate<String> canTradeOnBazaar;
+    private final BooleanSupplier remoteBazaarAccess;
+    private final CacheToken profileModeChanges;
+    private final CacheToken remoteAccessChanges;
     private final long sessionGeneration;
     private final @Nullable Object parentLevel;
     private final @Nullable Object parentConnection;
@@ -53,14 +60,24 @@ public final class AlertScreen extends UiScreen {
 
     private Tab tab;
     private Tab returnTab;
+    private boolean returnToParentOnBack;
     private String error = "";
+    private boolean confirmingDismissAll;
+    private long armedDismissAllRevision = Long.MIN_VALUE;
     private long marketRevision;
     private long indexRevision;
     private long alertRevision;
+    private long profileModeRevision;
+    private long remoteAccessRevision;
+    private BooleanSupplier parentValid = () -> true;
+    private @Nullable Runnable onAbandonParent;
+    private boolean returningToParent;
 
     private UiScrollView scroller;
     private UiWrappedLabel feedback;
     private @Nullable UiKitSegmentedControl<Tab> tabControl;
+    private @Nullable UiDivider dismissAllDivider;
+    private @Nullable UiFlow dismissAllFooter;
     private @Nullable UiKitButton dismissAllButton;
 
     public AlertScreen(
@@ -70,29 +87,77 @@ public final class AlertScreen extends UiScreen {
         FeatureRuntime runtime,
         BiPredicate<Screen, IndexedProduct> openItemInfo
     ) {
+        this(
+            parent,
+            data,
+            manager,
+            runtime,
+            openItemInfo,
+            _ -> true,
+            () -> true,
+            CacheToken.named("alert-screen.profile-mode"),
+            CacheToken.named("alert-screen.remote-access"));
+    }
+
+    public AlertScreen(
+        @Nullable Screen parent,
+        BazaarData data,
+        AlertManager manager,
+        FeatureRuntime runtime,
+        BiPredicate<Screen, IndexedProduct> openItemInfo,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess,
+        CacheToken profileModeChanges,
+        CacheToken remoteAccessChanges
+    ) {
         super(Component.literal("BtrBz Alerts"));
         this.parent = parent;
         this.data = Objects.requireNonNull(data, "data");
         this.manager = Objects.requireNonNull(manager, "manager");
         this.runtime = Objects.requireNonNull(runtime, "runtime");
         this.openItemInfo = Objects.requireNonNull(openItemInfo, "openItemInfo");
+        this.canTradeOnBazaar = Objects.requireNonNull(canTradeOnBazaar, "canTradeOnBazaar");
+        this.remoteBazaarAccess = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
+        this.profileModeChanges = Objects.requireNonNull(profileModeChanges, "profileModeChanges");
+        this.remoteAccessChanges = Objects.requireNonNull(remoteAccessChanges, "remoteAccessChanges");
         this.sessionGeneration = runtime.sessionGeneration();
         this.parentLevel = Minecraft.getInstance().level;
         this.parentConnection = Minecraft.getInstance().getConnection();
         this.tab = manager.pendingCount() > 0 ? Tab.Inbox : Tab.Active;
         this.returnTab = this.tab;
 
-        this.listView = new AlertListView(this.data, this.manager, new AlertListView.Callbacks(
-            this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar));
-        this.editorView = new AlertEditorView(this.data, this.manager, this.editor, new AlertEditorView.Callbacks(
-            this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
-            this::openItemInfo, this::save, () -> this.setError("")));
+        this.listView = new AlertListView(
+            this.data,
+            this.manager,
+            this.canTradeOnBazaar,
+            this.remoteBazaarAccess,
+            new AlertListView.Callbacks(
+                this::edit, this::delete, this::dismiss, this::watchAgain, this::openBazaar,
+                this::beginNewAlert, () -> this.switchTab(Tab.History)));
+        this.editorView = new AlertEditorView(
+            this.data,
+            this.manager,
+            this.editor,
+            () -> !this.returnToParentOnBack,
+            new AlertEditorView.Callbacks(
+                this::switchMode, this::selectProduct, this::beginSearch, this::cancelSearch,
+                this::openItemInfo, this::save, () -> this.setError("")));
     }
 
     public void preselectProduct(IndexedProduct product) {
+        this.preselectProduct(product, false);
+    }
+
+    public void attachParentLifecycle(BooleanSupplier parentValid, Runnable onAbandonParent) {
+        this.parentValid = Objects.requireNonNull(parentValid, "parentValid");
+        this.onAbandonParent = Objects.requireNonNull(onAbandonParent, "onAbandonParent");
+    }
+
+    public void preselectProduct(IndexedProduct product, boolean returnToParent) {
         if (this.tab != Tab.Editor) {
             this.returnTab = this.tab;
         }
+        this.returnToParentOnBack = returnToParent && this.parent != null;
         this.editor.select(this.data.refreshIndexedProduct(Objects.requireNonNull(product, "product")));
         this.tab = Tab.Editor;
     }
@@ -102,11 +167,13 @@ public final class AlertScreen extends UiScreen {
     }
 
     public void openInbox() {
+        this.returnToParentOnBack = false;
         this.tab = Tab.Inbox;
         this.returnTab = Tab.Inbox;
     }
 
     public void openWatching() {
+        this.returnToParentOnBack = false;
         this.tab = Tab.Active;
         this.returnTab = Tab.Active;
     }
@@ -126,33 +193,39 @@ public final class AlertScreen extends UiScreen {
         var panel = UiFlow.vertical(UiSizing.fixed(width), UiSizing.fixed(height))
             .padding(UiInsets.of(12))
             .gap(8);
-        panel.surface(UiKitSurfaces.borderedCard(
-            colors.surface(), colors.border(), UiTokens.density().panelRadius()));
+        panel.surface(UiKitSurfaces.defaultPanel());
 
         var title = new UiLabel(
             Component.literal(this.tab == Tab.Editor
                 ? this.editor.editingId() == null ? "New alert" : "Edit alert"
                 : "Alerts").withStyle(UiStyles.heading()),
             colors.textPrimary());
-        var close = UiKitButton.subtleIcon(
-            UiIcons.CLOSE, 9,
+        var close = UiKitButton.close(
             Component.literal(this.tab == Tab.Editor ? "Close and discard this draft" : "Close alerts"),
             this::onClose);
 
         var heading = UiFlow.row().gap(6);
         if (this.tab == Tab.Editor) {
-            var cancel = UiKitButton.subtle("Cancel", () -> {
+            var back = UiKitButton.subtleWithIcon(UiIcons.ARROW_LEFT, 7, "Back", () -> {
+                if (this.returnToParentOnBack) {
+                    this.onClose();
+                    return;
+                }
                 this.editor.reset();
                 this.switchTab(this.returnTab);
             });
-            cancel.tooltip(Component.literal("Discard this draft and return to your alerts"));
-            heading.child(cancel);
+            back.tooltip(Component.literal(this.returnToParentOnBack
+                ? "Discard this draft and return to previous screen"
+                : "Discard this draft and return to your alerts"));
+            heading.child(back);
         }
         heading.child(title).child(UiFlow.spacer()).child(close);
         panel.child(heading);
         panel.child(new UiDivider());
 
         this.tabControl = null;
+        this.dismissAllDivider = null;
+        this.dismissAllFooter = null;
         this.dismissAllButton = null;
         if (this.tab != Tab.Editor) {
             this.tabControl = UiKitSegmentedControl.tabs(
@@ -161,15 +234,11 @@ public final class AlertScreen extends UiScreen {
                     Segment.of(Tab.Active, this.tabLabel(Tab.Active)),
                     Segment.of(Tab.History, this.tabLabel(Tab.History))),
                 this.tab,
-                this::switchTab);
+                this::switchTab).showBaseline(false);
             this.tabControl.horizontalSizing(UiSizing.expand(100));
-            var create = UiKitButton.primary("New alert", () -> {
-                this.editor.reset();
-                this.returnTab = this.tab;
-                this.switchTab(Tab.Editor);
-                this.editorView.focusSearch();
-            });
+            var create = UiKitButton.primary("New alert", this::beginNewAlert);
             panel.child(UiFlow.row(this.tabControl, create).gap(6));
+            panel.child(new UiDivider());
         }
 
         var content = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
@@ -180,11 +249,14 @@ public final class AlertScreen extends UiScreen {
         panel.child(this.scroller);
 
         if (this.tab == Tab.Inbox) {
-            this.dismissAllButton = UiKitButton.text("Dismiss all", this::dismissAll);
-            this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
-                "Move these alerts to History and stop their reminders. "
-                    + "Repeating watches resume after dismissal."));
-            panel.child(UiFlow.row(this.dismissAllButton).gap(6));
+            this.dismissAllButton = UiKitButton.text(
+                Component.literal("Dismiss all"),
+                _ -> this.handleDismissAll());
+            this.updateDismissAllButton();
+            this.dismissAllDivider = new UiDivider();
+            this.dismissAllFooter = UiFlow.row(UiFlow.spacer(), this.dismissAllButton).gap(6);
+            panel.child(this.dismissAllDivider);
+            panel.child(this.dismissAllFooter);
         }
 
         this.feedback = new UiWrappedLabel(Component.literal(this.error), colors.error());
@@ -208,13 +280,19 @@ public final class AlertScreen extends UiScreen {
         if (product == null || !this.sameSession()) {
             return;
         }
+        if (this.returnToParentOnBack) {
+            this.onClose();
+            return;
+        }
         if (!this.openItemInfo.test(this, product)) {
             this.setError("Item Info is disabled in settings.");
         }
     }
 
     private void openBazaar(IndexedProduct product) {
-        if (this.sameSession()) {
+        if (this.sameSession()
+            && this.canTradeOnBazaar.test(product.productId())
+            && this.remoteBazaarAccess.getAsBoolean()) {
             GameUtils.setScreen(null);
             GameUtils.runCommand("bz " + product.strippedName());
         }
@@ -272,6 +350,7 @@ public final class AlertScreen extends UiScreen {
     }
 
     private void showSavedAlert(Alert alert) {
+        this.returnToParentOnBack = false;
         this.editor.reset();
         this.error = "";
         this.tab = this.manager.awaitingDismissal(alert) ? Tab.Inbox : Tab.Active;
@@ -287,14 +366,44 @@ public final class AlertScreen extends UiScreen {
         this.restoreScroll(offset);
     }
 
+    private void beginNewAlert() {
+        this.returnToParentOnBack = false;
+        this.clearDismissAllConfirm();
+        this.listView.clearArmedDelete();
+        this.editor.reset();
+        this.returnTab = this.tab == Tab.Editor ? this.returnTab : this.tab;
+        this.switchTab(Tab.Editor);
+        this.editorView.focusSearch();
+    }
+
     private void dismiss(UUID id) {
+        double offset = this.scrollOffset();
+        this.clearDismissAllConfirm();
+        this.listView.clearArmedDelete();
         this.manager.dismiss(id);
+        this.rebuild();
+        this.restoreScroll(offset);
+    }
+
+    private void handleDismissAll() {
+        long currentRevision = this.manager.changes().revision();
+        if (!this.confirmingDismissAll || this.armedDismissAllRevision != currentRevision) {
+            this.confirmingDismissAll = true;
+            this.armedDismissAllRevision = currentRevision;
+            this.listView.clearArmedDelete();
+            double offset = this.scrollOffset();
+            this.rebuild();
+            this.restoreScroll(offset);
+            return;
+        }
+        this.clearDismissAllConfirm();
+        this.manager.dismissAll();
         this.rebuild();
     }
 
-    private void dismissAll() {
-        this.manager.dismissAll();
-        this.rebuild();
+    private void clearDismissAllConfirm() {
+        this.confirmingDismissAll = false;
+        this.armedDismissAllRevision = Long.MIN_VALUE;
     }
 
     private void edit(UUID id) {
@@ -305,6 +414,7 @@ public final class AlertScreen extends UiScreen {
             return;
         }
         var selected = alert.get();
+        this.returnToParentOnBack = false;
         if (this.tab != Tab.Editor) {
             this.returnTab = this.tab;
         }
@@ -348,6 +458,8 @@ public final class AlertScreen extends UiScreen {
         if (this.tab == nextTab) {
             return;
         }
+        this.clearDismissAllConfirm();
+        this.listView.clearArmedDelete();
         this.rebuildPreserving(
             nextTab == Tab.Editor ? () -> null : () -> this.tabControl,
             false,
@@ -385,6 +497,21 @@ public final class AlertScreen extends UiScreen {
         }
     }
 
+    private void updateDismissAllButton() {
+        if (this.dismissAllButton == null) {
+            return;
+        }
+        var colors = UiTokens.colors();
+        this.dismissAllButton.message(this.confirmingDismissAll
+            ? Component.literal("Confirm dismiss all").withStyle(UiStyles.color(colors.warning()))
+            : Component.literal("Dismiss all"));
+        this.dismissAllButton.tooltip(WidgetTooltips.wrapped(
+            this.confirmingDismissAll
+                ? "Click again to move all pending alerts to History."
+                : "Move these alerts to History and stop their reminders. "
+                    + "Repeating watches resume after dismissal."));
+    }
+
     private void refreshTabs() {
         if (this.tab != Tab.Editor && this.tabControl != null) {
             this.tabControl.updateLabel(Tab.Inbox, this.tabLabel(Tab.Inbox));
@@ -392,7 +519,15 @@ public final class AlertScreen extends UiScreen {
             this.tabControl.updateLabel(Tab.History, this.tabLabel(Tab.History));
             this.tabControl.select(this.tab);
             if (this.dismissAllButton != null) {
-                this.dismissAllButton.active(this.manager.pendingCount() > 0);
+                boolean hasPending = this.manager.pendingCount() > 0;
+                this.dismissAllButton.active(hasPending);
+                this.dismissAllButton.visible(hasPending);
+                if (this.dismissAllDivider != null) {
+                    this.dismissAllDivider.visible(hasPending);
+                }
+                if (this.dismissAllFooter != null) {
+                    this.dismissAllFooter.visible(hasPending);
+                }
             }
         }
     }
@@ -410,6 +545,8 @@ public final class AlertScreen extends UiScreen {
         this.marketRevision = this.data.marketChanges().revision();
         this.indexRevision = this.data.indexChanges().revision();
         this.alertRevision = this.manager.changes().revision();
+        this.profileModeRevision = this.profileModeChanges.revision();
+        this.remoteAccessRevision = this.remoteAccessChanges.revision();
     }
 
     @Override
@@ -418,7 +555,9 @@ public final class AlertScreen extends UiScreen {
         boolean marketChanged = this.marketRevision != this.data.marketChanges().revision();
         boolean indexChanged = this.indexRevision != this.data.indexChanges().revision();
         boolean alertsChanged = this.alertRevision != this.manager.changes().revision();
-        if (!marketChanged && !indexChanged && !alertsChanged) {
+        boolean accessChanged = this.profileModeRevision != this.profileModeChanges.revision()
+            || this.remoteAccessRevision != this.remoteAccessChanges.revision();
+        if (!marketChanged && !indexChanged && !alertsChanged && !accessChanged) {
             return;
         }
         this.captureRevisions();
@@ -429,7 +568,11 @@ public final class AlertScreen extends UiScreen {
             }
         }
         if (this.tab != Tab.Editor) {
-            if (alertsChanged || indexChanged) {
+            if (alertsChanged && this.confirmingDismissAll) {
+                this.clearDismissAllConfirm();
+                this.updateDismissAllButton();
+            }
+            if (alertsChanged || indexChanged || accessChanged) {
                 this.refreshAlertRows();
             } else if (marketChanged) {
                 this.listView.refreshActiveQuotes();
@@ -446,6 +589,14 @@ public final class AlertScreen extends UiScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape() && (this.confirmingDismissAll || this.listView.hasArmedDelete())) {
+            this.clearDismissAllConfirm();
+            this.listView.clearArmedDelete();
+            double offset = this.scrollOffset();
+            this.rebuild();
+            this.restoreScroll(offset);
+            return true;
+        }
         if (this.tab == Tab.Editor && this.editorView.handleKeyPressed(event)) {
             return true;
         }
@@ -492,11 +643,29 @@ public final class AlertScreen extends UiScreen {
     @Override
     public void onClose() {
         this.editor.reset();
-        GameUtils.setScreen(this.returnScreen());
+        var target = this.returnScreen();
+        if (target != null && target == this.parent) {
+            this.returningToParent = true;
+            try {
+                GameUtils.setScreen(target);
+            } finally {
+                this.returningToParent = false;
+            }
+            return;
+        }
+        GameUtils.setScreen(target);
+    }
+
+    @Override
+    public void removed() {
+        if (!this.returningToParent && this.onAbandonParent != null) {
+            this.onAbandonParent.run();
+        }
+        super.removed();
     }
 
     private @Nullable Screen returnScreen() {
-        if (!this.sameSession() || this.parent instanceof ChatScreen) {
+        if (!this.sameSession() || !this.parentValid.getAsBoolean() || this.parent instanceof ChatScreen) {
             return null;
         }
         if (this.parent instanceof AbstractContainerScreen<?> container

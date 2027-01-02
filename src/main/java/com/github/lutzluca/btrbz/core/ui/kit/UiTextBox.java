@@ -22,6 +22,7 @@ public final class UiTextBox extends UiNode {
 
     private final EditBox editBox;
     private boolean invalid;
+    private boolean editable = true;
     private Predicate<String> insertionFilter = _ -> true;
     private Consumer<String> onChanged = _ -> {};
     private Runnable onBlur = () -> {};
@@ -77,6 +78,16 @@ public final class UiTextBox extends UiNode {
         return this;
     }
 
+    public UiTextBox editable(boolean editable) {
+        this.editable = editable;
+        this.editBox.setEditable(editable);
+        this.cursor(editable ? CursorTypes.IBEAM : null);
+        if (!editable) {
+            this.editBox.setFocused(false);
+        }
+        return this;
+    }
+
     public UiTextBox onChanged(Consumer<String> responder) {
         this.onChanged = responder == null ? _ -> {} : responder;
         return this;
@@ -116,12 +127,14 @@ public final class UiTextBox extends UiNode {
 
     @Override
     public boolean canFocus() {
-        return true;
+        return this.editable;
     }
 
     @Override
     public void onFocusGained() {
-        this.editBox.setFocused(true);
+        if (this.editable) {
+            this.editBox.setFocused(true);
+        }
     }
 
     @Override
@@ -132,21 +145,24 @@ public final class UiTextBox extends UiNode {
 
     @Override
     public boolean onMouseDown(MouseButtonEvent event, boolean doubled) {
-        return this.editBox.mouseClicked(event, doubled);
+        return this.editable && this.editBox.mouseClicked(event, doubled);
     }
 
     @Override
     public boolean onMouseDrag(MouseButtonEvent event, double deltaX, double deltaY) {
-        return this.editBox.mouseDragged(event, deltaX, deltaY);
+        return this.editable && this.editBox.mouseDragged(event, deltaX, deltaY);
     }
 
     @Override
     public boolean onMouseUp(MouseButtonEvent event) {
-        return this.editBox.mouseReleased(event);
+        return this.editable && this.editBox.mouseReleased(event);
     }
 
     @Override
     public boolean onKeyPress(KeyEvent event) {
+        if (!this.editable) {
+            return false;
+        }
         if (this.onSubmit != null
             && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
             this.onSubmit.run();
@@ -157,7 +173,7 @@ public final class UiTextBox extends UiNode {
 
     @Override
     public boolean onCharTyped(CharacterEvent event) {
-        return this.editBox.charTyped(event);
+        return this.editable && this.editBox.charTyped(event);
     }
 
     @Override

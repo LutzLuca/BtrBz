@@ -17,7 +17,7 @@ public final class AlertNotifications {
     private AlertNotifications() {}
 
     public static boolean notifyInbox(int pending, ToastNotifications toasts) {
-        if (!BtrBz.isActive() || Minecraft.getInstance().player == null) {
+        if (!BtrBz.isMarketActive() || Minecraft.getInstance().player == null) {
             return false;
         }
         var config = ConfigStore.get().config().alert;
@@ -36,8 +36,13 @@ public final class AlertNotifications {
         return delivered || config.toastOnAlert;
     }
 
-    public static void notifyReached(ReachedAlert reached, BazaarData bazaarData, ToastNotifications toasts) {
-        if (!BtrBz.isActive() || Minecraft.getInstance().player == null) {
+    public static void notifyReached(
+        ReachedAlert reached,
+        BazaarData bazaarData,
+        ToastNotifications toasts,
+        boolean allowBazaarCommand
+    ) {
+        if (!BtrBz.isMarketActive() || Minecraft.getInstance().player == null) {
             return;
         }
 
@@ -62,18 +67,22 @@ public final class AlertNotifications {
         }
 
         if (config.alsoSendChatMessage) {
-            Notifier.notifyPlayer(Notifier.prefix()
+            var chat = Notifier.prefix()
                 .append(Component.literal(notice.title() + " for ").withStyle(UiStyles.label()))
                 .append(UiStyles.productName(product.formattedName()))
                 .append(Component.literal(": ").withStyle(UiStyles.label()))
                 .append(notice.condition().copy())
                 .append(Component.literal(". ").withStyle(UiStyles.label()))
                 .append(notice.observation().copy())
-                .append(Component.literal(". ").withStyle(UiStyles.label()))
-                .append(link("Bazaar", "/bz " + product.strippedName(), "Open the item in the Bazaar"))
-                .append(" ").append(link("Dismiss", "/btrbz alert dismiss " + reached.id(),
-                    "Move this event to History and stop its reminders"))
-                .append(" ").append(link("Inbox", "/btrbz alert", "Open your pending alerts")));
+                .append(Component.literal(". ").withStyle(UiStyles.label()));
+            if (allowBazaarCommand) {
+                chat.append(link("Bazaar", "/bz " + product.strippedName(), "Open the item in the Bazaar"))
+                    .append(" ");
+            }
+            chat.append(link("Dismiss", "/btrbz alert dismiss " + reached.id(),
+                "Move this event to History and stop its reminders"))
+                .append(" ").append(link("Inbox", "/btrbz alert", "Open your pending alerts"));
+            Notifier.notifyPlayer(chat);
         }
     }
 

@@ -1,6 +1,5 @@
 package com.github.lutzluca.btrbz.core.iteminfo;
 
-import com.github.lutzluca.btrbz.core.appearance.UiPalette;
 import com.github.lutzluca.btrbz.core.iteminfo.charts.ChartScale;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
@@ -29,6 +28,10 @@ final class LiveQuoteStrip extends UiFlow {
     private final UiLabel buyOrders = new UiLabel(Component.empty(), UiTokens.colors().buyOrder());
     private final UiLabel sellOffers = new UiLabel(Component.empty(), UiTokens.colors().sellOffer());
     private final UiLabel spread = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
+    private final UiFlow buyColumn;
+    private final UiNode buyDivider;
+    private final UiNode spreadDivider;
+    private final UiFlow spreadColumn;
 
     LiveQuoteStrip() {
         super(Axis.HORIZONTAL, UiSizing.fill(), UiSizing.content());
@@ -36,21 +39,30 @@ final class LiveQuoteStrip extends UiFlow {
         this.gap(10);
         this.verticalAlignment(UiAlign.Vertical.CENTER);
         var colors = UiTokens.colors();
-        int background = UiPalette.blend(colors.surface(), colors.surfaceRaised(), 0.72);
-        this.surface(UiKitSurfaces.roundedPanel(background, 4));
+        this.surface(UiKitSurfaces.subtleCard());
 
-        this.child(column(this.buyHeader, this.buyOrders,
-            "Highest open buy order (instant sell price)."));
-        this.child(divider());
+        this.buyColumn = column(this.buyHeader, this.buyOrders,
+            "Highest open buy order (instant sell price).");
+        this.buyDivider = divider();
+        this.spreadDivider = divider();
+        this.spreadColumn = column(new UiLabel(Component.literal("Spread"), colors.textMuted()), this.spread,
+            "Lowest sell offer minus highest buy order.");
+
+        this.child(this.buyColumn);
+        this.child(this.buyDivider);
         this.child(column(this.sellHeader, this.sellOffers,
             "Lowest open sell offer (instant buy price)."));
-        this.child(divider());
-        this.child(column(new UiLabel(Component.literal("Spread"), colors.textMuted()), this.spread,
-            "Lowest sell offer minus highest buy order."));
+        this.child(this.spreadDivider);
+        this.child(this.spreadColumn);
     }
 
-    void update(@Nullable LiveProductSnapshot live, boolean compact) {
+    void update(@Nullable LiveProductSnapshot live, boolean allowSell, boolean compact) {
         var palette = UiTokens.colors();
+        this.buyColumn.visible(allowSell);
+        this.buyDivider.visible(allowSell);
+        this.spreadDivider.visible(allowSell);
+        this.spreadColumn.visible(allowSell);
+
         this.buyHeader.text(Component.literal(compact ? "Buy orders" : "Buy orders (instant sell)")
             .withStyle(UiStyles.color(palette.textMuted())));
         this.sellHeader.text(Component.literal(compact ? "Sell offers" : "Sell offers (instant buy)")
@@ -60,8 +72,11 @@ final class LiveQuoteStrip extends UiFlow {
         Double sellOfferPrice = live == null ? null : live.lowestSellOfferPrice().orElse(null);
         Double spreadValue = live == null ? null : live.spread().orElse(null);
 
-        this.buyOrders.text(priceComponent(buyOrderPrice, palette.buyOrder(), "", palette.textSecondary()));
         this.sellOffers.text(priceComponent(sellOfferPrice, palette.sellOffer(), "", palette.textSecondary()));
+        if (!allowSell) {
+            return;
+        }
+        this.buyOrders.text(priceComponent(buyOrderPrice, palette.buyOrder(), "", palette.textSecondary()));
 
         String pct = spreadValue == null || sellOfferPrice == null || sellOfferPrice <= 0
             ? ""

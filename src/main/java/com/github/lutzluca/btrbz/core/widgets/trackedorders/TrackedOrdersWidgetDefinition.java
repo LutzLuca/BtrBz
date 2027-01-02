@@ -45,7 +45,8 @@ public final class TrackedOrdersWidgetDefinition {
             .viewFactory(TrackedOrdersWidgetView::new)
             .actionHandler((action, _) -> handleAction(trackedOrders, config, action))
             .settingsPanel(TrackedOrdersWidgetDefinition::settingsPanel)
-            .minSize(WidgetLayoutTokens.panelWidth(200), 16)
+            .minSize(WidgetLayoutTokens.panelWidth(180), 16)
+            .collapsible()
             .build();
     }
 
@@ -74,7 +75,7 @@ public final class TrackedOrdersWidgetDefinition {
     private static UiNode settingsPanel(WidgetConfigHandle<TrackedOrdersWidgetConfig> binding) {
         var panel = WidgetSettingsPanel.panel();
         WidgetSettingsPanel.integer(panel, "Widget width", binding, c -> c.contentWidth,
-            (c, v) -> c.contentWidth = v, 200, 300,
+            (c, v) -> c.contentWidth = v, 180, 300,
             "Controls horizontal space without changing text or icon scale.");
         WidgetSettingsPanel.integer(panel, "Visible rows", binding, c -> c.visibleRows,
             (c, v) -> c.visibleRows = v, 1, 10,
@@ -82,6 +83,9 @@ public final class TrackedOrdersWidgetDefinition {
         WidgetSettingsPanel.enumeration(panel, "Density", binding, c -> c.layout, (c, v) -> c.layout = v,
             "Standard shows the product, amount, price and market position. Compact uses smaller icons "
                 + "and one line per order.");
+        WidgetSettingsPanel.bool(panel, "Abbreviate Enchanted", binding, c -> c.abbreviateEnchanted,
+            (c, v) -> c.abbreviateEnchanted = v,
+            "Shortens Enchanted to Ench. Long names also fall back automatically when space is tight.");
         WidgetSettingsPanel.enumeration(panel, "Sort order", binding, c -> c.sort, (c, v) -> c.sort = v,
             "Manual supports drag reordering. Newest and Status arrange orders automatically.");
         return panel;

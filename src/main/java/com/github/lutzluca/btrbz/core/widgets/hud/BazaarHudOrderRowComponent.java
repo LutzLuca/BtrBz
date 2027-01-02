@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.data.BazaarWidgetViewData;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarOrderText;
 import com.github.lutzluca.btrbz.core.widgets.ui.BazaarUi;
@@ -20,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
 /** Two-line HUD row with categorical state above order identity and market position. */
 final class BazaarHudOrderRowComponent extends UiNode {
     static final int ICON_SIZE = 16;
-    static final int LEFT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
+    static final int LEFT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + 1;
     static final int RIGHT_PADDING = WidgetLayoutTokens.ROW_HORIZONTAL_PADDING - 1;
     static final int HEIGHT = 21;
 
@@ -97,6 +98,10 @@ final class BazaarHudOrderRowComponent extends UiNode {
     public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
         if (!this.visible) {
             return;
+        }
+        if (this.order.status() == BazaarWidgetViewData.OrderStatus.Undercut) {
+            graphics.fill(this.x, this.y + 1, this.x + 2, this.y + this.height - 1,
+                UiTokens.colors().warning());
         }
         super.draw(graphics, mouseX, mouseY, partialTick, delta);
 

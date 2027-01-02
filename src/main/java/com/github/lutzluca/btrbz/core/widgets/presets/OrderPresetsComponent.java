@@ -4,6 +4,7 @@ import com.github.lutzluca.btrbz.BtrBz;
 
 import com.github.lutzluca.btrbz.cache.CacheDependencies;
 import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.cache.ClipboardTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
 import com.github.lutzluca.btrbz.data.BazaarData;
@@ -17,6 +18,7 @@ import com.github.lutzluca.btrbz.utils.GameUtils;
 import com.github.lutzluca.btrbz.utils.Utils;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Supplier;
@@ -35,11 +37,11 @@ public final class OrderPresetsComponent {
     private static final int CUSTOM_AMOUNT_SLOT = 16;
 
     private final BazaarData bazaarData;
-    private final BazaarProductContext productContext;
+    private final Supplier<@Nullable IndexedProduct> openedProduct;
+    private final CacheToken productChanges;
     private final ClipboardTracker clipboardTracker;
     private final PurseTracker purseTracker;
-    private final Supplier<OrderPresetsWidgetConfig> config;
-    private final Runnable save;
+    private final ProfileConfig profileConfig;
 
     private final CacheToken stateChanges = CacheToken.named("order-presets.state");
 
@@ -47,6 +49,10 @@ public final class OrderPresetsComponent {
     private int pendingVolume = -1;
 
     private boolean pendingPreset;
+    private boolean selectingSet;
+    private @Nullable String pickerProductId;
+    private long cachedPresetsRevision = -1L;
+    private @Nullable OrderPresetsData cachedPresets;
     @Getter
     @Accessors(fluent = true)
     private boolean inTransaction;
@@ -56,31 +62,83 @@ public final class OrderPresetsComponent {
         BazaarProductContext productContext,
         ClipboardTracker clipboardTracker,
         PurseTracker purseTracker,
-        Supplier<OrderPresetsWidgetConfig> config,
-        Runnable save
+        ProfileConfig profileConfig
     ) {
-        this.bazaarData = bazaarData;
-        this.productContext = productContext;
-        this.clipboardTracker = clipboardTracker;
-        this.purseTracker = purseTracker;
-        this.config = config;
-        this.save = save;
+        this(
+            bazaarData,
+            Objects.requireNonNull(productContext, "productContext")::openedProduct,
+            productContext.changes(),
+            clipboardTracker,
+            purseTracker,
+            profileConfig,
+            true);
+    }
 
-        if (normalizeInPlace(this.config.get().volumes)) {
-            this.save.run();
+    OrderPresetsComponent(
+        BazaarData bazaarData,
+        Supplier<@Nullable IndexedProduct> openedProduct,
+        CacheToken productChanges,
+        ClipboardTracker clipboardTracker,
+        PurseTracker purseTracker,
+        ProfileConfig profileConfig,
+        boolean registerScreenListeners
+    ) {
+        this.bazaarData = Objects.requireNonNull(bazaarData, "bazaarData");
+        this.openedProduct = Objects.requireNonNull(openedProduct, "openedProduct");
+        this.productChanges = Objects.requireNonNull(productChanges, "productChanges");
+        this.clipboardTracker = Objects.requireNonNull(clipboardTracker, "clipboardTracker");
+        this.purseTracker = Objects.requireNonNull(purseTracker, "purseTracker");
+        this.profileConfig = Objects.requireNonNull(profileConfig, "profileConfig");
+
+        this.profileConfig.normalizeAllOrderPresets(OrderPresetsData::normalizeInPlace);
+
+        if (registerScreenListeners) {
+            ScreenTracker.registerOnSwitch(current -> this.onScreenSwitch(current, ScreenTracker.get().getPrevInfo()));
+
+            ScreenTracker.registerOnLoaded(
+                info -> info.inMenu(BazaarMenuType.BuyOrderSetupVolume),
+                (info, inventory) -> inventory.getItem(CUSTOM_AMOUNT_SLOT)
+                    .map(GameUtils::getLore)
+                    .ifPresent(this::onMaximumVolumeLoaded));
         }
+    }
 
-        ScreenTracker.registerOnSwitch(current -> this.onScreenSwitch(current, ScreenTracker.get().getPrevInfo()));
-
-        ScreenTracker.registerOnLoaded(
-            info -> info.inMenu(BazaarMenuType.BuyOrderSetupVolume),
-            (info, inventory) -> inventory.getItem(CUSTOM_AMOUNT_SLOT)
-                .map(GameUtils::getLore)
-                .ifPresent(this::onMaximumVolumeLoaded));
+    public void onProfileScopeChanged() {
+        this.cancelPendingPreset();
+        this.selectingSet = false;
+        this.pickerProductId = null;
+        this.stateChanges.invalidate("profile scope changed");
     }
 
     public State currentState() {
         var product = this.currentProduct();
+        String productId = product == null ? null : product.productId();
+        var presetsData = this.effectivePresetsSnapshot();
+        var activeSetId = presetsData.resolvedSetId(productId).orElse(null);
+        String activeSetName = presetsData.setDisplayName(activeSetId);
+        var resolvedVolumes = presetsData.resolvedVolumes(productId);
+        var setOptions = new ArrayList<SetOption>();
+        setOptions.add(new SetOption(
+            null,
+            OrderPresetsData.DEFAULT_SET_NAME,
+            OrderPresetsComponent.normalizeConfiguredVolumes(presetsData.volumes())));
+        for (var entry : presetsData.safeSets().entrySet()) {
+            if (entry.getValue() != null) {
+                setOptions.add(new SetOption(
+                    entry.getKey(),
+                    entry.getValue().name(),
+                    entry.getValue().volumes()));
+            }
+        }
+        boolean canAssign = productId != null && this.profileConfig.canWriteActiveScope();
+        boolean pickerOpen = this.selectingSet
+            && canAssign
+            && setOptions.size() > 1
+            && Objects.equals(this.pickerProductId, productId);
+        if (!pickerOpen && this.selectingSet) {
+            this.selectingSet = false;
+            this.pickerProductId = null;
+        }
         double price = Optional.ofNullable(product)
             .map(ProductIdentity::fromIndex)
             .flatMap(this.bazaarData::highestBuyOrderPrice)
@@ -92,9 +150,64 @@ public final class OrderPresetsComponent {
             this.inTransaction,
             this.clipboardTracker.value(),
             this.purseTracker.value().orElse(Double.NaN),
-            product == null ? null : product.productId(),
+            productId,
+            activeSetId,
+            activeSetName,
+            List.copyOf(setOptions),
+            canAssign,
+            pickerOpen,
+            this.profileConfig.scope(),
             price,
-            List.copyOf(this.config.get().volumes));
+            List.copyOf(resolvedVolumes));
+    }
+
+    public boolean toggleSetPicker() {
+        var product = this.currentProduct();
+        String productId = product == null ? null : product.productId();
+        boolean hasCustomSets = !this.profileConfig.effectiveOrderPresets().safeSets().isEmpty();
+        boolean allowed = productId != null && this.profileConfig.canWriteActiveScope() && hasCustomSets;
+        boolean next = allowed && !(this.selectingSet && Objects.equals(this.pickerProductId, productId));
+        if (next == this.selectingSet && Objects.equals(this.pickerProductId, next ? productId : null)) {
+            return false;
+        }
+        this.selectingSet = next;
+        this.pickerProductId = next ? productId : null;
+        this.stateChanges.invalidate("preset set picker toggled");
+        return true;
+    }
+
+    public boolean assignProductSet(String expectedProductId, @Nullable String setId) {
+        return this.assignProductSet(expectedProductId, this.profileConfig.scope(), setId);
+    }
+
+    public boolean assignProductSet(
+        String expectedProductId,
+        ProfileConfig.Scope expectedScope,
+        @Nullable String setId
+    ) {
+        boolean wasSelecting = this.selectingSet;
+        this.selectingSet = false;
+        this.pickerProductId = null;
+        if (expectedProductId == null || expectedProductId.isBlank() || expectedScope == null) {
+            if (wasSelecting) {
+                this.stateChanges.invalidate("preset set picker closed");
+            }
+            return false;
+        }
+        var opened = this.currentProduct();
+        if (opened == null || !opened.productId().equals(expectedProductId)) {
+            if (wasSelecting) {
+                this.stateChanges.invalidate("preset set picker closed");
+            }
+            return false;
+        }
+        var result = this.profileConfig.mutateOrderPresetsFor(
+            expectedScope,
+            data -> data.assign(expectedProductId, setId));
+        if (result.applied() || wasSelecting) {
+            this.stateChanges.invalidate(result.applied() ? "item preset set assigned" : "preset set picker closed");
+        }
+        return result.applied();
     }
 
     public List<PresetState> currentPresets() {
@@ -104,10 +217,15 @@ public final class OrderPresetsComponent {
     public CacheDependencies dataDependencies() {
         return CacheDependencies.of(
             this.stateChanges,
+            this.profileConfig.presetsChanges(),
             this.clipboardTracker.changes(),
             this.purseTracker.changes(),
-            this.productContext.changes(),
+            this.productChanges,
             this.bazaarData.marketChanges());
+    }
+
+    public List<PresetState> presetsForState(State state) {
+        return presetsFor(state);
     }
 
     private static List<PresetState> presetsFor(State state) {
@@ -224,7 +342,7 @@ public final class OrderPresetsComponent {
     }
 
     public boolean apply(OrderPreset preset) {
-        if (!BtrBz.isActive()) {
+        if (!BtrBz.isMarketActive()) {
             return false;
         }
         int volume = switch (preset) {
@@ -303,7 +421,7 @@ public final class OrderPresetsComponent {
             return;
         }
 
-        if (BtrBz.isActive() && previous.inMenu(BazaarMenuType.BuyOrderSetupVolume)
+        if (BtrBz.isMarketActive() && previous.inMenu(BazaarMenuType.BuyOrderSetupVolume)
             && current.getScreen() instanceof SignEditScreen sign
             && this.pendingPreset
             && this.pendingVolume > 0) {
@@ -337,6 +455,8 @@ public final class OrderPresetsComponent {
     public void cancelTransaction() {
         this.cancelPendingPreset();
         this.inTransaction = false;
+        this.selectingSet = false;
+        this.pickerProductId = null;
         this.maximumVolume = null;
         this.stateChanges.invalidate("order preset transaction ended");
     }
@@ -347,11 +467,23 @@ public final class OrderPresetsComponent {
     }
 
     void onMaximumVolumeLoaded(List<String> lore) {
-        readMaximumVolume(lore).ifPresent(value -> this.setMaximumVolume(value, "maximum order volume loaded"));
+        var parsed = readMaximumVolume(lore);
+        if (parsed.isPresent()) {
+            this.setMaximumVolume(parsed.getAsInt(), "maximum order volume loaded");
+        }
+    }
+
+    private OrderPresetsData effectivePresetsSnapshot() {
+        long revision = this.profileConfig.presetsChanges().revision();
+        if (this.cachedPresets == null || this.cachedPresetsRevision != revision) {
+            this.cachedPresets = this.profileConfig.effectiveOrderPresets();
+            this.cachedPresetsRevision = revision;
+        }
+        return this.cachedPresets;
     }
 
     private @Nullable IndexedProduct currentProduct() {
-        return this.productContext.openedProduct();
+        return this.openedProduct.get();
     }
 
     private void setMaximumVolume(int value, String reason) {
@@ -464,12 +596,25 @@ public final class OrderPresetsComponent {
         record CannotAffordSingleItem(OrderPreset preset, double missingCoins) implements Unavailable {}
     }
 
+    public record SetOption(@Nullable String setId, String name, List<Integer> volumes) {
+        public SetOption {
+            Objects.requireNonNull(name, "name");
+            volumes = volumes == null ? List.of() : List.copyOf(volumes);
+        }
+    }
+
     public record State(
         OptionalInt maximumVolume,
         boolean inTransaction,
         String clipboard,
         double purse,
         @Nullable String productId,
+        @Nullable String activeSetId,
+        String activeSetName,
+        List<SetOption> availableSets,
+        boolean canAssign,
+        boolean selectingSet,
+        ProfileConfig.Scope scope,
         double pricePerUnit,
         List<Integer> volumes
     ) {}

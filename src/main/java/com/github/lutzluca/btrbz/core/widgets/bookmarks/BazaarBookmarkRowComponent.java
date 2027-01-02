@@ -9,10 +9,13 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiItem;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKeyedList;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.bookmarks.BookmarksWidgetDefinition.Action;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetLayoutTokens;
+import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
@@ -23,10 +26,12 @@ import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 final class BazaarBookmarkRowComponent extends UiNode {
-    static final int HEIGHT = 19;
+    static final int HEIGHT = 18;
     private static final int ICON_SIZE = 14;
-    private static final int DOT_SIZE = 6;
-    private static final int DOT_GAP = 4;
+    private static final int GRIP_GUTTER = 6;
+    private static final int INDICATOR_SLOT_WIDTH = 5;
+    private static final int INDICATOR_GAP = 3;
+    private static final int INDICATOR_BLOCK_WIDTH = INDICATOR_SLOT_WIDTH * 2 + INDICATOR_GAP;
 
     private final UiKeyedList<String, BookmarksWidgetData.Bookmark, BazaarBookmarkRowComponent> list;
     private final UiItem item;
@@ -36,6 +41,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
     private Component productName;
 
     private boolean interactive;
+    private boolean canOpen;
     private boolean reorderable;
     private boolean reserveScrollbarSpace;
     private Consumer<Action> actions;
@@ -50,6 +56,7 @@ final class BazaarBookmarkRowComponent extends UiNode {
         BookmarksWidgetData.Bookmark bookmark,
         BookmarksWidgetConfig options,
         boolean interactive,
+        boolean canOpen,
         boolean reserveScrollbarSpace,
         Consumer<Action> actions
     ) {
@@ -59,25 +66,65 @@ final class BazaarBookmarkRowComponent extends UiNode {
         this.attachChild(this.item);
         this.sizing(UiSizing.fill(100), UiSizing.fixed(HEIGHT));
 
-        this.update(bookmark, options, interactive, reserveScrollbarSpace, actions);
+        this.update(bookmark, options, interactive, canOpen, reserveScrollbarSpace, actions);
     }
 
     void update(
         BookmarksWidgetData.Bookmark bookmark,
         BookmarksWidgetConfig options,
         boolean interactive,
+        boolean canOpen,
         boolean reserveScrollbarSpace,
         Consumer<Action> actions
     ) {
+        boolean nextReorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
+        boolean reorderChanged = this.reorderable != nextReorderable;
         this.bookmark = bookmark;
         this.productName = UiStyles.productName(bookmark.nativeName(), false);
         this.interactive = interactive;
-        this.reorderable = interactive && options.sort == BookmarksWidgetConfig.BookmarkSort.Manual;
+        this.canOpen = canOpen;
+        this.reorderable = nextReorderable;
         this.reserveScrollbarSpace = reserveScrollbarSpace;
         this.actions = actions;
         this.drawName = null;
         this.item.stack(bookmark.itemStack());
-        this.cursor(interactive ? CursorTypes.POINTING_HAND : null);
+        this.cursor(interactive && (canOpen || this.reorderable) ? CursorTypes.POINTING_HAND : null);
+        this.tooltip(WidgetTooltips.wrapped(buildTooltip(this.productName, bookmark, canOpen, this.reorderable)));
+        if (reorderChanged) {
+            this.invalidateLayout();
+        }
+    }
+
+    private static List<Component> buildTooltip(
+        Component productName,
+        BookmarksWidgetData.Bookmark bookmark,
+        boolean canOpen,
+        boolean reorderable
+    ) {
+        var lines = new ArrayList<Component>(4);
+        lines.add(productName);
+        if (bookmark.buyOrder() && bookmark.sellOrder()) {
+            lines.add(Component.literal("Active: ").withStyle(UiStyles.muted())
+                .append(Component.literal("Buy Order").withStyle(UiStyles.color(UiTokens.colors().buyOrder())))
+                .append(Component.literal(" & ").withStyle(UiStyles.muted()))
+                .append(Component.literal("Sell Offer").withStyle(UiStyles.color(UiTokens.colors().sellOffer()))));
+        } else if (bookmark.buyOrder()) {
+            lines.add(Component.literal("Active: ").withStyle(UiStyles.muted())
+                .append(Component.literal("Buy Order").withStyle(UiStyles.color(UiTokens.colors().buyOrder()))));
+        } else if (bookmark.sellOrder()) {
+            lines.add(Component.literal("Active: ").withStyle(UiStyles.muted())
+                .append(Component.literal("Sell Offer").withStyle(UiStyles.color(UiTokens.colors().sellOffer()))));
+        }
+        if (canOpen) {
+            lines.add(Component.literal(reorderable
+                ? "Click to open | Drag to reorder | Ctrl+Right-Click to remove"
+                : "Click to open | Ctrl+Right-Click to remove").withStyle(UiStyles.label()));
+        } else {
+            lines.add(Component.literal("Requires an active Booster Cookie to open via /bz.")
+                .withStyle(UiStyles.muted()));
+            lines.add(Component.literal("Ctrl+Right-Click to remove").withStyle(UiStyles.label()));
+        }
+        return lines;
     }
 
     @Override
@@ -85,10 +132,14 @@ final class BazaarBookmarkRowComponent extends UiNode {
         return this.children;
     }
 
+    private int leadingInset() {
+        return WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + (this.reorderable ? GRIP_GUTTER : 0);
+    }
+
     @Override
     protected void onLayout() {
         this.item.layout(
-            this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING,
+            this.x + this.leadingInset(),
             this.y + (this.height - ICON_SIZE) / 2,
             ICON_SIZE,
             ICON_SIZE);
@@ -110,6 +161,9 @@ final class BazaarBookmarkRowComponent extends UiNode {
                 // Bubble to UiKeyedList to distinguish click from hold/drag reorder.
                 return false;
             }
+            if (!this.canOpen) {
+                return false;
+            }
             this.actions.accept(new Action.Open(this.bookmark.productId()));
             return true;
         }
@@ -128,12 +182,14 @@ final class BazaarBookmarkRowComponent extends UiNode {
             return;
         }
         boolean dragged = this.bookmark.productId().equals(this.list.draggedKey());
-        if (dragged) {
-            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowSelected());
-        } else if (this.interactive
+        boolean hovered = !dragged
+            && this.interactive
             && !this.list.isDragging()
             && !this.list.scrollbarCaptured()
-            && this.isInBoundingBox(mouseX, mouseY)) {
+            && this.isInBoundingBox(mouseX, mouseY);
+        if (dragged) {
+            graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowSelected());
+        } else if (hovered) {
             graphics.fill(this.x, this.y, this.x + this.width, this.y + this.height, UiTokens.colors().rowHover());
         }
 
@@ -141,15 +197,14 @@ final class BazaarBookmarkRowComponent extends UiNode {
         this.item.draw(graphics, mouseX, mouseY, partialTick, delta);
 
         var font = Minecraft.getInstance().font;
-        int textX = this.x + WidgetLayoutTokens.ROW_HORIZONTAL_PADDING + ICON_SIZE + 3;
+        int textX = this.x + this.leadingInset() + ICON_SIZE + 3;
 
-        int indicatorCount = (this.bookmark.buyOrder() ? 1 : 0) + (this.bookmark.sellOrder() ? 1 : 0);
-        int indicatorWidth = indicatorCount == 0
-            ? 0
-            : indicatorCount * DOT_SIZE + (indicatorCount - 1) * DOT_GAP;
+        boolean hasIndicator = this.bookmark.buyOrder() || this.bookmark.sellOrder();
+        int indicatorWidth = hasIndicator ? INDICATOR_BLOCK_WIDTH : 0;
 
         int trailingInset = WidgetLayoutTokens.rowTrailingInset(this.reserveScrollbarSpace);
-        int available = Math.max(0, this.x + this.width - trailingInset - indicatorWidth - 6 - textX);
+        int available = Math.max(0,
+            this.x + this.width - trailingInset - indicatorWidth - (hasIndicator ? 5 : 2) - textX);
 
         long revision = TextRenderRevision.current();
         if (this.drawName == null || this.drawNameWidth != this.width || this.drawNameRevision != revision) {
@@ -162,20 +217,37 @@ final class BazaarBookmarkRowComponent extends UiNode {
         this.retainedText.begin();
         this.retainedText.draw(graphics, font, this.drawName, textX, textY, UiTokens.colors().textPrimary(), false);
 
-        int dotX = this.x + this.width - trailingInset - indicatorWidth;
-        int dotY = this.y + (this.height - DOT_SIZE) / 2;
-
-        if (this.bookmark.buyOrder()) {
-            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().buyOrder());
-            dotX += DOT_SIZE + DOT_GAP;
+        if (hasIndicator) {
+            int buyX = this.x + this.width - trailingInset - INDICATOR_BLOCK_WIDTH;
+            int sellX = buyX + INDICATOR_SLOT_WIDTH + INDICATOR_GAP;
+            int indicatorY = this.y + (this.height - 3) / 2;
+            if (this.bookmark.buyOrder()) {
+                drawUpTriangle(graphics, buyX, indicatorY, UiTokens.colors().buyOrder());
+            }
+            if (this.bookmark.sellOrder()) {
+                drawDownTriangle(graphics, sellX, indicatorY, UiTokens.colors().sellOffer());
+            }
         }
-        if (this.bookmark.sellOrder()) {
-            drawCircleDot(graphics, dotX, dotY, UiTokens.colors().sellOffer());
+
+        if ((hovered || dragged) && this.reorderable) {
+            UiIcons.DRAG_GRIP.draw(
+                graphics,
+                this.x + 2,
+                this.y + (this.height - 5) / 2,
+                5,
+                UiTokens.colors().textMuted());
         }
     }
 
-    private static void drawCircleDot(GuiGraphicsExtractor graphics, int x, int y, int color) {
-        graphics.fill(x + 1, y, x + DOT_SIZE - 1, y + DOT_SIZE, color);
-        graphics.fill(x, y + 1, x + DOT_SIZE, y + DOT_SIZE - 1, color);
+    private static void drawUpTriangle(GuiGraphicsExtractor graphics, int x, int y, int color) {
+        graphics.fill(x + 2, y, x + 3, y + 1, color);
+        graphics.fill(x + 1, y + 1, x + 4, y + 2, color);
+        graphics.fill(x, y + 2, x + 5, y + 3, color);
+    }
+
+    private static void drawDownTriangle(GuiGraphicsExtractor graphics, int x, int y, int color) {
+        graphics.fill(x, y, x + 5, y + 1, color);
+        graphics.fill(x + 1, y + 1, x + 4, y + 2, color);
+        graphics.fill(x + 2, y + 2, x + 3, y + 3, color);
     }
 }

@@ -6,8 +6,10 @@ import com.github.lutzluca.btrbz.core.ui.UiStyles;
 
 import com.github.lutzluca.btrbz.BtrBz;
 import com.github.lutzluca.btrbz.compat.mc.PlatformCompat;
+import com.github.lutzluca.btrbz.core.runtime.ProfileTracker;
 import com.github.lutzluca.btrbz.data.BazaarData;
 import com.github.lutzluca.btrbz.data.ProductIdentity;
+import com.github.lutzluca.btrbz.data.npc.NpcPricingService;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
@@ -46,6 +48,8 @@ public final class ProductInformation {
     private static final int CUSTOM_ITEM_IDX = 22;
     private final BazaarData bazaarData;
     private final BazaarProductContext productContext;
+    private final NpcPricingService npcPricing;
+    private final ProfileTracker profileTracker;
     private final Supplier<ProductInfoConfig> config;
     private final ProductInfoContextResolver contextResolver;
     private final PriceCache priceCache;
@@ -60,10 +64,14 @@ public final class ProductInformation {
     public ProductInformation(
         BazaarData bazaarData,
         BazaarProductContext productContext,
+        NpcPricingService npcPricing,
+        ProfileTracker profileTracker,
         Supplier<ProductInfoConfig> config
     ) {
         this.bazaarData = bazaarData;
         this.productContext = productContext;
+        this.npcPricing = npcPricing;
+        this.profileTracker = profileTracker;
         this.config = config;
         this.contextResolver = new ProductInfoContextResolver(bazaarData);
         this.priceCache = new PriceCache();
@@ -84,9 +92,12 @@ public final class ProductInformation {
     private ItemStack createProductInfoItem() {
         var cfg = this.config.get();
 
-        if (this.cachedProductInfoItem != null && this.cachedProductInfoSite == cfg.site
+        if (this.cachedProductInfoItem != null
+            && !this.cachedProductInfoItem.isEmpty()
+            && this.cachedProductInfoItem.getCount() == 1
+            && this.cachedProductInfoSite == cfg.site
             && this.cachedTextRevision == TextRenderRevision.current()) {
-            return this.cachedProductInfoItem.copy();
+            return this.cachedProductInfoItem;
         }
 
         var item = new ItemStack(Items.PAPER);
@@ -115,22 +126,25 @@ public final class ProductInformation {
         this.cachedProductInfoItem = item;
         this.cachedProductInfoSite = cfg.site;
         this.cachedTextRevision = TextRenderRevision.current();
-        return this.cachedProductInfoItem.copy();
+        return this.cachedProductInfoItem;
     }
 
     private void registerTooltipDisplay() {
         ItemTooltipCallback.EVENT.register((stack, ctx, type, lines) -> {
-            if (!BtrBz.isActive()) {
+            if (!BtrBz.isRunning()) {
                 return;
             }
             var cfg = this.config.get();
             if (!cfg.enabled) {
                 return;
             }
-            boolean wantCtrlShift = cfg.ctrlShiftEnabled;
-            boolean wantPrice = cfg.priceTooltipEnabled;
-            boolean wantEssence = cfg.essenceCostEnabled;
-            if (!wantCtrlShift && !wantPrice && !wantEssence) {
+            var mode = this.profileTracker.effectiveMode();
+            boolean marketActive = BtrBz.isMarketActive();
+            boolean wantCtrlShift = marketActive && cfg.ctrlShiftEnabled;
+            boolean wantPrice = marketActive && cfg.priceTooltipEnabled;
+            boolean wantEssence = marketActive && !mode.isRestricted() && cfg.essenceCostEnabled;
+            boolean wantNpc = cfg.npcPriceTooltipEnabled;
+            if (!wantCtrlShift && !wantPrice && !wantEssence && !wantNpc) {
                 return;
             }
 
@@ -140,12 +154,16 @@ public final class ProductInformation {
                 : this.isStackInPlayerInventoryFallback(stack);
             var menu = (hoveredSlot != null && !playerInvStack) ? this.menuContext(hoveredSlot) : null;
 
-            boolean ctrlShiftEligible = this.isCtrlShiftEligible(cfg, playerInvStack);
-            ProductLookup lookup = (ctrlShiftEligible || wantPrice)
-                ? this.cachedTooltipLookup(stack, menu, cfg.requireMatchingName)
+            boolean ctrlShiftEligible = wantCtrlShift && this.isCtrlShiftEligible(cfg, playerInvStack);
+            TooltipLookup lookup = (ctrlShiftEligible || wantPrice || wantNpc)
+                ? this.cachedTooltipLookup(stack, menu, playerInvStack, marketActive, cfg.requireMatchingName)
                 : null;
 
-            if (ctrlShiftEligible && lookup != null && lookup.marketProductId().isPresent()) {
+            var bazaar = lookup == null ? null : lookup.bazaar();
+            String bazaarProductId = bazaar == null ? null : bazaar.marketProductId().orElse(null);
+            boolean bazaarAllowedForItem = bazaarProductId != null && mode.canTradeOnBazaar(bazaarProductId);
+
+            if (ctrlShiftEligible && bazaarAllowedForItem) {
                 lines.add(Component.empty());
                 lines.add(Component.literal("CTRL").withStyle(UiStyles.key())
                     .append(Component.literal("+").withStyle(UiStyles.muted()))
@@ -156,9 +174,36 @@ public final class ProductInformation {
                     .append(Component.literal(cfg.site.displayName()).withStyle(UiStyles.action())));
             }
 
-            if (wantPrice && lookup != null && lookup.prices() != null) {
-                ProductInfoTooltip.append(lines, lookup.prices(), lookup.quantity(),
-                    Minecraft.getInstance().hasShiftDown());
+            boolean shiftHeld = Minecraft.getInstance().hasShiftDown();
+            var npc = wantNpc && lookup != null ? lookup.npc() : null;
+            boolean showBuy = wantPrice && bazaarProductId != null
+                && mode.canBuyOnBazaar(bazaarProductId)
+                && bazaar != null
+                && bazaar.prices() != null;
+            boolean showSell = wantPrice && bazaarProductId != null
+                && mode.canSellOnBazaar(bazaarProductId)
+                && bazaar != null
+                && bazaar.prices() != null;
+
+            ProductInfoTooltip.Prices combinedPrices = null;
+            ProductInfoQuantity combinedQuantity = null;
+            if (showBuy || showSell) {
+                combinedPrices = bazaar.prices().withDisplay(
+                    showBuy, showSell, npc != null ? npc.npcSellPrice() : null);
+                combinedQuantity = bazaar.quantity();
+            } else if (npc != null && npc.npcSellPrice() != null) {
+                combinedPrices = ProductInfoTooltip.Prices.npcOnly(npc.npcSellPrice());
+                combinedQuantity = npc.quantity();
+            }
+
+            boolean priceSectionAppended = false;
+            if (combinedPrices != null && combinedQuantity != null) {
+                ProductInfoTooltip.append(lines, combinedPrices, combinedQuantity, shiftHeld);
+                priceSectionAppended = true;
+            }
+
+            if (npc != null && npc.armorSet() != null) {
+                ProductInfoTooltip.appendMuseumArmorSet(lines, npc.armorSet(), !priceSectionAppended);
             }
 
             if (wantEssence) {
@@ -171,21 +216,34 @@ public final class ProductInformation {
         });
     }
 
-    private @Nullable ProductLookup cachedTooltipLookup(
+    private TooltipLookup cachedTooltipLookup(
         ItemStack stack,
         @Nullable ProductInfoContextResolver.MenuContext menu,
+        boolean playerInventorySlot,
+        boolean marketActive,
         boolean requireMatchingName
     ) {
         long marketRev = this.bazaarData.marketChanges().revision();
         long indexRev = this.bazaarData.indexChanges().revision();
+        long npcRev = this.npcPricing.changes().revision();
+        long profileRev = this.profileTracker.modeChanges().revision();
         int count = stack.getCount();
         if (this.tooltipCache != null
-            && this.tooltipCache.matches(stack, count, menu, marketRev, indexRev, requireMatchingName)) {
+            && this.tooltipCache.matches(
+                stack, count, menu, playerInventorySlot, marketActive, marketRev, indexRev, npcRev, profileRev,
+                requireMatchingName)) {
             return this.tooltipCache.result();
         }
-        var result = this.lookup(stack, menu);
+        var resolved = this.contextResolver.resolve(stack, menu, requireMatchingName);
+        ProductLookup bazaarLookup = (marketActive && resolved != null)
+            ? new ProductLookup(resolved.product(), this.priceCache.get(resolved.product()), resolved.quantity())
+            : null;
+        var npcLookup = this.contextResolver.resolveNpc(
+            stack, menu, playerInventorySlot, resolved, requireMatchingName, this.npcPricing);
+        var result = new TooltipLookup(bazaarLookup, npcLookup);
         this.tooltipCache = new TooltipLookupCache(
-            stack, count, menu, marketRev, indexRev, requireMatchingName, result);
+            stack, count, menu, playerInventorySlot, marketActive, marketRev, indexRev, npcRev, profileRev,
+            requireMatchingName, result);
         return result;
     }
 
@@ -222,8 +280,10 @@ public final class ProductInformation {
         var info = ScreenTracker.get().getCurrInfo();
         var screen = info.getGenericContainerScreen().orElse(null);
         if (menuSlot != null && screen != null && menuSlot.container == screen.getMenu().getContainer()) {
-            return new ProductInfoContextResolver.MenuContext(screen.getTitle().getString(),
-                info.getMenuType().orElse(null), menuSlot.getContainerSlot());
+            return new ProductInfoContextResolver.MenuContext(
+                info.containerName().orElse(""),
+                info.getMenuType().orElse(null),
+                menuSlot.getContainerSlot());
         }
         return null;
     }
@@ -292,27 +352,44 @@ public final class ProductInformation {
         }
     }
 
+    private record TooltipLookup(
+        @Nullable ProductLookup bazaar,
+        @Nullable ProductInfoContextResolver.NpcLookup npc
+    ) {}
+
     private record TooltipLookupCache(
         ItemStack stack,
         int count,
         @Nullable ProductInfoContextResolver.MenuContext menu,
+        boolean playerInventorySlot,
+        boolean marketActive,
         long marketRev,
         long indexRev,
+        long npcRev,
+        long profileRev,
         boolean requireMatchingName,
-        @Nullable ProductLookup result
+        TooltipLookup result
     ) {
         boolean matches(
             ItemStack otherStack,
             int otherCount,
             @Nullable ProductInfoContextResolver.MenuContext otherMenu,
+            boolean otherPlayerInventorySlot,
+            boolean otherMarketActive,
             long otherMarketRev,
             long otherIndexRev,
+            long otherNpcRev,
+            long otherProfileRev,
             boolean otherRequireMatchingName
         ) {
             return this.stack == otherStack
                 && this.count == otherCount
+                && this.playerInventorySlot == otherPlayerInventorySlot
+                && this.marketActive == otherMarketActive
                 && this.marketRev == otherMarketRev
                 && this.indexRev == otherIndexRev
+                && this.npcRev == otherNpcRev
+                && this.profileRev == otherProfileRev
                 && this.requireMatchingName == otherRequireMatchingName
                 && Objects.equals(this.menu, otherMenu);
         }
@@ -352,9 +429,11 @@ public final class ProductInformation {
         @Override
         public boolean matches(SlotView view) {
             var cfg = ProductInformation.this.config.get();
+            var opened = ProductInformation.this.productContext.openedProduct();
             return cfg.enabled
                 && cfg.itemClickEnabled
-                && ProductInformation.this.productContext.openedProduct() != null
+                && opened != null
+                && ProductInformation.this.profileTracker.effectiveMode().canTradeOnBazaar(opened.productId())
                 && !view.playerInventorySlot()
                 && view.slotIdx() == CUSTOM_ITEM_IDX
                 && view.getCurrInfo().inMenu(BazaarMenuType.Item);
@@ -401,6 +480,9 @@ public final class ProductInformation {
             var productId = lookup.marketProductId();
             if (productId.isEmpty()) {
                 log.warn("No Bazaar product found for {}", ctx.view().getSlot().getItem().getHoverName().getString());
+                return SlotClickResult.Pass;
+            }
+            if (!ProductInformation.this.profileTracker.effectiveMode().canTradeOnBazaar(productId.get())) {
                 return SlotClickResult.Pass;
             }
 

@@ -13,5 +13,8 @@ public interface WidgetView<D, C, A> {
     /** Arrange responsive content in the host's available logical space before measurement. */
     default void updateLayout(UiSize availableSpace) {}
 
+    /** Update collapsed presentation and wire the host's collapse toggle callback for collapsible widgets. */
+    default void updateCollapsed(boolean collapsed, Runnable onToggleCollapse) {}
+
     default void close() {}
 }

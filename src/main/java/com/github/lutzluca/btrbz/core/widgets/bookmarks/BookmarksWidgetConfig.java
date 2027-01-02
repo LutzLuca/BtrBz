@@ -8,10 +8,7 @@ import com.google.gson.JsonDeserializationContext;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.annotations.JsonAdapter;
-import com.google.gson.annotations.SerializedName;
 import java.lang.reflect.Type;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 
@@ -20,13 +17,10 @@ public final class BookmarksWidgetConfig {
         Manual, Alphabetical
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.145, 0.62));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.02, 0.58));
     public int contentWidth = 200;
     public int visibleRows = 5;
     public BookmarkSort sort = BookmarkSort.Manual;
-
-    @SerializedName("items")
-    public List<BookmarkedProduct> products = new ArrayList<>();
 
     public static void resetPreferences(BookmarksWidgetConfig current, BookmarksWidgetConfig defaults) {
         current.contentWidth = defaults.contentWidth;

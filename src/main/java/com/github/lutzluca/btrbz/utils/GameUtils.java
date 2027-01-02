@@ -42,7 +42,7 @@ public final class GameUtils {
      * broken by Skyblocker; {@code setScreen(null)} is used instead.</p>
      */
     public static void submitSignValue(SignEditScreen signEditScreen, String value) {
-        if (!BtrBz.isActive() || ScreenTracker.get().getCurrInfo().getScreen() != signEditScreen) {
+        if (!BtrBz.isMarketActive() || ScreenTracker.get().getCurrInfo().getScreen() != signEditScreen) {
             return;
         }
         var accessor = (AbstractSignEditScreenAccessor) signEditScreen;
@@ -133,6 +133,26 @@ public final class GameUtils {
             }
         }
 
+        return lines;
+    }
+
+    public static List<String> getTabListLines() {
+        var client = Minecraft.getInstance();
+        var connection = client.getConnection();
+        if (connection == null) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>();
+        for (var entry : connection.getListedOnlinePlayers()) {
+            var display = entry.getTabListDisplayName();
+            if (display == null) {
+                continue;
+            }
+            String cleaned = Utils.cleanDisplayName(display.getString());
+            if (!cleaned.isEmpty()) {
+                lines.add(cleaned);
+            }
+        }
         return lines;
     }
 

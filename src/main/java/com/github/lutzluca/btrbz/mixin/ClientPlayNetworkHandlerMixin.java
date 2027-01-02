@@ -6,6 +6,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -42,5 +43,10 @@ public class ClientPlayNetworkHandlerMixin {
             return;
         }
         ScreenTracker.get().onSlotUpdate(packet);
+    }
+
+    @Inject(method = "handleTabListCustomisation", at = @At("RETURN"))
+    private void onTabListCustomisation(ClientboundTabListPacket packet, CallbackInfo ci) {
+        BtrBz.onTabListFooter(packet.footer());
     }
 }

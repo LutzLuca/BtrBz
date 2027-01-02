@@ -1,5 +1,6 @@
 package com.github.lutzluca.btrbz.core.widgets.ui;
 
+import com.github.lutzluca.btrbz.compat.mc.TextCompat;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiNode;
 import com.github.lutzluca.btrbz.core.ui.kit.UiTransform;
@@ -16,6 +17,7 @@ import net.minecraft.util.ARGB;
 /** Thin widget placement and chrome container over {@link UiTransform}. */
 @Slf4j
 public final class WidgetSlotComponent extends UiTransform {
+    private static final int LOW_ALPHA_SHADOW_THRESHOLD = 0x70;
     @Getter
     @Accessors(fluent = true)
     private final WidgetId widgetId;
@@ -86,7 +88,9 @@ public final class WidgetSlotComponent extends UiTransform {
     @Override
     public void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, float delta) {
         try {
-            super.draw(graphics, mouseX, mouseY, partialTick, delta);
+            boolean forceShadow = ARGB.alpha(this.backgroundColor) < LOW_ALPHA_SHADOW_THRESHOLD;
+            TextCompat.withForcedDropShadow(forceShadow,
+                () -> super.draw(graphics, mouseX, mouseY, partialTick, delta));
         } catch (RuntimeException exception) {
             log.warn("Widget {} failed while rendering", this.widgetId, exception);
         }

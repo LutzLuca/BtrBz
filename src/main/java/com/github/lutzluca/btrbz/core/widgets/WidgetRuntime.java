@@ -6,6 +6,7 @@ import com.github.lutzluca.btrbz.core.widgets.manager.WidgetEditor;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagementScreen;
 import com.github.lutzluca.btrbz.core.widgets.manager.WidgetManagerLauncher;
 import com.github.lutzluca.btrbz.core.widgets.runtime.WidgetHost;
+import com.github.lutzluca.btrbz.core.widgets.session.WidgetPreviewSessions;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSession;
 import com.github.lutzluca.btrbz.core.widgets.session.WidgetSessionProvider;
 import java.util.ArrayList;
@@ -60,16 +61,20 @@ public final class WidgetRuntime {
     }
 
     public WidgetHost createHudHost() {
-        return this.createHost(false);
+        var hudSession = WidgetPreviewSessions.hud();
+        var hudDefinitions = this.registry.all().stream()
+            .filter(definition -> definition.supports(hudSession))
+            .toList();
+        return this.createHost(hudDefinitions, false);
     }
 
     public WidgetHost createScreenHost() {
-        return this.createHost(true);
+        return this.createHost(this.registry.all(), true);
     }
 
-    private WidgetHost createHost(boolean placementDragging) {
+    private WidgetHost createHost(List<WidgetDefinition<?, ?, ?>> definitions, boolean placementDragging) {
         var host = WidgetHost.runtime(
-            this.registry.all(),
+            definitions,
             this.stateStore,
             this.sessionProvider,
             this.scrollOffsets,
@@ -130,8 +135,19 @@ public final class WidgetRuntime {
         return screen;
     }
 
+    public WidgetManagementScreen recreateManagementScreenForWidget(
+        WidgetManagementScreen previous,
+        WidgetId widgetId
+    ) {
+        var screen = previous.recreateForWidget(widgetId);
+        if (this.managementScreens.contains(previous)) {
+            this.managementScreens.add(screen);
+        }
+        return screen;
+    }
+
     public boolean canOpenContextualManager(@Nullable Screen screen) {
-        if (!this.runtime.isActive()) {
+        if (!this.runtime.isMarketActive()) {
             return false;
         }
         var session = this.sessionProvider.current(screen);

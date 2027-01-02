@@ -8,7 +8,7 @@ public final class OrderValueWidgetConfig {
         Detailed, Summary
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.393, 0.077));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.39, 0.075));
     public int contentWidth = 205;
     public ValueDisplay display = ValueDisplay.Detailed;
 

@@ -65,7 +65,7 @@ class ConfigStoreTest {
         void renamedProductContextStartsFreshAndPersistsUnderItsNewKey() throws IOException {
             var path = ConfigStoreTest.this.tempDir.resolve("product-context.json");
             Files.writeString(path, """
-                {"tax":2.5,"widgets":{
+                {"profileDefaults":{"tax":2.5},"widgets":{
                     "global_fine_tune_scale":1.35,
                     "price_diff":{"content_width":400,"mode":"Detailed","frame":{"enabled":false}}
                 }}
@@ -77,7 +77,7 @@ class ConfigStoreTest {
             Assertions.assertEquals(260, productContext.contentWidth);
             Assertions.assertEquals(ProductContextWidgetConfig.Mode.Compact, productContext.mode);
             Assertions.assertTrue(productContext.frame.enabled);
-            Assertions.assertEquals(2.5, store.config().tax);
+            Assertions.assertEquals(2.5, store.config().profileDefaults.tax);
             Assertions.assertEquals(1.35, store.config().widgets.globalFineTuneScale);
 
             productContext.contentWidth = 312;
@@ -94,6 +94,26 @@ class ConfigStoreTest {
             Assertions.assertEquals(312, reloaded.config().widgets.productContext.contentWidth);
             Assertions.assertEquals(ProductContextWidgetConfig.Mode.Detailed,
                 reloaded.config().widgets.productContext.mode);
+        }
+
+        @Test
+        void widgetFrameCollapsedStatePersistsAcrossReloads() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("widget-collapsed.json");
+
+            var store = new ConfigStore(path);
+            Assertions.assertTrue(store.load());
+            Assertions.assertFalse(store.config().widgets.bookmarks.frame.collapsed);
+            Assertions.assertFalse(store.config().widgets.orderBookPrice.frame.collapsed);
+
+            store.config().widgets.bookmarks.frame.collapsed = true;
+            store.config().widgets.orderBookPrice.frame.collapsed = true;
+            store.save();
+
+            var reloaded = new ConfigStore(path);
+            Assertions.assertTrue(reloaded.load());
+            Assertions.assertTrue(reloaded.config().widgets.bookmarks.frame.collapsed);
+            Assertions.assertTrue(reloaded.config().widgets.orderBookPrice.frame.collapsed);
+            Assertions.assertFalse(reloaded.config().widgets.trackedOrders.frame.collapsed);
         }
 
         @Test
@@ -135,7 +155,7 @@ class ConfigStoreTest {
         void invalidAlertTypeDoesNotPreventLoadingOtherSettings() throws IOException {
             var path = ConfigStoreTest.this.tempDir.resolve("invalid-alert-type.json");
             var json = JsonParser.parseString("""
-                {"tax": 1.5, "alert": {"alerts": []}}
+                {"profileDefaults": {"tax": 1.5}, "alert": {"alerts": []}}
                 """).getAsJsonObject();
             var gson = new GsonBuilder()
                 .registerTypeAdapter(Alert.class, new Alert.GsonAdapter())
@@ -152,7 +172,7 @@ class ConfigStoreTest {
             var store = new ConfigStore(path);
             Assertions.assertTrue(store.load());
             var manager = new AlertManager(new BazaarData(), () -> store.config().alert, store::save, _ -> {});
-            Assertions.assertEquals(1.5, store.config().tax);
+            Assertions.assertEquals(1.5, store.config().profileDefaults.tax);
             Assertions.assertEquals(1, manager.alerts().size());
             Assertions.assertEquals(123.4, ((AlertCondition.Price) manager.alerts().getFirst().condition).price());
         }
@@ -163,7 +183,7 @@ class ConfigStoreTest {
             var store = new ConfigStore(path);
 
             boolean changed = store.updateIfChanged(config -> {
-                config.tax = 2.5;
+                config.profileDefaults.tax = 2.5;
                 return true;
             });
 
@@ -172,7 +192,7 @@ class ConfigStoreTest {
 
             var reloaded = new ConfigStore(path);
             Assertions.assertTrue(reloaded.load());
-            Assertions.assertEquals(2.5, reloaded.config().tax);
+            Assertions.assertEquals(2.5, reloaded.config().profileDefaults.tax);
         }
 
         @Test
@@ -197,7 +217,7 @@ class ConfigStoreTest {
                 var config = store.config();
                 config.enabled = preferences.enabled();
                 config.alwaysActive = !preferences.enabled();
-                config.tax = 3.25;
+                config.profileDefaults.tax = 3.25;
                 config.widgets.globalFineTuneScale = 1.35;
                 config.widgets.bazaarOrders.toggleHintState = preferences.hintState();
                 config.productInfo.site = preferences.site();
@@ -225,7 +245,7 @@ class ConfigStoreTest {
                 var result = reloaded.config();
                 Assertions.assertEquals(preferences.enabled(), result.enabled, preferences.wireName());
                 Assertions.assertEquals(!preferences.enabled(), result.alwaysActive, preferences.wireName());
-                Assertions.assertEquals(3.25, result.tax);
+                Assertions.assertEquals(3.25, result.profileDefaults.tax);
                 Assertions.assertEquals(1.35, result.widgets.globalFineTuneScale);
                 Assertions.assertEquals(preferences.site(), result.productInfo.site, preferences.wireName());
                 Assertions.assertEquals(preferences.hintState(), result.widgets.bazaarOrders.supportedToggleHintState(),
@@ -304,8 +324,8 @@ class ConfigStoreTest {
             var second = new ConfigStore(secondPath);
 
             Assertions.assertNotSame(first.config(), second.config());
-            first.config().tax = 1.5;
-            second.config().tax = 4.5;
+            first.config().profileDefaults.tax = 1.5;
+            second.config().profileDefaults.tax = 4.5;
             first.save();
             second.save();
 
@@ -313,8 +333,8 @@ class ConfigStoreTest {
             var secondReloaded = new ConfigStore(secondPath);
             Assertions.assertTrue(firstReloaded.load());
             Assertions.assertTrue(secondReloaded.load());
-            Assertions.assertEquals(1.5, firstReloaded.config().tax);
-            Assertions.assertEquals(4.5, secondReloaded.config().tax);
+            Assertions.assertEquals(1.5, firstReloaded.config().profileDefaults.tax);
+            Assertions.assertEquals(4.5, secondReloaded.config().profileDefaults.tax);
         }
 
         @Test
@@ -324,7 +344,7 @@ class ConfigStoreTest {
             Queue<Runnable> clientTasks = new ArrayDeque<>();
             var store = new ConfigStore(path, scheduler, clientTasks::add);
 
-            store.config().tax = 2.25;
+            store.config().profileDefaults.tax = 2.25;
             store.save();
             Assertions.assertEquals(1, scheduler.recordedTasks().size());
             Assertions.assertFalse(Files.exists(path));
@@ -333,9 +353,9 @@ class ConfigStoreTest {
             Assertions.assertTrue(scheduler.recordedTasks().getFirst().isCancelled());
             var reloaded = new ConfigStore(path);
             Assertions.assertTrue(reloaded.load());
-            Assertions.assertEquals(2.25, reloaded.config().tax);
+            Assertions.assertEquals(2.25, reloaded.config().profileDefaults.tax);
 
-            store.config().tax = 3.75;
+            store.config().profileDefaults.tax = 3.75;
             store.save();
             store.save();
             Assertions.assertEquals(2, scheduler.recordedTasks().size(),
@@ -347,12 +367,54 @@ class ConfigStoreTest {
             Assertions.assertEquals(1, clientTasks.size());
             var beforeClientFlush = new ConfigStore(path);
             Assertions.assertTrue(beforeClientFlush.load());
-            Assertions.assertEquals(2.25, beforeClientFlush.config().tax);
+            Assertions.assertEquals(2.25, beforeClientFlush.config().profileDefaults.tax);
 
             clientTasks.remove().run();
             var afterTimer = new ConfigStore(path);
             Assertions.assertTrue(afterTimer.load());
-            Assertions.assertEquals(3.75, afterTimer.config().tax);
+            Assertions.assertEquals(3.75, afterTimer.config().profileDefaults.tax);
+        }
+
+        @Test
+        void failedLoadOfExistingTruncatedJsonBlocksSavesAndPreservesOriginalBytes() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("truncated.json");
+            String original = "{\"profileDefaults\":{\"tax\":2.5";
+            Files.writeString(path, original);
+
+            var scheduler = new ManualScheduledExecutor();
+            Queue<Runnable> clientTasks = new ArrayDeque<>();
+            var store = new ConfigStore(path, scheduler, clientTasks::add);
+
+            Assertions.assertFalse(store.load());
+            store.config().enabled = false;
+            store.save();
+            store.flushSync();
+            Assertions.assertTrue(scheduler.recordedTasks().isEmpty());
+            Assertions.assertEquals(original, Files.readString(path));
+
+            // Non-debounced store also blocks direct saves after a failed existing load.
+            var direct = new ConfigStore(path);
+            Assertions.assertFalse(direct.load());
+            direct.config().enabled = false;
+            direct.save();
+            direct.flushSync();
+            Assertions.assertEquals(original, Files.readString(path));
+        }
+
+        @Test
+        void cleanReloadWithNullLegacyProfileDoesNotRewriteFile() throws IOException {
+            var path = ConfigStoreTest.this.tempDir.resolve("clean-roundtrip.json");
+            var store = new ConfigStore(path);
+            Assertions.assertTrue(store.load());
+            store.save();
+            byte[] savedBytes = Files.readAllBytes(path);
+            var savedMtime = Files.getLastModifiedTime(path);
+
+            var reloaded = new ConfigStore(path);
+            Assertions.assertTrue(reloaded.load());
+            Assertions.assertNull(reloaded.config().legacyProfile);
+            Assertions.assertArrayEquals(savedBytes, Files.readAllBytes(path));
+            Assertions.assertEquals(savedMtime, Files.getLastModifiedTime(path));
         }
     }
 

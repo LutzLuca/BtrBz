@@ -44,7 +44,7 @@ public record AlertType(PriceSource source, Direction direction) {
         Sell;
 
         public String label() {
-            return this.name() + " Price";
+            return this == Buy ? "Instant buy" : "Instant sell";
         }
 
         public String reference() {

@@ -209,8 +209,11 @@ public final class UiKitSegmentedControl<T> extends UiNode {
                 int cellY = this.y + cellInset;
                 int cellH = Math.max(0, this.height - cellInset * 2);
                 if (isSelected) {
-                    UiKitSurfaces.drawRoundedRect(graphics, segX, cellY, segW, cellH,
-                        isHovered ? colors.surfaceHover() : colors.surfaceSelected(), 2);
+                    UiKitSurfaces.drawBorderedRoundedRect(
+                        graphics, segX, cellY, segW, cellH,
+                        colors.surfaceSelected(),
+                        colors.borderSelected(),
+                        2);
                 } else if (isHovered) {
                     UiKitSurfaces.drawRoundedRect(graphics, segX, cellY, segW, cellH, colors.rowHover(), 2);
                 }

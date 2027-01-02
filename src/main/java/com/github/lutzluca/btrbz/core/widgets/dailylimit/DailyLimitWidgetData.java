@@ -14,8 +14,8 @@ public final class DailyLimitWidgetData implements WidgetDataSource<DailyLimitWi
         WidgetConfigHandle<DailyLimitWidgetConfig> configHandle
     ) {
         this.component = component;
-        this.dependencies = CacheDependencies.of(
-            component.dataChanges(), component.utcDayTracker().changes(), configHandle.contentChanges());
+        this.dependencies = component.dataDependencies().and(
+            CacheDependencies.of(configHandle.contentChanges()));
     }
 
     @Override
@@ -31,19 +31,22 @@ public final class DailyLimitWidgetData implements WidgetDataSource<DailyLimitWi
     @Override
     public Snapshot snapshot(WidgetSession session) {
         var usage = this.component.currentUsage();
-
-        return new Snapshot(Math.round(usage.used()), Math.round(usage.limit()));
+        return new Snapshot(Math.round(usage.used()), Math.round(usage.limit()), usage.available());
     }
 
     public static Snapshot preview() {
-        return new Snapshot(11_250_000_000L, 15_000_000_000L);
+        return new Snapshot(11_250_000_000L, 15_000_000_000L, true);
     }
 
-    public record Snapshot(long used, long limit) {
+    public record Snapshot(long used, long limit, boolean usageAvailable) {
         public Snapshot {
             if (used < 0 || limit <= 0) {
                 throw new IllegalArgumentException("limit values must be positive");
             }
+        }
+
+        public Snapshot(long used, long limit) {
+            this(used, limit, true);
         }
     }
 }

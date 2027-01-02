@@ -24,7 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 @Slf4j
-public class BazaarData {
+public class BazaarData implements AutoCloseable {
 
     private final List<Consumer<MarketSnapshot>> listeners = new ArrayList<>();
     private final ConversionIndexService conversionIndexService;
@@ -57,6 +57,15 @@ public class BazaarData {
     public void loadConversions() {
         log.info("Loading bazaar conversion index");
         this.conversionIndexService.loadConversionIndex();
+    }
+
+    public void drainPendingConversionWork() {
+        this.conversionIndexService.drainPendingClientWork();
+    }
+
+    @Override
+    public void close() {
+        this.conversionIndexService.close();
     }
 
     public boolean refreshConversions(boolean manual) {

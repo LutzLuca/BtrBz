@@ -28,17 +28,29 @@ final class TrackedOrderNotifications {
         BazaarData bazaarData,
         OrderManagerConfig cfg
     ) {
+        notifyTransition(key, orders, prev, curr, bazaarData, cfg, true);
+    }
+
+    static void notifyTransition(
+        GroupKey key,
+        List<TrackedOrder> orders,
+        BucketState prev,
+        BucketState curr,
+        BazaarData bazaarData,
+        OrderManagerConfig cfg,
+        boolean allowRemoteAccess
+    ) {
         if (orders.isEmpty() || curr instanceof BucketState.Unknown) {
             return;
         }
 
         if (cfg.groupOrders && orders.size() > 1) {
-            notifyGroup(key, orders, prev, curr, bazaarData, cfg);
+            notifyGroup(key, orders, prev, curr, bazaarData, cfg, allowRemoteAccess);
             return;
         }
 
         for (var order : orders) {
-            notifySingle(order, prev, curr, bazaarData, cfg);
+            notifySingle(order, prev, curr, bazaarData, cfg, allowRemoteAccess);
         }
     }
 
@@ -47,7 +59,8 @@ final class TrackedOrderNotifications {
         BucketState prev,
         BucketState curr,
         BazaarData bazaarData,
-        OrderManagerConfig cfg
+        OrderManagerConfig cfg,
+        boolean allowRemoteAccess
     ) {
         var productName = productNameComponent(order.product, bazaarData);
         boolean includePrice = cfg.includePricePerUnit || curr instanceof BucketState.SelfUndercut;
@@ -62,7 +75,9 @@ final class TrackedOrderNotifications {
             prev,
             curr,
             cfg);
-        appendGotoIfConfigured(msg, curr, order.productName, cfg);
+        if (allowRemoteAccess) {
+            appendGotoIfConfigured(msg, curr, order.productName, cfg);
+        }
         Notifier.notifyPlayer(msg);
     }
 
@@ -72,7 +87,8 @@ final class TrackedOrderNotifications {
         BucketState prev,
         BucketState curr,
         BazaarData bazaarData,
-        OrderManagerConfig cfg
+        OrderManagerConfig cfg,
+        boolean allowRemoteAccess
     ) {
         int groupSize = orders.size();
         int totalVolume = orders.stream().mapToInt(order -> order.volume).sum();
@@ -89,7 +105,9 @@ final class TrackedOrderNotifications {
             prev,
             curr,
             cfg);
-        appendGotoIfConfigured(msg, curr, key.productName(), cfg);
+        if (allowRemoteAccess) {
+            appendGotoIfConfigured(msg, curr, key.productName(), cfg);
+        }
         Notifier.notifyPlayer(msg);
     }
 
@@ -151,7 +169,7 @@ final class TrackedOrderNotifications {
         return msg;
     }
 
-    private static void appendGotoIfConfigured(
+    static void appendGotoIfConfigured(
         MutableComponent msg,
         BucketState curr,
         String productName,

@@ -12,7 +12,7 @@ public final class ProductContextWidgetConfig {
         Short, Full
     }
 
-    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.4, 0.086));
+    public WidgetFrameConfig frame = new WidgetFrameConfig(WidgetPlacement.topLeft(0.39, 0.075));
     public int contentWidth = 260;
     public Mode mode = Mode.Compact;
     public NumberFormat numberFormat = NumberFormat.Short;

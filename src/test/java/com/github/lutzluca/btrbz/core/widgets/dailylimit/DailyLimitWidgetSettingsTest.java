@@ -32,7 +32,7 @@ class DailyLimitWidgetSettingsTest {
 
     @Test
     void formatLimitFormatsPositiveWholeNumbersWithCommas() {
-        Assertions.assertEquals("15,000,000,000", DailyLimitWidgetSettings.formatLimit(15_000_000_000.0));
-        Assertions.assertEquals("1", DailyLimitWidgetSettings.formatLimit(0.0));
+        Assertions.assertEquals("15,000,000,000", DailyLimitWidgetSettings.formatLimit(15_000_000_000L));
+        Assertions.assertEquals("1", DailyLimitWidgetSettings.formatLimit(0L));
     }
 }

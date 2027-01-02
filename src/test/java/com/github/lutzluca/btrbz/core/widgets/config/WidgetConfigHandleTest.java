@@ -25,44 +25,39 @@ class WidgetConfigHandleTest {
     @DisplayName("preference resets")
     class PreferenceResets {
         @Test
-        @DisplayName("preserve durable preset volumes")
-        void preservesPresetVolumes() {
-            var config = new OrderPresetsWidgetConfig();
-            config.contentWidth = 91;
-            config.volumes.addAll(List.of(64, 1024));
+        @DisplayName("reset visual preferences cleanly for presets and daily limit")
+        void resetsVisualPreferencesCleanly() {
+            var presets = new OrderPresetsWidgetConfig();
+            presets.contentWidth = 91;
+            presets.visibleRows = 7;
+            presets.clipboard = false;
             var changes = new AtomicInteger();
             var liveHandle = handle(
-                WidgetId.parse("btrbz:presets"), () -> config,
+                WidgetId.parse("btrbz:presets"), () -> presets,
                 OrderPresetsWidgetConfig::new, value -> value.frame,
                 OrderPresetsWidgetConfig::resetPreferences);
             var bound = liveHandle.bound(changes::incrementAndGet);
 
             bound.resetPreferences();
 
-            Assertions.assertEquals(50, config.contentWidth);
-            Assertions.assertEquals(5, config.visibleRows);
-            Assertions.assertEquals(List.of(64, 1024), config.volumes);
+            Assertions.assertEquals(78, presets.contentWidth);
+            Assertions.assertEquals(5, presets.visibleRows);
+            Assertions.assertTrue(presets.clipboard);
             Assertions.assertEquals(1, changes.get());
             Assertions.assertEquals(1L, liveHandle.contentChanges().revision());
-        }
 
-        @Test
-        @DisplayName("preserve daily accounting state")
-        void preservesDailyUsage() {
-            var config = new DailyLimitWidgetConfig();
-            config.numberStyle = NumberStyle.Exact;
-            config.usedToday = 1234;
-            config.lastResetEpochDay = 99;
-            var bound = handle(
-                WidgetId.parse("btrbz:daily"), () -> config,
+            var daily = new DailyLimitWidgetConfig();
+            daily.numberStyle = NumberStyle.Exact;
+            daily.showProgressBar = true;
+            var dailyBound = handle(
+                WidgetId.parse("btrbz:daily"), () -> daily,
                 DailyLimitWidgetConfig::new, value -> value.frame,
                 DailyLimitWidgetConfig::resetPreferences).bound(() -> {});
 
-            bound.resetPreferences();
+            dailyBound.resetPreferences();
 
-            Assertions.assertEquals(NumberStyle.Compact, config.numberStyle);
-            Assertions.assertEquals(1234, config.usedToday);
-            Assertions.assertEquals(99, config.lastResetEpochDay);
+            Assertions.assertEquals(NumberStyle.Compact, daily.numberStyle);
+            Assertions.assertFalse(daily.showProgressBar);
         }
 
         @Test

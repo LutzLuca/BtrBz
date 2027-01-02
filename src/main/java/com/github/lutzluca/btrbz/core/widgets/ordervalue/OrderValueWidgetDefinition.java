@@ -28,7 +28,8 @@ public final class OrderValueWidgetDefinition {
             value -> value.frame, OrderValueWidgetConfig::resetPreferences);
         var data = new MemoizedWidgetDataSource<>(new OrderValueWidgetData(component));
 
-        return WidgetDefinition.<OrderValueWidgetData.Snapshot, OrderValueWidgetConfig, Void>builder(ID, "Order Value")
+        return WidgetDefinition.<OrderValueWidgetData.Snapshot, OrderValueWidgetConfig, Void>builder(ID,
+            "Bazaar Overview")
             .description("Estimate the value of your Bazaar orders, including locked coins, unclaimed items and coins, "
                 + "and pending sell offers. Items use the order's displayed unit price. Claimable coins use the "
                 + "amount shown in the menu. Compact claim amounts are approximate. "
@@ -43,6 +44,7 @@ public final class OrderValueWidgetDefinition {
             .viewFactory(OrderValueWidgetView::new)
             .settingsPanel(OrderValueWidgetDefinition::settingsPanel)
             .minSize(WidgetLayoutTokens.panelWidth(90), 32)
+            .collapsible()
             .build();
     }
 

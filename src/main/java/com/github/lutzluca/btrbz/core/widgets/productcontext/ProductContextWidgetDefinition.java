@@ -41,6 +41,7 @@ public final class ProductContextWidgetDefinition {
             .viewFactory(ProductContextWidgetView::new)
             .settingsPanel(ProductContextWidgetSettings::create)
             .minSize(WidgetLayoutTokens.panelWidth(180), 36)
+            .collapsible()
             .build();
     }
 

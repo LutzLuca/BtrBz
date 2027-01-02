@@ -2,12 +2,14 @@ package com.github.lutzluca.btrbz.core.alert;
 
 import com.github.lutzluca.btrbz.core.ui.ProductSearchRow;
 import com.github.lutzluca.btrbz.core.ui.UiStyles;
+import com.github.lutzluca.btrbz.core.ui.kit.UiAlign;
 import com.github.lutzluca.btrbz.core.ui.kit.UiFlow;
 import com.github.lutzluca.btrbz.core.ui.kit.UiInsets;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSurfaces;
 import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.core.widgets.ui.WidgetTooltips;
 import com.github.lutzluca.btrbz.data.BazaarData;
@@ -20,7 +22,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -33,21 +37,42 @@ final class AlertListView {
 
     private final BazaarData data;
     private final AlertManager manager;
+    private final Predicate<String> canTradeOnBazaar;
+    private final BooleanSupplier remoteBazaarAccess;
     private final Callbacks callbacks;
     private final UiFlow rows = UiFlow.vertical(UiSizing.fill(100), UiSizing.content()).gap(6);
     private final List<ActiveQuote> activeQuotes = new ArrayList<>();
 
     private int contentWidth;
+    private @Nullable UUID armedDeleteId;
+    private AlertScreen.Tab currentTab = AlertScreen.Tab.Active;
 
-    AlertListView(BazaarData data, AlertManager manager, Callbacks callbacks) {
+    AlertListView(
+        BazaarData data,
+        AlertManager manager,
+        Predicate<String> canTradeOnBazaar,
+        BooleanSupplier remoteBazaarAccess,
+        Callbacks callbacks
+    ) {
         this.data = data;
         this.manager = manager;
+        this.canTradeOnBazaar = canTradeOnBazaar;
+        this.remoteBazaarAccess = remoteBazaarAccess;
         this.callbacks = callbacks;
     }
 
     void clear() {
         this.rows.clearChildren();
         this.activeQuotes.clear();
+        this.armedDeleteId = null;
+    }
+
+    void clearArmedDelete() {
+        this.armedDeleteId = null;
+    }
+
+    boolean hasArmedDelete() {
+        return this.armedDeleteId != null;
     }
 
     UiFlow mount(int contentWidth, AlertScreen.Tab tab) {
@@ -57,6 +82,7 @@ final class AlertListView {
     }
 
     void refresh(AlertScreen.Tab tab) {
+        this.currentTab = tab;
         this.rows.clearChildren();
         this.activeQuotes.clear();
         if (tab == AlertScreen.Tab.Active) {
@@ -69,13 +95,44 @@ final class AlertListView {
             }
         }
         if (this.rows.children().isEmpty()) {
-            this.rows.child(new UiLabel(Component.literal(switch (tab) {
-                case Inbox -> "No pending alerts";
-                case Active -> "No watches";
-                default -> "No history";
-            }), UiTokens.colors().textMuted()).maxWidth(this.contentWidth - 12));
+            this.rows.child(this.buildEmptyState(tab));
         }
         this.refreshActiveQuotes();
+    }
+
+    private UiFlow buildEmptyState(AlertScreen.Tab tab) {
+        var colors = UiTokens.colors();
+        var card = UiFlow.vertical(UiSizing.fill(100), UiSizing.content())
+            .padding(UiInsets.both(12, 16))
+            .gap(8)
+            .horizontalAlignment(UiAlign.Horizontal.CENTER);
+        card.surface(UiKitSurfaces.subtleCard());
+
+        String headline = switch (tab) {
+            case Inbox -> "No pending alerts";
+            case Active -> "No active watches";
+            default -> "No alert history yet";
+        };
+        String body = switch (tab) {
+            case Inbox -> "Triggered price and liquidity alerts appear here until you dismiss them.";
+            case Active -> "Create a price or liquidity watch to get notified when the Bazaar hits your target.";
+            default -> "Dismissed alerts are archived here so you can review or re-watch them later.";
+        };
+        card.child(new UiLabel(Component.literal(headline).withStyle(UiStyles.heading()), colors.textPrimary()));
+        card.child(new UiWrappedLabel(Component.literal(body), colors.textMuted()));
+
+        var actions = UiFlow.row().gap(6);
+        actions.horizontalSizing(UiSizing.content());
+        if (tab == AlertScreen.Tab.Active || tab == AlertScreen.Tab.Inbox) {
+            actions.child(UiKitButton.primary("Create alert", this.callbacks.onCreateAlert()));
+        }
+        if (tab == AlertScreen.Tab.Inbox && !this.manager.history().isEmpty()) {
+            actions.child(UiKitButton.text("View history", this.callbacks.onOpenHistory()));
+        }
+        if (!actions.children().isEmpty()) {
+            card.child(actions);
+        }
+        return card;
     }
 
     void refreshActiveQuotes() {
@@ -124,9 +181,15 @@ final class AlertListView {
         var product = this.data.refreshIndexedProduct(alert.product);
         var current = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
         this.activeQuotes.add(new ActiveQuote(alert, current, false));
-        return this.alertRow(alert, product, Component.literal(alert.lifecycle.description()), current,
-            UiKitButton.text("Edit", () -> this.callbacks.onEdit().accept(alert.id)),
-            UiKitButton.text("Delete", () -> this.callbacks.onDelete().accept(alert.id, false)));
+        var meta = Component
+            .literal(alert.lifecycle == AlertLifecycle.Repeat ? "Repeats after dismissal" : "One-time alert")
+            .withStyle(UiStyles.muted());
+        return this.alertRow(alert, product, Component.literal(alert.lifecycle.description()), meta, current,
+            UiKitButton.text("Edit", () -> {
+                this.armedDeleteId = null;
+                this.callbacks.onEdit().accept(alert.id);
+            }),
+            this.deleteButton(alert.id, false));
     }
 
     private UiFlow reachedAlertRow(ReachedAlert entry) {
@@ -138,30 +201,67 @@ final class AlertListView {
         if (entry.pending()) {
             current = new UiLabel(Component.empty(), UiTokens.colors().textPrimary());
             this.activeQuotes.add(new ActiveQuote(alert, current, true));
-            buttons.add(UiKitButton.primary("Open Bazaar", () -> this.callbacks.onOpenBazaar().accept(product)));
+            if (this.canTradeOnBazaar.test(product.productId())) {
+                var openButton = UiKitButton.text("Open Bazaar",
+                    () -> this.callbacks.onOpenBazaar().accept(product));
+                if (!this.remoteBazaarAccess.getAsBoolean()) {
+                    openButton.active(false);
+                    openButton.tooltip(WidgetTooltips.wrapped(
+                        "Requires an active Booster Cookie to open via /bz."));
+                }
+                buttons.add(openButton);
+            }
             var done = UiKitButton.text("Dismiss", () -> this.callbacks.onDismiss().accept(entry.id()));
             done.tooltip(WidgetTooltips.wrapped(
                 "Move to History and stop reminders. A repeating watch resumes."));
             buttons.add(done);
         } else if (this.manager.alerts().stream().noneMatch(active -> active.matches(alert))) {
-            var again = UiKitButton.text("Watch again", () -> this.callbacks.onWatchAgain().accept(entry.id()));
+            var again = UiKitButton.text("Watch again", () -> {
+                this.armedDeleteId = null;
+                this.callbacks.onWatchAgain().accept(entry.id());
+            });
             again.tooltip(Component.literal("Create a new alert with this saved condition."));
             buttons.add(again);
         }
         if (!entry.pending()) {
-            buttons.add(UiKitButton.text("Delete", () -> this.callbacks.onDelete().accept(entry.id(), true)));
+            buttons.add(this.deleteButton(entry.id(), true));
         }
         var details = Component.literal("Triggered " + captureTime(entry.reachedAt()) + "\n").append(observed);
         if (!entry.pending()) {
             details.append("\nDismissed " + captureTime(entry.dismissedAt()));
         }
-        return this.alertRow(alert, product, details, current, buttons.toArray(UiKitButton[]::new));
+        var meta = entry.pending()
+            ? null
+            : Component.literal("Triggered " + captureTime(entry.reachedAt())).withStyle(UiStyles.muted());
+        return this.alertRow(alert, product, details, meta, current, buttons.toArray(UiKitButton[]::new));
+    }
+
+    private UiKitButton deleteButton(UUID id, boolean history) {
+        boolean armed = id.equals(this.armedDeleteId);
+        var button = UiKitButton.text(
+            armed
+                ? Component.literal("Confirm").withStyle(UiStyles.color(UiTokens.colors().error()))
+                : Component.literal("Delete"),
+            _ -> {
+                if (!armed) {
+                    this.armedDeleteId = id;
+                    this.refresh(this.currentTab);
+                    return;
+                }
+                this.armedDeleteId = null;
+                this.callbacks.onDelete().accept(id, history);
+            });
+        button.tooltip(Component.literal(armed
+            ? "Click again to permanently delete this alert"
+            : "Delete this alert"));
+        return button;
     }
 
     private UiFlow alertRow(
         Alert alert,
         IndexedProduct product,
         @Nullable Component details,
+        @Nullable Component metaLine,
         @Nullable UiLabel current,
         UiKitButton... buttons
     ) {
@@ -191,6 +291,9 @@ final class AlertListView {
         if (current != null) {
             lines.child(current.maxWidth(textWidth));
         }
+        if (metaLine != null) {
+            lines.child(new UiLabel(metaLine, UiTokens.colors().textMuted()).maxWidth(textWidth));
+        }
 
         var actions = UiFlow.row(buttons).gap(6);
         actions.horizontalSizing(UiSizing.content());
@@ -212,7 +315,9 @@ final class AlertListView {
         BiConsumer<UUID, Boolean> onDelete,
         Consumer<UUID> onDismiss,
         Consumer<UUID> onWatchAgain,
-        Consumer<IndexedProduct> onOpenBazaar
+        Consumer<IndexedProduct> onOpenBazaar,
+        Runnable onCreateAlert,
+        Runnable onOpenHistory
     ) {}
 
     private record ActiveQuote(Alert alert, UiLabel label, boolean event) {}

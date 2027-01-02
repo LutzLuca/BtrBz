@@ -12,8 +12,8 @@ import com.github.lutzluca.btrbz.core.ui.kit.UiKitButton;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitLegendToggle;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl;
 import com.github.lutzluca.btrbz.core.ui.kit.UiKitSegmentedControl.Segment;
-import com.github.lutzluca.btrbz.core.ui.kit.UiLabel;
 import com.github.lutzluca.btrbz.core.ui.kit.UiSizing;
+import com.github.lutzluca.btrbz.core.ui.kit.UiWrappedLabel;
 import com.github.lutzluca.btrbz.core.ui.style.UiIcons;
 import com.github.lutzluca.btrbz.core.ui.style.UiTokens;
 import com.github.lutzluca.btrbz.data.coflnet.HistoryPoint;
@@ -31,8 +31,8 @@ import org.jetbrains.annotations.Nullable;
 /** Chart-first History tab with compact controls, enclosing axes, and aligned inline summary. */
 final class HistoryView extends UiFlow {
     private static final int TOOLBAR_HEIGHT = 20;
-    private static final int SUMMARY_HEIGHT = 10;
-    private static final int VOLUME_BAR_HEIGHT = 16;
+    private static final int SUMMARY_HEIGHT = 12;
+    private static final int VOLUME_BAR_HEIGHT = 20;
     private static final int VOLUME_BAR_TOP_GAP = 6;
     private static final int MIN_PRICE_CHART_HEIGHT = 72;
     private static final int MIN_VOLUME_BODY_HEIGHT = 230;
@@ -53,7 +53,7 @@ final class HistoryView extends UiFlow {
     private final UiFlow toolbarSlot = UiFlow.vertical(UiSizing.fill(), UiSizing.content());
     private final UiFlow volumeBar;
     private final UiFlow chartStack = UiFlow.vertical(UiSizing.fill(), UiSizing.content());
-    private final UiLabel summary = new UiLabel(Component.empty(), UiTokens.colors().textSecondary());
+    private final UiWrappedLabel summary = new UiWrappedLabel(Component.empty(), UiTokens.colors().textSecondary());
 
     private @Nullable ItemInfoSession.Data lastData;
     private @Nullable LayoutStamp layoutStamp;
@@ -93,7 +93,7 @@ final class HistoryView extends UiFlow {
                 this.save.run();
                 this.syncCharts();
             });
-        this.volumeToggle = UiKitButton.subtle("", () -> {
+        this.volumeToggle = UiKitButton.toggle("Volume", config.showVolume, () -> {
             this.config.showVolume = !this.config.showVolume;
             this.save.run();
             this.updateVolumeToggleText();
@@ -111,7 +111,7 @@ final class HistoryView extends UiFlow {
         var metricSegments = Arrays.stream(VolumeMetric.values())
             .map(metric -> Segment.of(metric, metric.label(), Component.literal(metric.description())))
             .toList();
-        this.metricControl = UiKitSegmentedControl.compact(metricSegments, config.volumeMetric, metric -> {
+        this.metricControl = UiKitSegmentedControl.content(metricSegments, config.volumeMetric, metric -> {
             this.config.volumeMetric = metric;
             this.save.run();
             this.syncCharts();
@@ -121,7 +121,7 @@ final class HistoryView extends UiFlow {
         this.chartStack.gap(3);
         this.child(this.chartStack);
 
-        this.summary.sizing(UiSizing.fill(), UiSizing.fixed(SUMMARY_HEIGHT));
+        this.summary.sizing(UiSizing.fill(), UiSizing.content());
         this.child(this.summary);
     }
 
@@ -256,12 +256,7 @@ final class HistoryView extends UiFlow {
     }
 
     private void updateVolumeToggleText() {
-        var palette = UiTokens.colors();
-        int color = !this.volumeToggle.active()
-            ? palette.textDisabled()
-            : this.config.showVolume ? palette.textPrimary() : palette.textMuted();
-        var label = Component.literal("Volume").withStyle(UiStyles.color(color));
-        this.volumeToggle.message(label);
+        this.volumeToggle.selected(this.volumeToggle.active() && this.config.showVolume);
     }
 
     private void updateSummary(List<HistoryPoint> points, Instant start, Instant end) {
@@ -303,15 +298,19 @@ final class HistoryView extends UiFlow {
         int valueColor,
         int mutedColor
     ) {
-        String delta = stats.percentChange() == null
-            ? ""
-            : String.format(Locale.ROOT, "  Δ %+.1f%%", stats.percentChange());
+        var palette = UiTokens.colors();
         target.append(Component.literal(label + " ").withStyle(UiStyles.color(labelColor)));
         target.append(Component.literal(
-            ChartScale.formatCompactPrice(stats.low()) + "–" + ChartScale.formatCompactPrice(stats.high()))
+            ChartScale.formatCompactPrice(stats.low()) + "-" + ChartScale.formatCompactPrice(stats.high()))
             .withStyle(UiStyles.color(valueColor)));
-        target.append(Component.literal(" avg " + ChartScale.formatCompactPrice(stats.average()) + delta)
+        target.append(Component.literal(" avg " + ChartScale.formatCompactPrice(stats.average()))
             .withStyle(UiStyles.color(mutedColor)));
+        if (stats.percentChange() != null) {
+            double pct = stats.percentChange();
+            int deltaColor = pct > 0.05 ? palette.success() : pct < -0.05 ? palette.error() : mutedColor;
+            target.append(Component.literal(String.format(Locale.ROOT, "  %+.1f%%", pct))
+                .withStyle(UiStyles.color(deltaColor)));
+        }
     }
 
     private static @Nullable String resolveEmptyMessage(

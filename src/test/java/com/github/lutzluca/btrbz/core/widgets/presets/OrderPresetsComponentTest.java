@@ -2,10 +2,15 @@ package com.github.lutzluca.btrbz.core.widgets.presets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.github.lutzluca.btrbz.cache.CacheRevisions;
+import com.github.lutzluca.btrbz.cache.CacheToken;
+import com.github.lutzluca.btrbz.core.config.Config;
+import com.github.lutzluca.btrbz.core.config.ProfileConfig;
 import com.github.lutzluca.btrbz.core.widgets.presets.OrderPresetsComponent.PresetState;
 import com.github.lutzluca.btrbz.core.widgets.cache.ClipboardTracker;
 import com.github.lutzluca.btrbz.core.widgets.cache.PurseTracker;
 import com.github.lutzluca.btrbz.data.BazaarData;
+import com.github.lutzluca.btrbz.data.IndexedProduct;
 import com.github.lutzluca.btrbz.screen.BazaarProductContext;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.BazaarMenuType;
 import com.github.lutzluca.btrbz.screen.ScreenTracker.ScreenInfo;
@@ -15,6 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.UUID;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -24,14 +30,20 @@ class OrderPresetsComponentTest {
         var data = new BazaarData();
         var clipboard = new ClipboardTracker(() -> "");
         clipboard.initialize();
-        var config = new OrderPresetsWidgetConfig();
+        var profileConfig = new ProfileConfig(Config::new, () -> {});
         var presets = new OrderPresetsComponent(data, new BazaarProductContext(data), clipboard,
-            new PurseTracker(Optional::empty), () -> config, () -> {});
+            new PurseTracker(Optional::empty), profileConfig);
         presets.onScreenSwitch(menu(BazaarMenuType.BuyOrderSetupVolume), menu(BazaarMenuType.Item));
         Assertions.assertTrue(presets.currentState().maximumVolume().isEmpty());
         presets.onMaximumVolumeLoaded(List.of("Buy up to 128x."));
 
         presets.cancelPendingPreset();
+
+        Assertions.assertTrue(presets.inTransaction());
+        Assertions.assertEquals(OptionalInt.of(128), presets.currentState().maximumVolume());
+
+        // Profile verification/scope updates preserve the active menu's quantity limit while clearing pending clicks.
+        presets.onProfileScopeChanged();
 
         Assertions.assertTrue(presets.inTransaction());
         Assertions.assertEquals(OptionalInt.of(128), presets.currentState().maximumVolume());
@@ -126,6 +138,65 @@ class OrderPresetsComponentTest {
             new PresetState.InsufficientCoins(new OrderPreset.Fixed(2))),
             OrderPresetsComponent.resolvePresets(
                 List.of(2), 1_000, OptionalInt.empty(), Optional.of(10.0), Optional.of(5.0)));
+    }
+
+    @Test
+    void rejectsStaleItemAssignmentWhenOpenedProductDoesNotMatch() {
+        var data = new BazaarData();
+        var openedProduct = new IndexedProduct[1];
+        var clipboard = new ClipboardTracker(() -> "");
+        clipboard.initialize();
+        var config = new Config();
+        var profileConfig = new ProfileConfig(() -> config, () -> {});
+        var bulkId = new String[1];
+        profileConfig.mutateOrderPresets(presetsData -> {
+            bulkId[0] = presetsData.createSet("Bulk", List.of(1024, 10240)).orElseThrow();
+            return true;
+        });
+        var presets = new OrderPresetsComponent(
+            data,
+            () -> openedProduct[0],
+            CacheToken.named("test.product"),
+            clipboard,
+            new PurseTracker(Optional::empty),
+            profileConfig,
+            false);
+
+        var initialScope = profileConfig.scope();
+
+        // No opened product -> rejects assignment.
+        Assertions.assertFalse(presets.assignProductSet("ENCHANTED_DIAMOND", initialScope, bulkId[0]));
+        Assertions.assertEquals(0, profileConfig.effectiveOrderPresets().totalAssignedItems());
+
+        // Opened product mismatch -> rejects stale assignment.
+        openedProduct[0] = new IndexedProduct("BOOSTER_COOKIE", "Booster Cookie");
+        Assertions.assertFalse(presets.assignProductSet("ENCHANTED_DIAMOND", initialScope, bulkId[0]));
+        Assertions.assertEquals(0, profileConfig.effectiveOrderPresets().totalAssignedItems());
+
+        // Stale profile scope -> rejects assignment even when product matches.
+        var otherScope = new ProfileConfig.Scope.Verified(UUID.fromString("57ae3cb0-fa01-4eb2-bc51-34529412d3bb"));
+        Assertions.assertFalse(presets.assignProductSet("BOOSTER_COOKIE", otherScope, bulkId[0]));
+        Assertions.assertEquals(0, profileConfig.effectiveOrderPresets().totalAssignedItems());
+
+        // Matching opened product and scope -> applies and reflects in currentState while keeping MAX global.
+        Assertions.assertTrue(presets.assignProductSet("BOOSTER_COOKIE", initialScope, bulkId[0]));
+        var state = presets.currentState();
+        Assertions.assertEquals(bulkId[0], state.activeSetId());
+        Assertions.assertEquals("Bulk", state.activeSetName());
+        Assertions.assertEquals(List.of(1024, 10240), state.volumes());
+        Assertions.assertEquals(List.of(1024, 10240), state.availableSets().get(1).volumes());
+        Assertions.assertInstanceOf(OrderPreset.Maximum.class, presets.currentPresets().getFirst().preset());
+
+        // Toggling set picker invalidates dependencies; selecting the already-active set closes picker and invalidates.
+        var revBeforeToggle = CacheRevisions.capture(presets.dataDependencies());
+        Assertions.assertTrue(presets.toggleSetPicker());
+        Assertions.assertTrue(presets.currentState().selectingSet());
+        var revWhileOpen = CacheRevisions.capture(presets.dataDependencies());
+        Assertions.assertNotEquals(revBeforeToggle, revWhileOpen);
+
+        Assertions.assertFalse(presets.assignProductSet("BOOSTER_COOKIE", initialScope, bulkId[0]));
+        Assertions.assertFalse(presets.currentState().selectingSet());
+        Assertions.assertNotEquals(revWhileOpen, CacheRevisions.capture(presets.dataDependencies()));
     }
 
     private static ScreenInfo menu(BazaarMenuType menu) {

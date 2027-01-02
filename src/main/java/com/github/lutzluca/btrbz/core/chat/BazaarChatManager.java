@@ -8,6 +8,8 @@ import com.github.lutzluca.btrbz.core.config.ConfigStore;
 import dev.isxander.yacl3.api.Option;
 import dev.isxander.yacl3.api.OptionGroup;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.network.chat.ClickEvent.RunCommand;
 import net.minecraft.network.chat.Component;
@@ -26,8 +28,14 @@ public class BazaarChatManager {
         "[Bazaar] Claiming orders...");
 
     public BazaarChatManager() {
+        this(() -> true);
+    }
+
+    public BazaarChatManager(BooleanSupplier remoteBazaarAccess) {
+        var allowRemote = Objects.requireNonNull(remoteBazaarAccess, "remoteBazaarAccess");
+
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
-            if (!BtrBz.isActive() || !ConfigStore.get().config().chatFilter.enabled) {
+            if (!BtrBz.isRunning() || !ConfigStore.get().config().chatFilter.enabled) {
                 return true;
             }
 
@@ -36,21 +44,28 @@ public class BazaarChatManager {
         });
 
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
-            if (!BtrBz.isActive() || overlay || !ConfigStore.get().config().chatFilter.filledOrderShortcut) {
+            if (!BtrBz.isRunning() || overlay || !ConfigStore.get().config().chatFilter.filledOrderShortcut) {
                 return message;
             }
-            var content = Utils.stripFormattingCodes(message.getString());
-            if (!content.startsWith("[Bazaar]") || !content.endsWith("was filled!")) {
-                return message;
-            }
-
-            return message.copy()
-                .withStyle(style -> style
-                    .withClickEvent(new RunCommand("/managebazaarorders"))
-                    .withHoverEvent(new ShowText(Component.literal("Opens the Bazaar order screen"))))
-                .append(Component.literal(" [Go To Orders]")
-                    .withStyle(UiStyles.action()));
+            return decorateFilledOrderMessage(message, allowRemote.getAsBoolean());
         });
+    }
+
+    static Component decorateFilledOrderMessage(Component message, boolean allowRemoteAccess) {
+        if (!allowRemoteAccess) {
+            return message;
+        }
+        var content = Utils.stripFormattingCodes(message.getString());
+        if (!content.startsWith("[Bazaar]") || !content.endsWith("was filled!")) {
+            return message;
+        }
+
+        return message.copy()
+            .withStyle(style -> style
+                .withClickEvent(new RunCommand("/managebazaarorders"))
+                .withHoverEvent(new ShowText(Component.literal("Opens the Bazaar order screen"))))
+            .append(Component.literal(" [Go To Orders]")
+                .withStyle(UiStyles.action()));
     }
 
     public static class ChatConfig {
